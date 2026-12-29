@@ -1,0 +1,51 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getPublishedPosts, getSeriesStats } from '../../lib/posts';
+
+const allPosts = await getPublishedPosts();
+const seriesList = getSeriesStats(allPosts);
+
+const platforms = [...new Set(seriesList.map((s) => s.platform))];
+const grouped = platforms.map((platform) => ({
+  platform,
+  items: seriesList.filter((s) => s.platform === platform),
+  totalSolved: seriesList.filter((s) => s.platform === platform).reduce((acc, s) => acc + s.levelCount, 0),
+}));
+---
+
+<BaseLayout
+  title="Wargame & CTF Series"
+  description="OverTheWire wargames and picoCTF challenge write-ups grouped by platform."
+>
+  <header class="post-header">
+    <h1 class="post-title">Series</h1>
+  </header>
+
+  {grouped.map((g) => (
+    <section class="section-block">
+      <div class="section-header">
+        <h2>
+          <span class="sec-star">{g.platform === 'picoCTF' ? '🏆' : g.platform === 'CryptoHack' ? '🔐' : g.platform === 'TryHackMe' ? '☁️' : g.platform === 'Hack The Box' ? '📦' : g.platform === 'CTF Labs' ? '🧪' : '🚩'}</span>
+          {g.platform}
+        </h2>
+        <span class="section-hint">
+          {g.items.length} {g.items.length === 1 ? 'track' : 'tracks'} · {g.totalSolved} {g.platform === 'OverTheWire' ? 'levels' : g.platform === 'CTF Labs' ? 'labs' : 'challenges'}
+        </span>
+      </div>
+
+      <div class="playbook-list">
+        {g.items.map((s) => (
+          <a class="playbook-item holo-card" href={`/series/${s.id}/`} style={`border-left: 3px solid ${s.accent};`}>
+            <div class="pb-top-row">
+              <span class="pb-domain cyan" style={`color:${s.accent};border-color:${s.accent}55;background:${s.accent}18;`}>{s.category}</span>
+              <span class:list={['st-diff', `diff-${s.difficulty.toLowerCase()}`]}>{s.difficulty}</span>
+            </div>
+            <span class="playbook-item-title">{s.platform === s.name ? s.name : `${s.platform} — ${s.name}`}</span>
+            <p class="playbook-item-desc">{s.tagline}</p>
+            <span class="playbook-item-meta">{s.levelCount} {s.platform === 'picoCTF' ? 'challenges' : s.platform === 'CTF Labs' ? 'labs' : 'levels'} →</span>
+          </a>
+        ))}
+      </div>
+    </section>
+  ))}
+</BaseLayout>

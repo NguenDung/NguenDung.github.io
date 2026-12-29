@@ -1,0 +1,58 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { SERIES_MAP, type SeriesMeta } from '../../data/site';
+import { getPublishedPosts, getSeriesPosts, formatDate, type PostEntry } from '../../lib/posts';
+
+export async function getStaticPaths() {
+  const posts = await getPublishedPosts();
+  return Object.values(SERIES_MAP)
+    .map((meta) => ({
+      params: { series: meta.id },
+      props: { meta, items: getSeriesPosts(posts, meta.id) },
+    }))
+    .filter((entry) => entry.props.items.length > 0);
+}
+
+interface Props {
+  meta: SeriesMeta;
+  items: PostEntry[];
+}
+
+const { meta, items } = Astro.props;
+const indexPost = items.find((p) => p.data.isSeriesIndex);
+const levels = items.filter((p) => !p.data.isSeriesIndex);
+---
+
+<BaseLayout title={`${meta.platform} ${meta.name}`} description={meta.tagline}>
+  <div class="post-crumb">
+    <a href="/">Home</a> / <a href="/series/">Series</a> / <span>{meta.name}</span>
+  </div>
+
+  <header class="post-header">
+    <h1 class="post-title">{meta.platform} — {meta.name}</h1>
+    <p style="margin:0 0 0.75rem;color:var(--text-muted);">{meta.tagline}</p>
+    <div class="post-meta-bar" style="margin-bottom:0;">
+      <span class="tag">{meta.category}</span>
+      <span class="reading-time">{levels.length} levels</span>
+      {indexPost && <a href={`/posts/${indexPost.data.slug}/`}>Series Overview →</a>}
+      <a href={meta.officialUrl} target="_blank" rel="noopener noreferrer">Official {meta.name} ↗</a>
+    </div>
+  </header>
+
+  <div class="post-links">
+    {levels.map((post, i) => (
+      <div class="post-link-wrapper">
+        <a class="post-link" href={`/posts/${post.data.slug}/`}>
+          <span style="font-family:var(--font-mono);color:var(--text-dim);margin-right:0.45rem;">
+            {String(i + 1).padStart(2, '0')}.
+          </span>
+          {post.data.title}
+        </a>
+        <div class="post-meta">
+          <span>{formatDate(post.data.pubDate)}</span>
+          <span>· {post.data.readingTime} min read</span>
+        </div>
+      </div>
+    ))}
+  </div>
+</BaseLayout>

@@ -1,0 +1,28 @@
+---
+import { getEntry, render } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Giscus from '../components/Giscus.astro';
+import { SITE } from '../data/site';
+
+const about = await getEntry('pages', 'about');
+if (!about) throw new Error('Missing src/content/pages/about.md');
+const { Content } = await render(about);
+---
+
+<BaseLayout title={about.data.title} description={about.data.description}>
+  <article>
+    <div class="author-box">
+      <img class="author-avatar" src={SITE.avatar} alt={SITE.title} width="80" height="80" />
+      <div class="author-desc">
+        <h1 class="post-title" style="margin: 0 0 0.25rem; font-size: 1.65rem;">{about.data.title}</h1>
+        <div>{SITE.author} (<strong>{SITE.handle}</strong>) · 🌠 Hoshimachi Suisei oshi</div>
+      </div>
+    </div>
+
+    <div class="prose">
+      <Content />
+    </div>
+
+    {about.data.comments && <Giscus />}
+  </article>
+</BaseLayout>

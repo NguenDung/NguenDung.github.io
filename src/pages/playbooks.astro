@@ -1,0 +1,49 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getPublishedPosts, formatDate } from '../lib/posts';
+
+const allPosts = await getPublishedPosts();
+const playbooks = allPosts.filter((p) => p.data.category === 'Playbooks');
+
+function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: string } {
+  const hay = `${slug} ${tags.join(' ')}`.toLowerCase();
+  if (hay.includes('mcp') && hay.includes('reverse')) return { label: 'AI + GHIDRA RE', tone: 'violet' };
+  if (hay.includes('owasp-llm')) return { label: 'OWASP LLM 2026', tone: 'gold' };
+  if (hay.includes('mcp') || hay.includes('ai-agents')) return { label: 'AI AGENTS & MCP', tone: 'pink' };
+  if (hay.includes('local-ai')) return { label: 'LOCAL AI & RAG', tone: 'cyan' };
+  if (hay.includes('blue-team') && hay.includes('ai')) return { label: 'AI BLUE TEAM', tone: 'cyan' };
+  if (hay.includes('ai-security')) return { label: 'AI SECURITY', tone: 'pink' };
+  if (hay.includes('protection') || hay.includes('mitigation')) return { label: 'MITIGATIONS', tone: 'cyan' };
+  if (hay.includes('automation') || hay.includes('client')) return { label: 'AUTOMATION', tone: 'cyan' };
+  if (hay.includes('reverse')) return { label: 'REVERSE ENG', tone: 'violet' };
+  if (hay.includes('priv')) return { label: 'PRIV-ESC', tone: 'gold' };
+  if (hay.includes('crypto')) return { label: 'CRYPTOGRAPHY', tone: 'gold' };
+  if (hay.includes('binary') || hay.includes('pwn')) return { label: 'BINARY EXPLOIT', tone: 'pink' };
+  if (hay.includes('red-team') || hay.includes('self-learned')) return { label: 'RED TEAM', tone: 'pink' };
+  if (hay.includes('lab-setup') || hay.includes('wsl') || hay.includes('home-cyber')) return { label: 'LAB & SETUP', tone: 'violet' };
+  return { label: 'LINUX CORE', tone: 'cyan' };
+}
+---
+
+<BaseLayout
+  title="Playbooks & Guides"
+  description="Hands-on cybersecurity guides, workflows, and exploitation checklists."
+>
+  <header class="post-header">
+    <h1 class="post-title">Playbooks</h1>
+  </header>
+
+  <div class="playbook-list">
+    {playbooks.map((post) => {
+      const pb = getPlaybookBadge(post.data.slug, post.data.tags);
+      return (
+        <a class="playbook-item holo-card" href={`/posts/${post.data.slug}/`}>
+          <span class:list={['pb-domain', pb.tone]}>{pb.label}</span>
+          <span class="playbook-item-title">{post.data.title}</span>
+          <p class="playbook-item-desc">{post.data.description}</p>
+          <span class="playbook-item-meta">{formatDate(post.data.pubDate)} · {post.data.readingTime} min read</span>
+        </a>
+      );
+    })}
+  </div>
+</BaseLayout>

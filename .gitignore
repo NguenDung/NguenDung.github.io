@@ -1,8 +1,20 @@
-_site
-.sass-cache
-.jekyll-metadata
-.jekyll-cache
-Gemfile.lock
-*.gem
-*.idea
-.jekyll-cache
+# build output
+dist/
+.astro/
+
+# dependencies
+node_modules/
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# environment variables
+.env
+.env.production
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/

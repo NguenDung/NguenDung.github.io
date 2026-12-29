@@ -1,0 +1,643 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+import RightSidebar from '../components/RightSidebar.astro';
+import { SITE } from '../data/site';
+
+interface Props {
+  title?: string;
+  description?: string;
+  ogType?: 'website' | 'article';
+  showProgress?: boolean;
+}
+
+const {
+  title,
+  description = SITE.tagline,
+  ogType = 'website',
+  showProgress = false,
+} = Astro.props;
+
+const pageTitle = title ? `${title} · ${SITE.title}` : SITE.title;
+const canonicalURL = new URL(Astro.url.pathname, Astro.site ?? SITE.url).href;
+const pathname = Astro.url.pathname;
+
+const navItems = [
+  { href: '/', label: 'Home' },
+  { href: '/playbooks/', label: 'Playbooks' },
+  { href: '/series/', label: 'Series' },
+  { href: '/tags/', label: 'Tags' },
+  { href: '/oshi/', label: '✦ Shrine' },
+  { href: '/about/', label: 'About' },
+];
+
+function isActive(href: string) {
+  if (href === '/') return pathname === '/' || pathname === '/index.html';
+  return pathname.startsWith(href);
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalURL} />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#050b20" />
+
+    <!-- Astro SPA ClientRouter keeps RightSidebar music playing across EVERY page transition! -->
+    <ClientRouter />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={SITE.title} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalURL} />
+    <meta property="og:image" content={new URL('/assets/images/bground/background1.jpg', Astro.site ?? SITE.url).href} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
+
+    <!-- Icons, Manifest & Silent Feeds (used automatically by follow.it email notifications) -->
+    <link rel="icon" type="image/png" href="/assets/favicon.png" />
+    <link rel="apple-touch-icon" href="/assets/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="alternate" type="application/rss+xml" title={`${SITE.title} Feed`} href="/feed.xml" />
+    <link rel="alternate" type="application/rss+xml" title={`${SITE.title} RSS`} href="/rss.xml" />
+
+    <!-- Sharp Editorial & JP Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    {import.meta.env.PROD && SITE.goatcounterId && (
+      <script
+        data-goatcounter={`https://${SITE.goatcounterId}.goatcounter.com/count`}
+        async
+        src="//gc.zgo.at/count.js"
+      ></script>
+    )}
+  </head>
+  <body>
+    <!-- Persisted Animated Cosmic Starfield & Cursor Canvases (never reset on route change!) -->
+    <canvas id="suisei-sky-canvas" aria-hidden="true" transition:persist="sky-canvas"></canvas>
+    <div class="suisei-aurora" aria-hidden="true" transition:persist="aurora-layer"></div>
+
+    {showProgress && <div id="reading-progress" aria-hidden="true"></div>}
+
+    <slot name="before-shell" />
+
+    <div class="app-shell">
+      <div class="main-card">
+        <header class="site-header">
+          <div class="header-top-row">
+            <a class="site-title" rel="author" href="/">
+              <span class="star-mark" aria-hidden="true">✦</span>
+              <span>{SITE.title}</span><span class="chevron">&rsaquo;</span><span class="blinking-cursor">_</span>
+            </a>
+
+            <nav class="site-nav" aria-label="Main navigation">
+              {navItems.map((item) => (
+                <a href={item.href} class:list={['nav-link', isActive(item.href) && 'active']}>
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="hdr-btn hdr-search" id="open-search" aria-label="Search (Ctrl+K)" title="Search posts (Ctrl+K)">
+              <span class="hdr-search-left">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <span>Search…</span>
+              </span>
+              <kbd class="hdr-kbd" id="search-shortcut-kbd">Ctrl K</kbd>
+            </button>
+
+            <button type="button" class="hdr-btn hdr-icon hdr-bell" id="open-subscribe" aria-label="Email Updates / Subscribe" title="Stellar Email Dispatch">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2a6 6 0 0 0-6 6v3.382c0 .406-.162.796-.45 1.082L4.3 14.694A1 1 0 0 0 5 16h14a1 1 0 0 0 .7-1.706l-1.25-1.25a1.53 1.53 0 0 1-.45-1.082V8a6 6 0 0 0-6-6Zm0 20a3 3 0 0 0 2.995-2.824L15 19h-6a3 3 0 0 0 2.824 2.995L12 22Z" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="hdr-btn hdr-icon is-active"
+              id="fx-toggle"
+              aria-label="Toggle Star Trail & Click SFX"
+              aria-pressed="true"
+              title="Star Trail & Click SFX: ON"
+            >
+              ☄️
+            </button>
+          </div>
+        </header>
+
+        <main>
+          <slot />
+        </main>
+
+        <footer class="site-footer">
+          <div class="foot-left">
+            <span class="foot-star">✦</span> <strong>{SITE.title}</strong>
+            <span class="foot-sep">·</span>
+            <span>Still Still Stellar · 2023–2026</span>
+          </div>
+          <div class="foot-right">
+            <a href="https://github.com/NguenDung" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+            <span class="foot-sep">·</span>
+            <a href="https://tryhackme.com/p/LiliaKawaii" target="_blank" rel="noopener noreferrer">TryHackMe ↗</a>
+            <span class="foot-sep">·</span>
+            <a href="https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3" target="_blank" rel="noopener noreferrer">HTB ↗</a>
+            <span class="foot-sep">·</span>
+            <a href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">X ↗</a>
+          </div>
+        </footer>
+      </div>
+
+      <!-- Persisted across ALL pages so music NEVER stops when reading write-ups! -->
+      <RightSidebar />
+    </div>
+
+    <!-- Command Palette Search Modal -->
+    <div class="modal-backdrop" id="search-modal" role="dialog" aria-modal="true" aria-label="Search posts">
+      <div class="modal-dialog search-dialog">
+        <div class="cmd-head">
+          <span class="cmd-star" aria-hidden="true">✦</span>
+          <input
+            type="search"
+            id="cmd-search-input"
+            class="cmd-input"
+            placeholder="Search posts…"
+            autocomplete="off"
+          />
+          <button type="button" class="hdr-btn" id="close-search" aria-label="Close">ESC</button>
+        </div>
+        <div class="cmd-results" id="cmd-search-results">
+          <div class="cmd-empty">Type to search…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upgraded Hoshimachi Suisei Email Subscribe Modal + Cosmic Fireworks Celebration -->
+    <div class="modal-backdrop centered" id="subscribe-modal" role="dialog" aria-modal="true" aria-labelledby="sub-title">
+      <div class="modal-dialog sub-dialog" id="sub-dialog">
+        <div class="sub-sparkles" aria-hidden="true">
+          <span class="ss-dot s1">✦</span>
+          <span class="ss-dot s2">✧</span>
+          <span class="ss-dot s3">☄️</span>
+          <span class="ss-dot s4">✦</span>
+        </div>
+        <button type="button" class="dialog-close" id="close-subscribe" aria-label="Close">&times;</button>
+
+        <div class="sub-stage-grid">
+          <div class="sub-content-col">
+            <div class="sub-head-row">
+              <div class="sub-ava-ring">
+                <img class="sub-ava" id="sub-ava-img" src="/assets/wah.gif" alt="SuiiKawaii" loading="lazy" />
+              </div>
+              <div>
+                <h3 id="sub-title" class="sub-heading">Email Updates</h3>
+                <p class="sub-desc" id="sub-desc">Get notified when new posts go live.</p>
+              </div>
+            </div>
+
+            <div class="sub-chips" id="sub-chips">
+              <span>🚩 CTF Write-ups</span>
+              <span>🛡️ Playbooks</span>
+              <span>☄️ Oshi Notes</span>
+            </div>
+
+            <form class="sub-form sub-pill-form" id="sub-email-form" action={SITE.followItAction} method="post" target="_blank" rel="noopener">
+              <label for="sub-email" class="sr-only">Email address</label>
+              <input id="sub-email" name="email" type="email" placeholder="you@example.com" required />
+              <button type="submit" class="submit-btn">Subscribe ☄️</button>
+            </form>
+
+            <div class="sub-celebrate-box" id="sub-celebrate-box" hidden>
+              <img class="sub-celeb-gif" src="/assets/images/advice/suihi.gif" alt="Suisei cheering" loading="lazy" />
+              <div class="sub-celeb-copy">
+                <strong>Subscribed! Otsumachi!! 💙☄️</strong>
+                <span>Check the follow.it tab to confirm your email.</span>
+              </div>
+              <button type="button" class="sub-firework-btn" id="sub-firework-again">🎆 Encore</button>
+            </div>
+
+            <div class="sub-foot">
+              <span>via follow.it</span>
+              <a href="https://follow.it/suiikawaii" target="_blank" rel="noopener noreferrer">Manage ↗</a>
+            </div>
+          </div>
+
+          <div class="sub-model-col" aria-hidden="true">
+            <div class="sub-model-halo"></div>
+            <img
+              class="sub-suisei-model"
+              id="sub-suisei-model"
+              src="https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_05.png"
+              alt=""
+              loading="lazy"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Persisted Unified In-Web Hololive Media Player (Theater ↔ Draggable PiP + Live Chat + Vertical 9:16 Shorts!) -->
+    <div class="media-backdrop" id="holo-media-backdrop" transition:persist="holo-media-backdrop"></div>
+    <div
+      class="holo-media-shell"
+      id="holo-media-shell"
+      transition:persist="holo-media-shell"
+      role="dialog"
+      aria-label="In-Web Hololive Stream, Video & Shorts Player"
+    >
+      <div class="media-head" id="media-drag-handle" title="Drag to move when in Mini PiP mode">
+        <div class="media-title-wrap">
+          <span class="media-status-pill" id="media-status-pill">✦ LIVE</span>
+          <span class="media-title" id="media-title">Hololive Stream</span>
+        </div>
+        <div class="media-actions">
+          <button type="button" class="hdr-btn media-btn" id="media-chat-toggle" title="Toggle YouTube Live Chat">
+            💬 Chat
+          </button>
+          <button type="button" class="hdr-btn media-btn" id="media-mode-toggle" title="Switch between Theater & floating Picture-in-Picture">
+            🗗 PiP
+          </button>
+          <a class="hdr-btn media-btn" id="media-yt-link" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" title="Open on YouTube">
+            ↗
+          </a>
+          <button type="button" class="hdr-btn media-btn media-close" id="media-close-btn" aria-label="Close Player" title="Close">✕</button>
+        </div>
+      </div>
+      <div class="media-body" id="media-body">
+        <div class="media-video-wrap" id="media-video-slot"></div>
+        <div class="media-chat-wrap" id="media-chat-slot"></div>
+      </div>
+    </div>
+
+    <!-- Persisted Floating Spotify-Style Bottom Music Dock (auto-appears ONLY while music is playing!) -->
+    <div class="music-dock" id="suisei-music-dock" transition:persist="suisei-music-dock" aria-label="Now Playing Music Controls">
+      <div class="dock-inner">
+        <div class="dock-top-row">
+          <div class="dock-info">
+            <img class="dock-thumb" id="dock-thumb" src="" alt="" width="38" height="38" />
+            <div class="dock-text">
+              <div class="dock-title-row">
+                <span class="eq-bars playing" id="dock-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="dock-title" id="dock-title">Hoshimachi Suisei</span>
+              </div>
+              <div class="dock-sub" id="dock-sub">Suisei Music</div>
+            </div>
+          </div>
+
+          <div class="dock-controls">
+            <button type="button" class="dock-btn dock-like" id="dock-like-btn" aria-label="Like song" title="Like / Favorite song">♡</button>
+            <button type="button" class="dock-btn" id="dock-prev-btn" aria-label="Previous song" title="Previous">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button type="button" class="dock-btn dock-play-btn" id="dock-playpause-btn" aria-label="Play / Pause" title="Play / Pause">
+              <span id="dock-playpause-ic">⏸</span>
+            </button>
+            <button type="button" class="dock-btn" id="dock-next-btn" aria-label="Next song" title="Next">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+            <button type="button" class="dock-btn" id="dock-shuffle-btn" aria-label="Shuffle" title="Shuffle Suisei song">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+            </button>
+            <button type="button" class="dock-btn dock-mini" id="dock-collapse-btn" aria-label="Minimize bar" title="Minimize dock">⌄</button>
+            <button type="button" class="dock-btn dock-mini" id="dock-stop-btn" aria-label="Stop music" title="Stop & close dock">✕</button>
+          </div>
+        </div>
+
+        <!-- Real Interactive YouTube Seek Scrubber -->
+        <div class="dock-seek-row">
+          <span class="dock-time" id="dock-cur-time">0:00</span>
+          <input
+            type="range"
+            id="dock-seek"
+            class="dock-seek"
+            min="0"
+            max="100"
+            step="0.5"
+            value="0"
+            aria-label="Seek track position"
+          />
+          <span class="dock-time" id="dock-dur-time">0:00</span>
+        </div>
+      </div>
+
+      <button type="button" class="dock-pill-restore" id="dock-restore-btn" title="Expand Now Playing bar">
+        <span class="eq-bars playing" id="dock-mini-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="dock-mini-title">Now Playing</span>
+      </button>
+    </div>
+
+    <!-- Image Lightbox -->
+    <div id="img-lightbox" role="dialog" aria-modal="true" aria-label="Image preview">
+      <img id="img-lightbox-target" alt="Zoomed image preview" />
+    </div>
+
+    <!-- Persisted Cursor Canvas & Easter Egg Warning Modal -->
+    <canvas id="suisei-cursor-canvas" aria-hidden="true" transition:persist="cur-canvas"></canvas>
+    <div id="warning-modal" transition:persist="warn-modal">
+      <img id="warning-modal-img" alt="Suisei warning" />
+    </div>
+
+    <!-- Persisted Concert Penlight Stage (toggled from Hero stage button!) -->
+    <div id="suisei-penlight-stage" aria-hidden="true" transition:persist="penlight-stage">
+      <div class="penlight-glow left"></div>
+      <div class="penlight-glow right"></div>
+      <div class="penlight-stick left">
+        <div class="stick-beam blue"></div>
+        <div class="stick-hilt"></div>
+      </div>
+      <div class="penlight-stick right">
+        <div class="stick-beam gold"></div>
+        <div class="stick-hilt"></div>
+      </div>
+    </div>
+
+    <!-- Back to Top (Sleek circular glass button in bottom-right) -->
+    <button id="back-to-top" type="button" aria-label="Back to top" title="Back to top">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="18 15 12 9 6 15"></polyline>
+      </svg>
+    </button>
+
+    <script is:inline>
+      (() => {
+        let searchIndex = null;
+
+        async function loadIndex() {
+          if (searchIndex) return searchIndex;
+          try { searchIndex = await (await fetch('/search.json')).json(); } catch { searchIndex = []; }
+          return searchIndex;
+        }
+
+        function renderResults(q) {
+          const searchResults = document.getElementById('cmd-search-results');
+          if (!searchIndex || !searchResults) return;
+          const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const matches = !terms.length
+            ? searchIndex.slice(0, 12)
+            : searchIndex.filter((item) => {
+                const hay = `${item.title} ${item.description} ${item.category} ${item.series || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+                return terms.every((t) => hay.includes(t));
+              }).slice(0, 24);
+          searchResults.innerHTML = matches.length
+            ? matches.map((i) => `<a class="cmd-item" href="${i.url}"><span>${i.title.replace(/</g, '&lt;')}</span><span class="cmd-item-meta">${i.category}${i.series ? ' / ' + i.series : ''} · ${i.date}</span></a>`).join('')
+            : '<div class="cmd-empty">No matching posts found.</div>';
+        }
+
+        async function openSearch() {
+          const searchModal = document.getElementById('search-modal');
+          const searchInput = document.getElementById('cmd-search-input');
+          document.body.classList.add('modal-open');
+          searchModal?.classList.add('open');
+          await loadIndex();
+          renderResults(searchInput?.value || '');
+          setTimeout(() => searchInput?.focus(), 20);
+        }
+
+        function closeAllModals() {
+          document.body.classList.remove('modal-open');
+          document.getElementById('search-modal')?.classList.remove('open');
+          document.getElementById('subscribe-modal')?.classList.remove('open');
+          document.getElementById('img-lightbox')?.classList.remove('open');
+          // Escape closes Theater mode cleanly (leaves floating PiP untouched unless clicked ✕)
+          if (document.getElementById('holo-media-shell')?.classList.contains('mode-theater')) {
+            window.closeHoloMedia?.();
+          }
+        }
+
+        function initPageChrome() {
+          // 1. Platform-aware shortcut label (Ctrl K on Windows/Linux, ⌘K on Mac)
+          const kbd = document.getElementById('search-shortcut-kbd');
+          if (kbd) {
+            const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+            kbd.textContent = isMac ? '⌘K' : 'Ctrl K';
+          }
+
+          // 2. Search Modal bindings
+          const openSearchBtn = document.getElementById('open-search');
+          const closeSearchBtn = document.getElementById('close-search');
+          const searchModal = document.getElementById('search-modal');
+          const searchInput = document.getElementById('cmd-search-input');
+
+          if (openSearchBtn && !openSearchBtn.dataset.bound) {
+            openSearchBtn.dataset.bound = '1';
+            openSearchBtn.addEventListener('click', openSearch);
+          }
+          if (closeSearchBtn && !closeSearchBtn.dataset.bound) {
+            closeSearchBtn.dataset.bound = '1';
+            closeSearchBtn.addEventListener('click', closeAllModals);
+          }
+          if (searchModal && !searchModal.dataset.bound) {
+            searchModal.dataset.bound = '1';
+            searchModal.addEventListener('click', (e) => { if (e.target === searchModal) closeAllModals(); });
+          }
+          if (searchInput && !searchInput.dataset.bound) {
+            searchInput.dataset.bound = '1';
+            searchInput.addEventListener('input', (e) => renderResults(e.target.value));
+          }
+
+          // 3. Subscribe Modal bindings + Fireworks & Suisei Celebration on Submit!
+          const openSubBtn = document.getElementById('open-subscribe');
+          const closeSubBtn = document.getElementById('close-subscribe');
+          const subModal = document.getElementById('subscribe-modal');
+          const subDialog = document.getElementById('sub-dialog');
+          const subForm = document.getElementById('sub-email-form');
+          const subCeleb = document.getElementById('sub-celebrate-box');
+          const subModel = document.getElementById('sub-suisei-model');
+          const subAva = document.getElementById('sub-ava-img');
+          const subEncore = document.getElementById('sub-firework-again');
+
+          if (openSubBtn && !openSubBtn.dataset.bound) {
+            openSubBtn.dataset.bound = '1';
+            openSubBtn.addEventListener('click', () => {
+              document.body.classList.add('modal-open');
+              subModal?.classList.add('open');
+              subDialog?.classList.remove('is-celebrating');
+              if (subCeleb) subCeleb.hidden = true;
+              if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_05.png';
+              if (subAva) subAva.src = '/assets/wah.gif';
+              window.suiseiSfx?.play('modal');
+            });
+          }
+          if (closeSubBtn && !closeSubBtn.dataset.bound) {
+            closeSubBtn.dataset.bound = '1';
+            closeSubBtn.addEventListener('click', closeAllModals);
+          }
+          if (subModal && !subModal.dataset.bound) {
+            subModal.dataset.bound = '1';
+            subModal.addEventListener('click', (e) => { if (e.target === subModal) closeAllModals(); });
+          }
+          if (subForm && !subForm.dataset.bound) {
+            subForm.dataset.bound = '1';
+            subForm.addEventListener('submit', () => {
+              subDialog?.classList.add('is-celebrating');
+              if (subCeleb) subCeleb.hidden = false;
+              if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_01.png';
+              if (subAva) subAva.src = '/assets/wink.gif';
+              const rect = subDialog?.getBoundingClientRect();
+              const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+              const cy = rect ? rect.top + rect.height * 0.35 : window.innerHeight * 0.35;
+              window.launchSuiseiFireworks?.(cx, cy, 7);
+              window.suiseiSfx?.play('celebrate');
+            });
+          }
+          if (subEncore && !subEncore.dataset.bound) {
+            subEncore.dataset.bound = '1';
+            subEncore.addEventListener('click', (e) => {
+              window.launchSuiseiFireworks?.(e.clientX, e.clientY, 5);
+              window.suiseiSfx?.play('celebrate');
+            });
+          }
+
+          // 4. Prose Enhancements (external links, code copy + lang badge, image lightbox)
+          const prose = document.querySelector('.prose');
+          if (prose && !prose.dataset.enhanced) {
+            prose.dataset.enhanced = '1';
+            prose.querySelectorAll('a[href^="http"]').forEach((a) => {
+              if (a.hostname !== location.hostname) {
+                a.setAttribute('target', '_blank');
+                a.setAttribute('rel', 'noopener noreferrer');
+              }
+            });
+
+            prose.querySelectorAll('pre').forEach((pre) => {
+              if (pre.querySelector('.code-copy-btn')) return;
+              const lang = pre.getAttribute('data-language') || '';
+              if (lang && lang !== 'plaintext') {
+                const badge = document.createElement('span');
+                badge.className = 'code-lang-badge';
+                badge.textContent = lang;
+                pre.appendChild(badge);
+              }
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'code-copy-btn';
+              btn.textContent = 'Copy';
+              btn.addEventListener('click', async () => {
+                const code = pre.querySelector('code')?.innerText ?? pre.innerText;
+                try {
+                  await navigator.clipboard.writeText(code);
+                  btn.textContent = 'Copied!';
+                  setTimeout(() => (btn.textContent = 'Copy'), 1300);
+                } catch {}
+              });
+              pre.appendChild(btn);
+            });
+
+            const lb = document.getElementById('img-lightbox');
+            const lbImg = document.getElementById('img-lightbox-target');
+            prose.querySelectorAll('img').forEach((img) => {
+              img.loading = 'lazy';
+              img.addEventListener('click', () => {
+                if (!lb || !lbImg) return;
+                lbImg.src = img.currentSrc || img.src;
+                lbImg.alt = img.alt || '';
+                lb.classList.add('open');
+              });
+            });
+            if (lb && !lb.dataset.bound) {
+              lb.dataset.bound = '1';
+              lb.addEventListener('click', () => lb.classList.remove('open'));
+            }
+          }
+
+          // 5. Back to Top
+          const topBtn = document.getElementById('back-to-top');
+          if (topBtn && !topBtn.dataset.bound) {
+            topBtn.dataset.bound = '1';
+            topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+          }
+
+          // 6. Holographic 3D Foil Tilt for interactive cards (.holo-card)
+          document.querySelectorAll('.holo-card').forEach((card) => {
+            if (card.dataset.holoBound) return;
+            card.dataset.holoBound = '1';
+            card.addEventListener('pointermove', (e) => {
+              if (e.pointerType === 'touch') return;
+              const r = card.getBoundingClientRect();
+              const px = (e.clientX - r.left) / r.width;
+              const py = (e.clientY - r.top) / r.height;
+              const rx = (0.5 - py) * 7;
+              const ry = (px - 0.5) * 9;
+              card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+              card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+              card.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-3px)`;
+            });
+            card.addEventListener('pointerleave', () => {
+              card.style.transform = '';
+            });
+          });
+
+          updateScrollUI();
+        }
+
+        function updateScrollUI() {
+          const y = window.scrollY;
+          document.getElementById('back-to-top')?.classList.toggle('visible', y > 320);
+          const bar = document.getElementById('reading-progress');
+          if (bar) {
+            const h = document.documentElement.scrollHeight - window.innerHeight;
+            bar.style.width = h > 0 ? `${Math.min(100, (y / h) * 100)}%` : '0%';
+          }
+        }
+
+        if (!window.__suiChromeGlobalBound) {
+          window.__suiChromeGlobalBound = true;
+
+          // Concert Penlight Mode (persisted across ALL pages!)
+          let penlightOn = false;
+
+          function setPenlight(on) {
+            penlightOn = Boolean(on);
+            document.getElementById('suisei-penlight-stage')?.classList.toggle('active', penlightOn);
+            document.getElementById('toy-penlight-btn')?.classList.toggle('is-on', penlightOn);
+          }
+
+          window.togglePenlightMode = () => setPenlight(!penlightOn);
+
+          document.addEventListener('pointermove', (e) => {
+            if (!penlightOn) return;
+            const norm = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 26;
+            const st = document.getElementById('suisei-penlight-stage');
+            if (st) st.style.setProperty('--sway', `${norm.toFixed(1)}deg`);
+          }, { passive: true });
+
+          document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+              e.preventDefault();
+              if (document.getElementById('search-modal')?.classList.contains('open')) closeAllModals();
+              else openSearch();
+            } else if (e.key === 'Escape') {
+              closeAllModals();
+            }
+          });
+          window.addEventListener('scroll', updateScrollUI, { passive: true });
+          document.addEventListener('astro:page-load', initPageChrome);
+          if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+          }
+        }
+
+        initPageChrome();
+      })();
+    </script>
+
+    <script defer src="/assets/js/suisei-effects.js"></script>
+  </body>
+</html>

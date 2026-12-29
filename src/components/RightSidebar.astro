@@ -1,0 +1,1491 @@
+---
+import { getInitialFeeds, getSuiseiMusic } from '../lib/feeds';
+
+const initialFeeds = getInitialFeeds();
+const music = getSuiseiMusic();
+const playlists = music.playlists;
+const firstPl = playlists[0];
+const firstTrack = firstPl?.tracks?.[0];
+const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
+---
+
+<!-- transition:persist keeps Suisei Live Room, Hololive Calendar & Music Deck alive across ALL pages! -->
+<aside
+  class="right-sidebar"
+  id="right-sidebar"
+  transition:persist="right-sidebar"
+  aria-label="Hoshimachi Suisei Live Room, Full Hololive Schedule, and Full Music Deck"
+>
+  <!-- ==================== 1. DEDICATED VIP HOSHIMACHI SUISEI LIVE ROOM ==================== -->
+  <section class="widget-box suisei-live-widget" id="suisei-live-widget">
+    <div class="widget-top suisei-live-top">
+      <div class="suisei-room-brand">
+        <span class="suisei-live-badge" id="suisei-live-badge">✦ SUI-CHAN</span>
+        <span class="suisei-room-name">Suisei Live</span>
+      </div>
+      <div class="suisei-room-actions">
+        <button type="button" class="theater-open-btn" id="open-suisei-theater" title="Expand Theater / PiP + Live Chat">
+          ⛶ Theater
+        </button>
+      </div>
+    </div>
+
+    <div class="suisei-live-stage" id="suisei-live-stage"></div>
+
+    <div class="suisei-live-meta">
+      <div class="suisei-live-title" id="suisei-live-title">Loading…</div>
+      <div class="suisei-live-sub" id="suisei-live-sub"></div>
+    </div>
+
+    <div class="suisei-mini-list" id="suisei-mini-list"></div>
+
+    <div class="widget-foot">
+      <a id="suisei-freechat-link" href="https://www.youtube.com/watch?v=O9V_EFbgpKQ" target="_blank" rel="noopener noreferrer">💬 Free Chat ↗</a>
+      <a href="https://www.youtube.com/@HoshimachiSuisei" target="_blank" rel="noopener noreferrer">Suisei Ch ↗</a>
+    </div>
+  </section>
+
+  <!-- ==================== 2. FULL HOLOLIVE GIRLS (ALL 6 BRANCHES/UNITS) & CTFS ==================== -->
+  <section class="widget-box schedule-widget">
+    <div class="widget-top">
+      <div class="seg-tabs" role="tablist">
+        <button type="button" class="seg-tab active" data-sched-tab="holo" role="tab" aria-selected="true">
+          ☄️ Hololive
+        </button>
+        <button type="button" class="seg-tab" data-sched-tab="ctf" role="tab" aria-selected="false">
+          🚩 CTFs
+        </button>
+      </div>
+
+      <div class="live-sync" id="live-sync-status" title="Auto-updates every 30m via GitHub Actions & polls every 5m">
+        <span class="pulse-dot"></span>
+        <span id="sync-label">Live</span>
+        <button type="button" class="sync-refresh-btn" id="sync-now-btn" aria-label="Refresh schedule" title="Refresh now">↻</button>
+      </div>
+    </div>
+
+    <!-- Hololive Girls Schedule (Click ANY Stream/Video/Short to watch IN-WEB!) -->
+    <div class="widget-pane active" data-sched-pane="holo">
+      <div class="mode-switch" id="holo-mode-switch" role="tablist">
+        <button type="button" class="mode-btn active" data-holo-mode="streams" role="tab" aria-selected="true">
+          📺 Streams <span id="holo-streams-cnt"></span>
+        </button>
+        <button type="button" class="mode-btn" data-holo-mode="videos" role="tab" aria-selected="false">
+          🎬 Videos <span id="holo-videos-cnt"></span>
+        </button>
+      </div>
+
+      <!-- ALL 6 Hololive Girls Branches & New Units -->
+      <div class="branch-row" id="holo-branch-filters" aria-label="Filter by Hololive branch or group">
+        <button type="button" class="branch-pill active" data-branch="all">All</button>
+        <button type="button" class="branch-pill b-jp" data-branch="JP">JP</button>
+        <button type="button" class="branch-pill b-en" data-branch="EN">EN</button>
+        <button type="button" class="branch-pill b-id" data-branch="ID">ID</button>
+        <button type="button" class="branch-pill b-regloss" data-branch="ReGLOSS">ReGLOSS</button>
+        <button type="button" class="branch-pill b-flowglow" data-branch="FLOW GLOW">FLOW GLOW</button>
+        <button type="button" class="branch-pill b-asobi" data-branch="Asobi">Asobi★</button>
+      </div>
+
+      <!-- Stream State Filter Bar: All · Live · Soon · Ended · Member -->
+      <div class="chip-row" id="holo-stream-filters">
+        <button type="button" class="chip active" data-stream-filter="all">All</button>
+        <button type="button" class="chip chip-live" data-stream-filter="live" title="Currently streaming live">
+          <span class="chip-dot-live"></span>Live <span id="holo-live-cnt"></span>
+        </button>
+        <button type="button" class="chip chip-up" data-stream-filter="upcoming" title="Upcoming scheduled streams">
+          ⏳ Soon <span id="holo-up-cnt"></span>
+        </button>
+        <button type="button" class="chip chip-end" data-stream-filter="ended" title="Recently ended archive streams">
+          📼 Ended <span id="holo-end-cnt"></span>
+        </button>
+        <button type="button" class="chip chip-mem" data-stream-filter="member" title="Members-Only streams">
+          👑 <span id="holo-mem-cnt"></span>
+        </button>
+      </div>
+
+      <!-- Videos Kind Filter Bar -->
+      <div class="chip-row" id="holo-video-filters" style="display:none;">
+        <button type="button" class="chip active" data-video-filter="all">All Videos</button>
+        <button type="button" class="chip chip-up" data-video-filter="MV">🎵 MV</button>
+        <button type="button" class="chip chip-sui" data-video-filter="Short">📱 Shorts</button>
+        <button type="button" class="chip chip-mem" data-video-filter="member">👑 Member</button>
+      </div>
+
+      <div class="agenda-scroll" id="holo-agenda"></div>
+
+      <div class="widget-foot">
+        <a href="https://schedule.hololive.tv/lives/hololive" target="_blank" rel="noopener noreferrer">Holodule ↗</a>
+        <a href="https://holodex.net/" target="_blank" rel="noopener noreferrer">Holodex ↗</a>
+        <a href="https://hololive.hololivepro.com/en/talents" target="_blank" rel="noopener noreferrer">Talents ↗</a>
+      </div>
+    </div>
+
+    <!-- CTF Calendar Pane -->
+    <div class="widget-pane" data-sched-pane="ctf">
+      <div class="chip-row" id="ctf-filters">
+        <button type="button" class="chip active" data-ctf-filter="all">All</button>
+        <button type="button" class="chip" data-ctf-filter="CTFtime">CTFtime</button>
+        <button type="button" class="chip" data-ctf-filter="HTB">Hack The Box</button>
+      </div>
+
+      <div class="agenda-scroll" id="ctf-agenda"></div>
+
+      <div class="widget-foot">
+        <a href="https://ctftime.org/event/list/upcoming" target="_blank" rel="noopener noreferrer">CTFtime ↗</a>
+        <a href="https://ctf.hackthebox.com/events" target="_blank" rel="noopener noreferrer">HTB ↗</a>
+        <a href="https://tryhackme.com/challenges" target="_blank" rel="noopener noreferrer">THM ↗</a>
+        <a href="https://picoctf.org/" target="_blank" rel="noopener noreferrer">picoCTF ↗</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 3. FULL SUISEI MUSIC DECK (209 OFFICIAL SONGS + LIKED + SPOTIFY) ==================== -->
+  <section class="widget-box deck-widget">
+    <div class="widget-top">
+      <div class="deck-brand">
+        <span class="deck-star">✦</span>
+        <span>Suisei Music</span>
+        <span class="deck-total">{totalSongs}</span>
+      </div>
+      <div class="deck-ctrls" id="deck-ctrls">
+        <button type="button" class="deck-ic" id="deck-shuffle" title="Shuffle Suisei song" aria-label="Shuffle song">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button type="button" class="deck-playall" id="deck-playall" title="Play entire current playlist continuously">▶ All</button>
+      </div>
+    </div>
+
+    <!-- Clean 2-Row Wrap Pill Tabs covering FULL Discography + ♥ Liked -->
+    <div class="pl-pills-wrap" id="pl-pills" role="tablist">
+      {playlists.map((pl, idx) => (
+        <button
+          type="button"
+          class:list={['pl-chip', idx === 0 && 'active']}
+          data-pl-key={pl.key}
+          role="tab"
+          aria-selected={idx === 0 ? 'true' : 'false'}
+        >
+          {pl.label} <span>{pl.tracks.length}</span>
+        </button>
+      ))}
+      <button type="button" class="pl-chip pl-chip-liked" data-pl-key="liked" role="tab" aria-selected="false">
+        ♥ Liked <span id="liked-cnt">0</span>
+      </button>
+      <button type="button" class="pl-chip" data-pl-key="spotify" role="tab" aria-selected="false">
+        🎧 Spotify
+      </button>
+    </div>
+
+    <!-- YouTube Stage + Sleek Full Tracklist -->
+    <div id="deck-yt-view">
+      <div class="yt-stage" id="suisei-player-stage">
+        {firstTrack && (
+          <button type="button" class="yt-facade" id="suisei-yt-facade" aria-label={`Play ${firstTrack.title}`}>
+            <img id="suisei-yt-cover" src={`https://i.ytimg.com/vi/${firstTrack.id}/hqdefault.jpg`} alt={firstTrack.title} loading="lazy" />
+            <div class="yt-vignette" aria-hidden="true"></div>
+            <span class="yt-play-btn" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            </span>
+          </button>
+        )}
+      </div>
+
+      <div class="now-bar">
+        <span class="eq-bars" id="deck-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="now-title" id="deck-now-title">{firstTrack?.title ?? 'Hoshimachi Suisei'}</span>
+      </div>
+
+      <div class="deck-search-wrap">
+        <svg class="deck-search-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          id="deck-search"
+          class="deck-search"
+          placeholder="Search songs…"
+          aria-label="Search Suisei songs"
+        />
+      </div>
+
+      <ul class="song-list" id="deck-song-list"></ul>
+    </div>
+
+    <!-- Lazy-Mounted Spotify Playlist Pane (unmounts when switching away so audio NEVER leaks!) -->
+    <div id="deck-spotify-view" style="display:none;"></div>
+  </section>
+</aside>
+
+<script is:inline define:vars={{ initialFeeds, playlists }}>
+  (() => {
+    if (window.__suiseiSidebarInit) return;
+    window.__suiseiSidebarInit = true;
+
+    let feeds = initialFeeds;
+    let holoMode = 'streams'; // 'streams' | 'videos'
+    let branchFilter = 'all'; // 'all' | 'JP' | 'EN' | 'ID' | 'ReGLOSS' | 'FLOW GLOW' | 'Asobi'
+    let streamFilter = 'all'; // 'all' | 'live' | 'upcoming' | 'ended' | 'member'
+    let videoFilter = 'all';  // 'all' | 'MV' | 'Short' | 'member'
+    let ctfFilter = 'all';
+
+    let selectedSuiseiVid = null;
+    let suiseiInlinePlaying = false;
+
+    const suiseiWidget = document.getElementById('suisei-live-widget');
+    const suiseiBadge = document.getElementById('suisei-live-badge');
+    const suiseiStage = document.getElementById('suisei-live-stage');
+    const suiseiTitleEl = document.getElementById('suisei-live-title');
+    const suiseiSubEl = document.getElementById('suisei-live-sub');
+    const suiseiMiniEl = document.getElementById('suisei-mini-list');
+    const suiseiFreeChatEl = document.getElementById('suisei-freechat-link');
+
+    const holoEl = document.getElementById('holo-agenda');
+    const ctfEl = document.getElementById('ctf-agenda');
+    const streamsCntEl = document.getElementById('holo-streams-cnt');
+    const videosCntEl = document.getElementById('holo-videos-cnt');
+    const liveCntEl = document.getElementById('holo-live-cnt');
+    const upCntEl = document.getElementById('holo-up-cnt');
+    const endCntEl = document.getElementById('holo-end-cnt');
+    const memCntEl = document.getElementById('holo-mem-cnt');
+    const syncLabel = document.getElementById('sync-label');
+    const streamFilterRow = document.getElementById('holo-stream-filters');
+    const videoFilterRow = document.getElementById('holo-video-filters');
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function branchClass(b) {
+      return String(b || 'JP').toLowerCase().replace(/\s+/g, '');
+    }
+
+    function branchLabel(b) {
+      return b === 'Asobi' ? 'Asobi★' : b || 'JP';
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function getStreamStatus(st) {
+      if (st.isLive || st.status === 'live') return 'live';
+      const ms = st.start ? new Date(st.start).getTime() : 0;
+      if (ms > Date.now()) return 'upcoming';
+      return 'ended';
+    }
+
+    function fmtRelTime(iso, status) {
+      if (status === 'live') return 'LIVE NOW';
+      if (!iso) return '';
+      const diffMin = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+      if (status === 'upcoming' && diffMin > 0) {
+        if (diffMin < 60) return `in ${diffMin}m`;
+        const h = Math.floor(diffMin / 60);
+        const m = diffMin % 60;
+        if (h < 24) return `in ${h}h${m ? ' ' + m + 'm' : ''}`;
+        return `in ${Math.floor(h / 24)}d`;
+      }
+      const agoMin = Math.max(1, Math.abs(diffMin));
+      if (agoMin < 60) return `Ended ${agoMin}m ago`;
+      const h = Math.floor(agoMin / 60);
+      if (h < 24) return `Ended ${h}h ago`;
+      return `Ended ${Math.floor(h / 24)}d ago`;
+    }
+
+    function fmtPublishedAgo(iso) {
+      if (!iso) return '';
+      const agoMin = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+      if (agoMin < 60) return `${agoMin}m ago`;
+      const h = Math.floor(agoMin / 60);
+      if (h < 24) return `${h}h ago`;
+      const d = Math.floor(h / 24);
+      if (d < 30) return `${d}d ago`;
+      return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+
+    function fmtCalTile(iso) {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return { mon: 'CTF', day: '—' };
+      return {
+        mon: d.toLocaleDateString('en-US', { timeZone: 'Asia/Ho_Chi_Minh', month: 'short' }).toUpperCase(),
+        day: d.toLocaleDateString('en-US', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit' }),
+      };
+    }
+
+    function renderSyncAge() {
+      if (!syncLabel || !feeds?.updatedAt) return;
+      const mins = Math.max(0, Math.round((Date.now() - new Date(feeds.updatedAt).getTime()) / 60000));
+      syncLabel.textContent = mins < 1 ? 'Just now' : mins < 60 ? `${mins}m ago` : `${Math.floor(mins / 60)}h ago`;
+    }
+
+    /* ==================== 0. UNIFIED IN-WEB MEDIA ENGINE (THEATER ↔ DRAGGABLE PIP + SHORTS + CHAT) ==================== */
+    let mediaState = { open: false, mode: 'theater', kind: 'stream', vid: null, chatVisible: false };
+
+    function syncMediaChat() {
+      const shell = document.getElementById('holo-media-shell');
+      const cSlot = document.getElementById('media-chat-slot');
+      const chatBtn = document.getElementById('media-chat-toggle');
+      if (!shell || !cSlot) return;
+
+      const allowChat = mediaState.kind === 'stream';
+      if (chatBtn) chatBtn.style.display = allowChat ? 'inline-flex' : 'none';
+
+      const show = allowChat && mediaState.chatVisible;
+      shell.classList.toggle('chat-open', show);
+      chatBtn?.classList.toggle('is-active', show);
+
+      if (show && mediaState.vid) {
+        if (!cSlot.querySelector('iframe')) {
+          const domain = encodeURIComponent(location.hostname || 'nguendung.github.io');
+          cSlot.innerHTML = `<iframe src="https://www.youtube.com/live_chat?v=${encodeURIComponent(mediaState.vid)}&embed_domain=${domain}&dark_theme=1" title="YouTube Live Chat"></iframe>`;
+        }
+      } else {
+        cSlot.innerHTML = '';
+      }
+    }
+
+    function setMediaMode(mode) {
+      const shell = document.getElementById('holo-media-shell');
+      const backdrop = document.getElementById('holo-media-backdrop');
+      const modeBtn = document.getElementById('media-mode-toggle');
+      if (!shell) return;
+      mediaState.mode = mode;
+
+      const isPip = mode === 'pip';
+      shell.classList.toggle('mode-theater', !isPip);
+      shell.classList.toggle('mode-pip', isPip);
+      backdrop?.classList.toggle('open', mediaState.open && !isPip);
+      document.body.classList.toggle('modal-open', mediaState.open && !isPip);
+
+      if (!isPip) {
+        // Clear any custom drag coordinates when expanding back to centered Theater
+        shell.style.left = '';
+        shell.style.top = '';
+        shell.style.right = '';
+        shell.style.bottom = '';
+      }
+      if (modeBtn) {
+        modeBtn.textContent = isPip ? '⛶ Theater' : '🗗 PiP';
+        modeBtn.title = isPip ? 'Expand back to full Theater' : 'Shrink to floating Picture-in-Picture';
+      }
+    }
+
+    function bindMediaControls() {
+      const shell = document.getElementById('holo-media-shell');
+      const backdrop = document.getElementById('holo-media-backdrop');
+      const closeBtn = document.getElementById('media-close-btn');
+      const chatBtn = document.getElementById('media-chat-toggle');
+      const modeBtn = document.getElementById('media-mode-toggle');
+      const handle = document.getElementById('media-drag-handle');
+
+      if (closeBtn && !closeBtn.dataset.bound) {
+        closeBtn.dataset.bound = '1';
+        closeBtn.addEventListener('click', closeHoloMedia);
+      }
+      if (backdrop && !backdrop.dataset.bound) {
+        backdrop.dataset.bound = '1';
+        backdrop.addEventListener('click', closeHoloMedia);
+      }
+      if (chatBtn && !chatBtn.dataset.bound) {
+        chatBtn.dataset.bound = '1';
+        chatBtn.addEventListener('click', () => {
+          mediaState.chatVisible = !mediaState.chatVisible;
+          syncMediaChat();
+        });
+      }
+      if (modeBtn && !modeBtn.dataset.bound) {
+        modeBtn.dataset.bound = '1';
+        modeBtn.addEventListener('click', () => {
+          setMediaMode(mediaState.mode === 'pip' ? 'theater' : 'pip');
+        });
+      }
+
+      // Smooth drag-to-move when in Picture-in-Picture mode!
+      if (handle && shell && !handle.dataset.dragBound) {
+        handle.dataset.dragBound = '1';
+        let dragging = false;
+        let offX = 0;
+        let offY = 0;
+        handle.addEventListener('pointerdown', (e) => {
+          if (!shell.classList.contains('mode-pip')) return;
+          if (e.target.closest('button, a')) return;
+          dragging = true;
+          const r = shell.getBoundingClientRect();
+          offX = e.clientX - r.left;
+          offY = e.clientY - r.top;
+          shell.style.right = 'auto';
+          shell.style.bottom = 'auto';
+          shell.style.left = `${r.left}px`;
+          shell.style.top = `${r.top}px`;
+          shell.classList.add('dragging');
+          handle.setPointerCapture?.(e.pointerId);
+        });
+        handle.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const maxX = Math.max(8, window.innerWidth - shell.offsetWidth - 8);
+          const maxY = Math.max(8, window.innerHeight - shell.offsetHeight - 8);
+          const nx = Math.max(8, Math.min(maxX, e.clientX - offX));
+          const ny = Math.max(8, Math.min(maxY, e.clientY - offY));
+          shell.style.left = `${nx}px`;
+          shell.style.top = `${ny}px`;
+        });
+        const stopDrag = () => {
+          dragging = false;
+          shell.classList.remove('dragging');
+        };
+        handle.addEventListener('pointerup', stopDrag);
+        handle.addEventListener('pointercancel', stopDrag);
+      }
+    }
+
+    function openHoloMedia({ vid, title, url, kind = 'stream', status = 'ended', isMember = false, startMode = 'theater' }) {
+      bindMediaControls();
+      const shell = document.getElementById('holo-media-shell');
+      const vSlot = document.getElementById('media-video-slot');
+      const cSlot = document.getElementById('media-chat-slot');
+      const titleEl = document.getElementById('media-title');
+      const pillEl = document.getElementById('media-status-pill');
+      const ytLink = document.getElementById('media-yt-link');
+      if (!vid || !shell || !vSlot || !cSlot) return;
+
+      // Reset inline Suisei sidebar iframe so audio never double-plays
+      if (suiseiInlinePlaying) {
+        const curSui = getActiveSuiseiStream();
+        if (curSui) renderSuiseiFacade(curSui);
+      }
+
+      // Global Audio Arbiter: stop competing audio sources so 2 tracks/streams NEVER overlap!
+      if (typeof stopSuiseiInline === 'function') stopSuiseiInline();
+      if (typeof pauseDeckIfPlaying === 'function') pauseDeckIfPlaying();
+      if (typeof unmountSpotify === 'function') unmountSpotify();
+
+      mediaState = {
+        open: true,
+        mode: startMode,
+        kind,
+        vid,
+        chatVisible: kind === 'stream' && (status === 'live' || status === 'upcoming'),
+      };
+
+      shell.classList.remove('kind-stream', 'kind-video', 'kind-short');
+      shell.classList.add('open', `kind-${kind}`);
+
+      if (titleEl) titleEl.textContent = title || 'Hololive Media';
+      if (ytLink) ytLink.href = url || `https://www.youtube.com/watch?v=${vid}`;
+      if (pillEl) {
+        if (isMember) {
+          pillEl.textContent = '👑 MEMBER';
+          pillEl.className = 'media-status-pill member';
+        } else if (kind === 'short') {
+          pillEl.textContent = '📱 SHORT';
+          pillEl.className = 'media-status-pill short';
+        } else if (kind === 'video') {
+          pillEl.textContent = '🎬 VIDEO';
+          pillEl.className = 'media-status-pill video';
+        } else if (status === 'live') {
+          pillEl.textContent = '● LIVE';
+          pillEl.className = 'media-status-pill live';
+        } else if (status === 'upcoming') {
+          pillEl.textContent = '⏳ SOON';
+          pillEl.className = 'media-status-pill upcoming';
+        } else {
+          pillEl.textContent = '📼 STREAM';
+          pillEl.className = 'media-status-pill ended';
+        }
+      }
+
+      vSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0" title="${esc(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+      cSlot.innerHTML = '';
+
+      setMediaMode(startMode);
+      syncMediaChat();
+    }
+
+    function closeHoloMedia() {
+      const shell = document.getElementById('holo-media-shell');
+      const backdrop = document.getElementById('holo-media-backdrop');
+      const vSlot = document.getElementById('media-video-slot');
+      const cSlot = document.getElementById('media-chat-slot');
+      if (!shell) return;
+      mediaState.open = false;
+      mediaState.vid = null;
+      shell.classList.remove('open', 'mode-theater', 'mode-pip', 'chat-open');
+      shell.style.left = '';
+      shell.style.top = '';
+      shell.style.right = '';
+      shell.style.bottom = '';
+      backdrop?.classList.remove('open');
+      document.body.classList.remove('modal-open');
+      if (vSlot) vSlot.innerHTML = '';
+      if (cSlot) cSlot.innerHTML = '';
+    }
+
+    window.openHoloMedia = openHoloMedia;
+    window.closeHoloMedia = closeHoloMedia;
+
+    /* ==================== 1. DEDICATED SUISEI LIVE ROOM ==================== */
+    function getSuiseiStreams() {
+      return (feeds?.suisei?.streams || []).map((s) => ({ ...s, _status: getStreamStatus(s) }));
+    }
+
+    function getActiveSuiseiStream() {
+      const list = getSuiseiStreams();
+      if (!list.length) return null;
+      if (selectedSuiseiVid) {
+        const hit = list.find((s) => s.vid === selectedSuiseiVid);
+        if (hit) return hit;
+      }
+      return list[0];
+    }
+
+    function stopSuiseiInline() {
+      if (!suiseiInlinePlaying) return;
+      const active = getActiveSuiseiStream();
+      suiseiInlinePlaying = false;
+      if (active) renderSuiseiFacade(active);
+      else if (suiseiStage) suiseiStage.innerHTML = '';
+    }
+
+    function mountSuiseiInlinePlayer(st) {
+      if (!suiseiStage || !st) return;
+      // Global Audio Arbiter: pause music & close theater before starting inline stream!
+      if (typeof pauseDeckIfPlaying === 'function') pauseDeckIfPlaying();
+      if (typeof unmountSpotify === 'function') unmountSpotify();
+      if (mediaState.open) closeHoloMedia();
+      suiseiInlinePlaying = true;
+      selectedSuiseiVid = st.vid;
+      suiseiStage.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(st.vid)}?autoplay=1&rel=0" title="${esc(st.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+    }
+
+    function renderSuiseiFacade(st) {
+      if (!suiseiStage || !st) return;
+      suiseiInlinePlaying = false;
+      const stState = st._status;
+      const ctaText =
+        stState === 'live'
+          ? '▶ Watch Live Here'
+          : stState === 'upcoming'
+            ? '▶ Open Waiting Room'
+            : '▶ Watch Latest Stream';
+      suiseiStage.innerHTML = `
+        <button type="button" class="suisei-live-facade" id="suisei-live-play-btn" aria-label="${esc(ctaText)}">
+          <img src="${esc(st.thumb)}" alt="${esc(st.title)}" loading="lazy" />
+          <div class="suisei-live-vignette"></div>
+          <span class="suisei-watch-pill ${stState}">${ctaText}</span>
+        </button>`;
+      document.getElementById('suisei-live-play-btn')?.addEventListener('click', () => mountSuiseiInlinePlayer(st));
+    }
+
+    function renderSuiseiRoom(preservePlaying = false) {
+      const list = getSuiseiStreams();
+      if (suiseiFreeChatEl && feeds?.suisei?.freeChatUrl) {
+        suiseiFreeChatEl.href = feeds.suisei.freeChatUrl;
+      }
+
+      if (!list.length) {
+        if (suiseiTitleEl) suiseiTitleEl.textContent = 'No scheduled Suisei stream right now';
+        if (suiseiSubEl) suiseiSubEl.innerHTML = `<span>Check back soon or visit Suisei's channel ☄️</span>`;
+        if (suiseiStage) suiseiStage.innerHTML = '';
+        if (suiseiMiniEl) suiseiMiniEl.innerHTML = '';
+        return;
+      }
+
+      const active = getActiveSuiseiStream();
+      const stState = active._status;
+      const hasAnyLive = list.some((s) => s._status === 'live');
+      const hasAnyUp = list.some((s) => s._status === 'upcoming');
+
+      suiseiWidget?.classList.toggle('is-on-air', hasAnyLive);
+      suiseiWidget?.classList.toggle('is-upcoming', !hasAnyLive && hasAnyUp);
+
+      if (suiseiBadge) {
+        if (stState === 'live') {
+          suiseiBadge.textContent = '● LIVE NOW';
+          suiseiBadge.className = 'suisei-live-badge live';
+        } else if (stState === 'upcoming') {
+          suiseiBadge.textContent = '⏳ UPCOMING';
+          suiseiBadge.className = 'suisei-live-badge upcoming';
+        } else {
+          suiseiBadge.textContent = '📼 LATEST VOD';
+          suiseiBadge.className = 'suisei-live-badge ended';
+        }
+      }
+
+      if (!preservePlaying || !suiseiInlinePlaying) {
+        renderSuiseiFacade(active);
+      }
+
+      if (suiseiTitleEl) suiseiTitleEl.textContent = active.title;
+      if (suiseiSubEl) {
+        const timeStr = fmtTime(active.start);
+        const rel = fmtRelTime(active.start, stState);
+        suiseiSubEl.innerHTML = `
+          ${active.isMember ? '<span class="member-badge">👑 Member</span>' : ''}
+          <span class="status-badge ${stState}">${stState === 'live' ? 'On Air' : stState === 'upcoming' ? 'Scheduled ' + esc(timeStr) : 'Archive'}</span>
+          <span class="stream-cd ${stState}">${esc(rel)}</span>
+          <a href="${esc(active.url)}" target="_blank" rel="noopener noreferrer" style="margin-left:auto;">YouTube ↗</a>
+        `;
+      }
+
+      if (suiseiMiniEl) {
+        const others = list.filter((s) => s.vid !== active.vid).slice(0, 3);
+        if (!others.length) {
+          suiseiMiniEl.innerHTML = '';
+        } else {
+          suiseiMiniEl.innerHTML = others
+            .map((st) => {
+              const sState = st._status;
+              return `
+                <button type="button" class="suisei-mini-item" data-suisei-vid="${esc(st.vid)}">
+                  <span class="mini-dot ${sState}"></span>
+                  <span class="mini-title">${esc(st.title)}</span>
+                  <span class="mini-time">${sState === 'live' ? 'LIVE' : sState === 'upcoming' ? esc(fmtTime(st.start)) : esc(fmtPublishedAgo(st.start))}</span>
+                </button>`;
+            })
+            .join('');
+
+          suiseiMiniEl.querySelectorAll('.suisei-mini-item').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const vid = btn.getAttribute('data-suisei-vid');
+              const target = list.find((s) => s.vid === vid);
+              if (target) {
+                selectedSuiseiVid = target.vid;
+                suiseiInlinePlaying = false;
+                renderSuiseiRoom(false);
+                mountSuiseiInlinePlayer(target);
+              }
+            });
+          });
+        }
+      }
+    }
+
+    document.getElementById('open-suisei-theater')?.addEventListener('click', () => {
+      const st = getActiveSuiseiStream();
+      if (st) openHoloMedia({ vid: st.vid, title: st.title, url: st.url, kind: 'stream', status: st._status, isMember: st.isMember, startMode: 'theater' });
+    });
+
+    document.getElementById('open-suisei-pip')?.addEventListener('click', () => {
+      const st = getActiveSuiseiStream();
+      if (st) openHoloMedia({ vid: st.vid, title: st.title, url: st.url, kind: 'stream', status: st._status, isMember: st.isMember, startMode: 'pip' });
+    });
+
+    /* ==================== 2. FULL HOLOLIVE GIRLS (ALL 6 BRANCHES · IN-WEB CLICK PLAY!) ==================== */
+    function renderHololive() {
+      if (!holoEl) return;
+      const allStreams = (feeds?.hololive || []).map((s) => ({ ...s, _status: getStreamStatus(s) }));
+      const allVideos = feeds?.videos || [];
+
+      const streamsByBranch = branchFilter === 'all' ? allStreams : allStreams.filter((s) => s.branch === branchFilter);
+      const videosByBranch = branchFilter === 'all' ? allVideos : allVideos.filter((v) => v.branch === branchFilter);
+
+      const liveList = streamsByBranch.filter((s) => s._status === 'live');
+      const upList = streamsByBranch.filter((s) => s._status === 'upcoming');
+      const endList = streamsByBranch.filter((s) => s._status === 'ended');
+      const memList = streamsByBranch.filter((s) => s.isMember);
+
+      if (streamsCntEl) streamsCntEl.textContent = `(${streamsByBranch.length})`;
+      if (videosCntEl) videosCntEl.textContent = `(${videosByBranch.length})`;
+      if (liveCntEl) liveCntEl.textContent = liveList.length ? `${liveList.length}` : '0';
+      if (upCntEl) upCntEl.textContent = upList.length ? `${upList.length}` : '0';
+      if (endCntEl) endCntEl.textContent = endList.length ? `${endList.length}` : '0';
+      if (memCntEl) memCntEl.textContent = memList.length ? `${memList.length}` : '0';
+
+      if (holoMode === 'videos') {
+        const vList = videosByBranch.filter((v) => {
+          if (videoFilter === 'MV') return v.kind === 'MV';
+          if (videoFilter === 'Short') return v.kind === 'Short';
+          if (videoFilter === 'member') return Boolean(v.isMember);
+          return true;
+        });
+
+        if (!vList.length) {
+          holoEl.innerHTML = `<div class="agenda-empty">No videos in this branch/filter right now.</div>`;
+          return;
+        }
+
+        let html = `<div class="agenda-group"><div class="agenda-group-label is-cyan">Videos (${vList.length})</div>`;
+        for (const v of vList) {
+          const bCls = branchClass(v.branch);
+          const mKind = v.kind === 'Short' ? 'short' : 'video';
+          html += `
+            <div class="stream-row${v.isMember ? ' is-member' : ''}" role="button" tabindex="0"
+                 data-m-vid="${esc(v.vid)}" data-m-title="${esc(v.title)}" data-m-url="${esc(v.url)}"
+                 data-m-kind="${mKind}" data-m-status="ended" data-m-member="${v.isMember ? '1' : '0'}">
+              <div class="stream-thumb">
+                <img src="${esc(v.thumb)}" alt="" loading="lazy" width="78" height="44" />
+                ${v.isMember ? '<span class="thumb-member-crown" title="Members-Only">👑</span>' : ''}
+                <span class="thumb-pill${v.kind === 'MV' ? ' mv' : v.kind === 'Short' ? ' short' : ''}">${esc(v.kind)}</span>
+              </div>
+              <div class="stream-info">
+                <div class="video-title">${esc(v.title)}</div>
+                <div class="stream-sub">
+                  <span class="branch-tag ${bCls}">${esc(branchLabel(v.branch))}</span>
+                  ${v.isMember ? '<span class="member-badge">👑 Member</span>' : ''}
+                  <span class="video-ch">${esc(v.channel)}</span>
+                  <span class="stream-cd">· ${esc(fmtPublishedAgo(v.published))}</span>
+                </div>
+              </div>
+              <a class="row-yt-ext" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
+            </div>`;
+        }
+        html += `</div>`;
+        holoEl.innerHTML = html;
+        bindAgendaClickPlay();
+        return;
+      }
+
+      const filtered = streamsByBranch.filter((s) => {
+        if (streamFilter === 'live') return s._status === 'live';
+        if (streamFilter === 'upcoming') return s._status === 'upcoming';
+        if (streamFilter === 'ended') return s._status === 'ended';
+        if (streamFilter === 'member') return Boolean(s.isMember);
+        return true;
+      });
+
+      if (!filtered.length) {
+        holoEl.innerHTML = `<div class="agenda-empty">No streams match this filter right now.</div>`;
+        return;
+      }
+
+      const buckets = [
+        { key: 'live', label: `● Live (${liveList.length})`, cls: 'is-live', items: [] },
+        { key: 'upcoming', label: `Upcoming (${upList.length})`, cls: 'is-cyan', items: [] },
+        { key: 'ended', label: `Ended (${endList.length})`, cls: 'is-dim', items: [] },
+      ];
+
+      for (const st of filtered) {
+        if (st._status === 'live') buckets[0].items.push(st);
+        else if (st._status === 'upcoming') buckets[1].items.push(st);
+        else buckets[2].items.push(st);
+      }
+
+      let html = '';
+      for (const b of buckets) {
+        if (!b.items.length) continue;
+        html += `<div class="agenda-group"><div class="agenda-group-label ${b.cls}">${esc(b.label)}</div>`;
+        for (const st of b.items) {
+          const stState = st._status;
+          const rel = fmtRelTime(st.start, stState);
+          const pillText = stState === 'live' ? 'LIVE' : stState === 'ended' ? 'ENDED' : fmtTime(st.start);
+          const pillCls = stState === 'live' ? ' live' : stState === 'ended' ? ' ended' : ' upcoming';
+          const bCls = branchClass(st.branch);
+          const fullTitle = st.title ? `${st.talent} — ${st.title}` : st.talent;
+          html += `
+            <div class="stream-row${stState === 'live' ? ' is-live' : ''}${stState === 'ended' ? ' is-ended' : ''}${st.isMember ? ' is-member' : ''}" role="button" tabindex="0"
+                 data-m-vid="${esc(st.vid)}" data-m-title="${esc(fullTitle)}" data-m-url="${esc(st.url)}"
+                 data-m-kind="stream" data-m-status="${stState}" data-m-member="${st.isMember ? '1' : '0'}">
+              <div class="stream-thumb">
+                <img src="${esc(st.thumb)}" alt="" loading="lazy" width="78" height="44" />
+                ${st.isMember ? '<span class="thumb-member-crown" title="Members-Only">👑</span>' : ''}
+                <span class="thumb-pill${pillCls}">${esc(pillText)}</span>
+              </div>
+              <div class="stream-info">
+                <div class="stream-talent">${esc(st.talent)}</div>
+                ${st.title ? `<div class="stream-desc">${esc(st.title)}</div>` : ''}
+                <div class="stream-sub">
+                  <span class="branch-tag ${bCls}">${esc(branchLabel(st.branch))}</span>
+                  ${st.isMember ? '<span class="member-badge">👑 Member</span>' : ''}
+                  <span class="status-badge ${stState}">${stState === 'live' ? 'Live' : stState === 'upcoming' ? 'Soon' : 'Archive'}</span>
+                  <span class="stream-cd ${stState}">${esc(rel)}</span>
+                </div>
+              </div>
+              <a class="row-yt-ext" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
+            </div>`;
+        }
+        html += `</div>`;
+      }
+      holoEl.innerHTML = html;
+      bindAgendaClickPlay();
+    }
+
+    function bindAgendaClickPlay() {
+      holoEl?.querySelectorAll('.stream-row[data-m-vid]').forEach((row) => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.row-yt-ext')) return; // Let explicit ↗ open YouTube in a new tab!
+          openHoloMedia({
+            vid: row.getAttribute('data-m-vid'),
+            title: row.getAttribute('data-m-title'),
+            url: row.getAttribute('data-m-url'),
+            kind: row.getAttribute('data-m-kind') || 'stream',
+            status: row.getAttribute('data-m-status') || 'ended',
+            isMember: row.getAttribute('data-m-member') === '1',
+            startMode: 'theater',
+          });
+        });
+      });
+    }
+
+    function renderCtfs() {
+      if (!ctfEl) return;
+      const list = (feeds?.ctfs || []).filter((e) => ctfFilter === 'all' || e.source === ctfFilter);
+      if (!list.length) {
+        ctfEl.innerHTML = `<div class="agenda-empty">No matching CTF events found.</div>`;
+        return;
+      }
+
+      const ongoing = list.filter((e) => e.status === 'Ongoing' || new Date(e.start).getTime() <= Date.now());
+      const upcoming = list.filter((e) => !ongoing.includes(e));
+
+      const renderGroup = (title, items, cls) => {
+        if (!items.length) return '';
+        let out = `<div class="agenda-group"><div class="agenda-group-label ${cls}">${title}</div>`;
+        for (const ev of items) {
+          const tile = fmtCalTile(ev.start);
+          const isNow = ev.status === 'Ongoing' || new Date(ev.start).getTime() <= Date.now();
+          out += `
+            <a href="${esc(ev.url)}" target="_blank" rel="noopener noreferrer" class="ctf-row">
+              <div class="cal-tile${isNow ? ' now' : ''}">
+                <span class="cal-mon">${tile.mon}</span>
+                <span class="cal-day">${tile.day}</span>
+              </div>
+              <div class="ctf-info">
+                <div class="ctf-title">${esc(ev.title)}</div>
+                <div class="ctf-meta">
+                  <span class="${ev.source === 'HTB' ? 'badge-htb' : 'badge-ctftime'}">${esc(ev.source)}</span>
+                  <span class="stream-cd">${isNow ? 'Running Now' : esc(fmtRelTime(ev.start, 'upcoming'))}</span>
+                  ${ev.weight > 0 ? `<span class="ctf-w">★ ${ev.weight.toFixed(1)}</span>` : ''}
+                </div>
+              </div>
+            </a>`;
+        }
+        return out + `</div>`;
+      };
+
+      ctfEl.innerHTML = renderGroup('⚡ Ongoing', ongoing, 'is-gold') + renderGroup('📅 Upcoming', upcoming, 'is-cyan');
+    }
+
+    async function fetchLiveFeeds() {
+      const btn1 = document.getElementById('sync-now-btn');
+      const btn2 = document.getElementById('suisei-sync-btn');
+      btn1?.classList.add('spinning');
+      btn2?.classList.add('spinning');
+      try {
+        const res = await fetch(`/feeds.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok) {
+          const fresh = await res.json();
+          if (fresh && (fresh.hololive || fresh.suisei || fresh.ctfs)) feeds = fresh;
+        }
+      } catch {}
+      renderSyncAge();
+      renderSuiseiRoom(true);
+      renderHololive();
+      renderCtfs();
+      setTimeout(() => {
+        btn1?.classList.remove('spinning');
+        btn2?.classList.remove('spinning');
+      }, 450);
+    }
+
+    document.querySelectorAll('[data-sched-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-sched-tab');
+        document.querySelectorAll('[data-sched-tab]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        document.querySelectorAll('[data-sched-pane]').forEach((p) => {
+          p.classList.toggle('active', p.getAttribute('data-sched-pane') === key);
+        });
+      });
+    });
+
+    document.querySelectorAll('#holo-mode-switch .mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        holoMode = btn.getAttribute('data-holo-mode') || 'streams';
+        document.querySelectorAll('#holo-mode-switch .mode-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        if (streamFilterRow) streamFilterRow.style.display = holoMode === 'streams' ? 'flex' : 'none';
+        if (videoFilterRow) videoFilterRow.style.display = holoMode === 'videos' ? 'flex' : 'none';
+        renderHololive();
+      });
+    });
+
+    document.querySelectorAll('#holo-branch-filters .branch-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#holo-branch-filters .branch-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        branchFilter = btn.getAttribute('data-branch') || 'all';
+        renderHololive();
+      });
+    });
+
+    document.querySelectorAll('#holo-stream-filters .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#holo-stream-filters .chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        streamFilter = chip.getAttribute('data-stream-filter') || 'all';
+        renderHololive();
+      });
+    });
+
+    document.querySelectorAll('#holo-video-filters .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#holo-video-filters .chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        videoFilter = chip.getAttribute('data-video-filter') || 'all';
+        renderHololive();
+      });
+    });
+
+    document.querySelectorAll('#ctf-filters .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#ctf-filters .chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        ctfFilter = chip.getAttribute('data-ctf-filter') || 'all';
+        renderCtfs();
+      });
+    });
+
+    document.getElementById('sync-now-btn')?.addEventListener('click', fetchLiveFeeds);
+    document.getElementById('suisei-sync-btn')?.addEventListener('click', fetchLiveFeeds);
+
+    /* ==================== 3. SINGLETON YT.PLAYER MUSIC DECK + REAL SEEKABLE BOTTOM DOCK ==================== */
+    const stage = document.getElementById('suisei-player-stage');
+    const songListEl = document.getElementById('deck-song-list');
+    const nowTitleEl = document.getElementById('deck-now-title');
+    const eqEl = document.getElementById('deck-eq');
+    const searchEl = document.getElementById('deck-search');
+    const ytView = document.getElementById('deck-yt-view');
+    const spView = document.getElementById('deck-spotify-view');
+    const deckCtrls = document.getElementById('deck-ctrls');
+    const likedCntEl = document.getElementById('liked-cnt');
+
+    const SPOTIFY_SRC = 'https://open.spotify.com/embed/playlist/4ko0VggVCeSzyeJiEsuRC0?utm_source=generator&theme=0';
+    const LIKE_KEY = 'sui-liked-v1';
+    let likedIds = new Set();
+    try {
+      const saved = JSON.parse(localStorage.getItem(LIKE_KEY) || '[]');
+      if (Array.isArray(saved)) likedIds = new Set(saved);
+    } catch {}
+
+    function saveLikes() {
+      try { localStorage.setItem(LIKE_KEY, JSON.stringify([...likedIds])); } catch {}
+      if (likedCntEl) likedCntEl.textContent = String(likedIds.size);
+    }
+
+    let activePlKey = playlists[0]?.key || 'albums';
+    let currentTrack = playlists[0]?.tracks?.[0] || null;
+    let isMounted = false;
+    let isPaused = false;
+
+    // Singleton YouTube IFrame Player API state — GUARANTEES only ONE audio player ever exists!
+    let ytPlayer = null;
+    let ytReady = false;
+    let ytCreating = false;
+    let pendingVideoId = null;
+    let seekTimer = null;
+    let isScrubbing = false;
+    let lastPlayRequestAt = 0;
+
+    const allTracksFlat = playlists.flatMap((pl) =>
+      pl.tracks.map((tr) => ({ ...tr, plKey: pl.key, plLabel: pl.label }))
+    );
+
+    function fmtClock(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return '0:00';
+      const s = Math.floor(sec);
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
+    function updateSeekVisual(cur, dur) {
+      const seekEl = document.getElementById('dock-seek');
+      const curEl = document.getElementById('dock-cur-time');
+      const durEl = document.getElementById('dock-dur-time');
+      const safeDur = Number.isFinite(dur) && dur > 0 ? dur : 0;
+      const safeCur = Number.isFinite(cur) && cur >= 0 ? Math.min(cur, safeDur || cur) : 0;
+      if (curEl) curEl.textContent = fmtClock(safeCur);
+      if (durEl) durEl.textContent = fmtClock(safeDur);
+      if (seekEl) {
+        seekEl.max = String(safeDur || 100);
+        seekEl.value = String(safeCur);
+        const pct = safeDur > 0 ? Math.min(100, (safeCur / safeDur) * 100) : 0;
+        seekEl.style.setProperty('--seek-pct', `${pct.toFixed(2)}%`);
+      }
+    }
+
+    function startSeekTicker() {
+      stopSeekTicker();
+      seekTimer = setInterval(() => {
+        if (!ytPlayer || !ytReady || isScrubbing || !isMounted) return;
+        try {
+          const cur = ytPlayer.getCurrentTime?.() || 0;
+          const dur = ytPlayer.getDuration?.() || 0;
+          updateSeekVisual(cur, dur);
+        } catch {}
+      }, 300);
+    }
+
+    function stopSeekTicker() {
+      if (seekTimer) {
+        clearInterval(seekTimer);
+        seekTimer = null;
+      }
+    }
+
+    function unmountSpotify() {
+      if (spView) spView.innerHTML = '';
+    }
+
+    function mountSpotify() {
+      if (!spView) return;
+      if (!spView.querySelector('iframe')) {
+        spView.innerHTML = `<iframe src="${SPOTIFY_SRC}" width="100%" height="360" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" style="border-radius:10px;display:block;"></iframe>`;
+      }
+    }
+
+    function ensureYouTubeApi(cb) {
+      if (window.YT && window.YT.Player) {
+        cb();
+        return;
+      }
+      window.__suiYtQueue = window.__suiYtQueue || [];
+      window.__suiYtQueue.push(cb);
+      if (!document.getElementById('yt-iframe-api-script')) {
+        const tag = document.createElement('script');
+        tag.id = 'yt-iframe-api-script';
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(tag);
+      }
+      if (!window.__suiYtApiHooked) {
+        window.__suiYtApiHooked = true;
+        const prev = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => {
+          if (typeof prev === 'function') prev();
+          const q = window.__suiYtQueue || [];
+          window.__suiYtQueue = [];
+          q.forEach((fn) => { try { fn(); } catch {} });
+        };
+      }
+    }
+
+    function destroyYtPlayer() {
+      stopSeekTicker();
+      ytReady = false;
+      ytCreating = false;
+      pendingVideoId = null;
+      if (ytPlayer) {
+        try { ytPlayer.stopVideo?.(); } catch {}
+        try { ytPlayer.destroy?.(); } catch {}
+        ytPlayer = null;
+      }
+    }
+
+    function pauseDeckIfPlaying() {
+      if (!isMounted || isPaused) return;
+      isPaused = true;
+      try { ytPlayer?.pauseVideo?.(); } catch {}
+      syncBottomDock();
+      renderSongList();
+    }
+
+    function syncBottomDock() {
+      const dock = document.getElementById('suisei-music-dock');
+      if (!dock) return;
+      dock.classList.toggle('visible', isMounted && Boolean(currentTrack));
+      if (!currentTrack) return;
+
+      const thumb = document.getElementById('dock-thumb');
+      const title = document.getElementById('dock-title');
+      const sub = document.getElementById('dock-sub');
+      const miniTitle = document.getElementById('dock-mini-title');
+      const ppIc = document.getElementById('dock-playpause-ic');
+      const dockEq = document.getElementById('dock-eq');
+      const miniEq = document.getElementById('dock-mini-eq');
+      const likeBtn = document.getElementById('dock-like-btn');
+
+      if (thumb) {
+        thumb.src = currentTrack.thumb || `https://i.ytimg.com/vi/${currentTrack.id}/mqdefault.jpg`;
+        thumb.style.animationPlayState = isPaused ? 'paused' : 'running';
+      }
+      if (title) title.textContent = currentTrack.title;
+      if (miniTitle) miniTitle.textContent = currentTrack.title;
+      if (sub) sub.textContent = `${currentTrack.plLabel || 'Suisei Music'} · ${isPaused ? 'Paused' : 'Playing'}`;
+      if (ppIc) ppIc.textContent = isPaused ? '▶' : '⏸';
+      dockEq?.classList.toggle('playing', !isPaused);
+      miniEq?.classList.toggle('playing', !isPaused);
+      eqEl?.classList.toggle('playing', isMounted && !isPaused);
+
+      const isLiked = likedIds.has(currentTrack.id);
+      if (likeBtn) {
+        likeBtn.textContent = isLiked ? '♥' : '♡';
+        likeBtn.classList.toggle('liked', isLiked);
+      }
+    }
+
+    function toggleLikeTrack(id, evt) {
+      if (!id) return;
+      if (likedIds.has(id)) {
+        likedIds.delete(id);
+      } else {
+        likedIds.add(id);
+        if (evt) window.burstSparklesAt?.(evt.clientX, evt.clientY, 16);
+      }
+      saveLikes();
+      syncBottomDock();
+      renderSongList();
+    }
+
+    function togglePlayPause() {
+      if (!isMounted && currentTrack) {
+        playTrack(currentTrack);
+        return;
+      }
+      if (!ytPlayer || !ytReady) return;
+      try {
+        const st = ytPlayer.getPlayerState?.();
+        if (st === 1 || !isPaused) {
+          ytPlayer.pauseVideo();
+          isPaused = true;
+        } else {
+          stopSuiseiInline();
+          unmountSpotify();
+          ytPlayer.playVideo();
+          isPaused = false;
+        }
+      } catch {}
+      syncBottomDock();
+      renderSongList();
+    }
+
+    function stopDeckPlayback() {
+      destroyYtPlayer();
+      isMounted = false;
+      isPaused = false;
+      updateSeekVisual(0, 0);
+      if (stage && currentTrack) {
+        stage.innerHTML = `
+          <button type="button" class="yt-facade" id="suisei-yt-facade" aria-label="Play ${esc(currentTrack.title)}">
+            <img id="suisei-yt-cover" src="https://i.ytimg.com/vi/${esc(currentTrack.id)}/hqdefault.jpg" alt="${esc(currentTrack.title)}" loading="lazy" />
+            <div class="yt-vignette" aria-hidden="true"></div>
+            <span class="yt-play-btn" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            </span>
+          </button>`;
+        document.getElementById('suisei-yt-facade')?.addEventListener('click', () => {
+          if (currentTrack) playTrack(currentTrack);
+        });
+      }
+      syncBottomDock();
+      renderSongList();
+    }
+
+    function bindDockControls() {
+      const dock = document.getElementById('suisei-music-dock');
+      if (!dock || dock.dataset.bound) return;
+      dock.dataset.bound = '1';
+
+      document.getElementById('dock-playpause-btn')?.addEventListener('click', togglePlayPause);
+      document.getElementById('dock-prev-btn')?.addEventListener('click', () => stepTrack(-1));
+      document.getElementById('dock-next-btn')?.addEventListener('click', () => stepTrack(1));
+      document.getElementById('dock-shuffle-btn')?.addEventListener('click', shuffleAny);
+      document.getElementById('dock-like-btn')?.addEventListener('click', (e) => {
+        if (currentTrack) toggleLikeTrack(currentTrack.id, e);
+      });
+      document.getElementById('dock-collapse-btn')?.addEventListener('click', () => dock.classList.add('collapsed'));
+      document.getElementById('dock-restore-btn')?.addEventListener('click', () => dock.classList.remove('collapsed'));
+      document.getElementById('dock-stop-btn')?.addEventListener('click', stopDeckPlayback);
+
+      // Real Seek Scrubber Binding!
+      const seekEl = document.getElementById('dock-seek');
+      if (seekEl) {
+        const beginScrub = () => { isScrubbing = true; };
+        const commitScrub = () => {
+          const target = Number(seekEl.value) || 0;
+          if (ytPlayer && ytReady) {
+            try { ytPlayer.seekTo(target, true); } catch {}
+          }
+          isScrubbing = false;
+        };
+        seekEl.addEventListener('pointerdown', beginScrub);
+        seekEl.addEventListener('input', () => {
+          const val = Number(seekEl.value) || 0;
+          const max = Number(seekEl.max) || 100;
+          updateSeekVisual(val, max);
+        });
+        seekEl.addEventListener('change', commitScrub);
+        seekEl.addEventListener('pointerup', commitScrub);
+      }
+    }
+
+    function getCurrentList() {
+      const q = (searchEl?.value || '').trim().toLowerCase();
+      if (q) return allTracksFlat.filter((t) => t.title.toLowerCase().includes(q));
+      if (activePlKey === 'liked') {
+        const seen = new Set();
+        return allTracksFlat.filter((t) => {
+          if (!likedIds.has(t.id) || seen.has(t.id)) return false;
+          seen.add(t.id);
+          return true;
+        });
+      }
+      const pl = playlists.find((p) => p.key === activePlKey) || playlists[0];
+      return pl ? pl.tracks.map((tr) => ({ ...tr, plKey: pl.key, plLabel: pl.label })) : [];
+    }
+
+    function renderSongList() {
+      if (!songListEl) return;
+      const items = getCurrentList();
+      if (!items.length) {
+        songListEl.innerHTML =
+          activePlKey === 'liked'
+            ? `<li class="song-empty">Tap ♡ on any song or the bottom bar to build your Liked Suisei playlist! 💙</li>`
+            : `<li class="song-empty">No matching Suisei songs found.</li>`;
+        return;
+      }
+      songListEl.innerHTML = items
+        .map((tr, i) => {
+          const active = currentTrack && currentTrack.id === tr.id;
+          const liked = likedIds.has(tr.id);
+          return `
+            <li class="song-li">
+              <button type="button" class="song-row${active ? ' active' : ''}" data-vid="${esc(tr.id)}">
+                <span class="song-idx">${active && isMounted ? (isPaused ? '❚❚' : '♪') : String(i + 1).padStart(2, '0')}</span>
+                <img class="song-thumb" src="${esc(tr.thumb)}" alt="" loading="lazy" width="44" height="25" />
+                <span class="song-name">${esc(tr.title)}</span>
+                ${tr.duration ? `<span class="song-dur">${esc(tr.duration)}</span>` : ''}
+              </button>
+              <button type="button" class="song-heart${liked ? ' liked' : ''}" data-like-vid="${esc(tr.id)}" title="${liked ? 'Unlike' : 'Like song'}" aria-label="Like song">
+                ${liked ? '♥' : '♡'}
+              </button>
+            </li>`;
+        })
+        .join('');
+
+      songListEl.querySelectorAll('.song-row').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const vid = btn.getAttribute('data-vid');
+          const found = items.find((t) => t.id === vid);
+          if (found) playTrack(found);
+        });
+      });
+
+      songListEl.querySelectorAll('.song-heart').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleLikeTrack(btn.getAttribute('data-like-vid'), e);
+        });
+      });
+    }
+
+    function playTrack(track) {
+      if (!stage || !track) return;
+      const now = Date.now();
+      // Debounce accidental rapid double-clicks on the exact same song (<350ms)
+      if (isMounted && currentTrack?.id === track.id && now - lastPlayRequestAt < 350) return;
+      lastPlayRequestAt = now;
+
+      bindDockControls();
+      // Global Audio Arbiter: silence inline stream & Spotify so 2 sources NEVER overlap!
+      stopSuiseiInline();
+      unmountSpotify();
+
+      currentTrack = track;
+      isMounted = true;
+      isPaused = false;
+      if (nowTitleEl) nowTitleEl.textContent = track.title;
+      updateSeekVisual(0, 0);
+      document.getElementById('suisei-music-dock')?.classList.remove('collapsed');
+      syncBottomDock();
+      renderSongList();
+
+      // Case 1: Singleton YT.Player already alive -> reuse it directly (ZERO second iframe!)
+      if (ytPlayer && ytReady) {
+        try {
+          ytPlayer.loadVideoById(track.id);
+          startSeekTicker();
+          return;
+        } catch {
+          destroyYtPlayer();
+        }
+      }
+
+      // Case 2: Singleton YT.Player is currently initializing -> queue latest track ID!
+      if (ytCreating) {
+        pendingVideoId = track.id;
+        return;
+      }
+
+      // Case 3: Mount ONE single controlled YT.Player instance
+      ytCreating = true;
+      pendingVideoId = track.id;
+      stage.innerHTML = `<div id="suisei-yt-mount" style="width:100%;height:100%;"></div>`;
+
+      ensureYouTubeApi(() => {
+        const mountEl = document.getElementById('suisei-yt-mount');
+        if (!mountEl || !isMounted) {
+          ytCreating = false;
+          return;
+        }
+        const initialId = pendingVideoId || track.id;
+        pendingVideoId = null;
+
+        ytPlayer = new window.YT.Player('suisei-yt-mount', {
+          host: 'https://www.youtube-nocookie.com',
+          videoId: initialId,
+          width: '100%',
+          height: '100%',
+          playerVars: {
+            autoplay: 1,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            enablejsapi: 1,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: (ev) => {
+              ytReady = true;
+              ytCreating = false;
+              if (!isMounted) {
+                destroyYtPlayer();
+                return;
+              }
+              if (pendingVideoId && pendingVideoId !== initialId) {
+                const nextId = pendingVideoId;
+                pendingVideoId = null;
+                ev.target.loadVideoById(nextId);
+              } else {
+                ev.target.playVideo();
+              }
+              startSeekTicker();
+            },
+            onStateChange: (ev) => {
+              const YTState = window.YT?.PlayerState;
+              if (!YTState) return;
+              if (ev.data === YTState.PLAYING) {
+                isPaused = false;
+                startSeekTicker();
+                syncBottomDock();
+                renderSongList();
+              } else if (ev.data === YTState.PAUSED) {
+                isPaused = true;
+                syncBottomDock();
+                renderSongList();
+              } else if (ev.data === YTState.ENDED) {
+                // Auto-advance seamlessly to the next track in the current playlist!
+                stepTrack(1);
+              }
+            },
+          },
+        });
+      });
+    }
+
+    function playFullPlaylist() {
+      const list = getCurrentList();
+      if (!list.length) return;
+      // Play track #1 via singleton YT.Player — onStateChange(ENDED) auto-advances through the full playlist!
+      playTrack(list[0]);
+    }
+
+    document.getElementById('suisei-yt-facade')?.addEventListener('click', () => {
+      if (currentTrack) playTrack(currentTrack);
+    });
+
+    document.querySelectorAll('#pl-pills .pl-chip').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const key = tab.getAttribute('data-pl-key') || 'albums';
+        document.querySelectorAll('#pl-pills .pl-chip').forEach((t) => {
+          t.classList.toggle('active', t === tab);
+          t.setAttribute('aria-selected', String(t === tab));
+        });
+        if (key === 'spotify') {
+          // Stop YouTube completely before mounting Spotify so BOTH never play at once!
+          stopDeckPlayback();
+          if (ytView) ytView.style.display = 'none';
+          if (spView) spView.style.display = 'block';
+          if (deckCtrls) deckCtrls.style.visibility = 'hidden';
+          mountSpotify();
+        } else {
+          unmountSpotify();
+          activePlKey = key;
+          if (ytView) ytView.style.display = 'block';
+          if (spView) spView.style.display = 'none';
+          if (deckCtrls) deckCtrls.style.visibility = 'visible';
+          if (searchEl) searchEl.value = '';
+          renderSongList();
+        }
+      });
+    });
+
+    searchEl?.addEventListener('input', renderSongList);
+
+    function stepTrack(delta) {
+      const list = getCurrentList();
+      if (!list.length) return;
+      const idx = list.findIndex((t) => currentTrack && t.id === currentTrack.id);
+      const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
+      playTrack(list[nextIdx]);
+    }
+
+    function shuffleAny() {
+      if (!allTracksFlat.length) return;
+      const found = allTracksFlat[Math.floor(Math.random() * allTracksFlat.length)];
+      if (ytView) ytView.style.display = 'block';
+      if (spView) spView.style.display = 'none';
+      if (deckCtrls) deckCtrls.style.visibility = 'visible';
+      document.querySelector(`#pl-pills .pl-chip[data-pl-key="${found.plKey}"]`)?.click();
+      playTrack(found);
+      return found.title;
+    }
+
+    function playById(id, fallbackTitle) {
+      const found = allTracksFlat.find((t) => t.id === id) || {
+        id,
+        title: fallbackTitle || 'Hoshimachi Suisei',
+        plKey: 'albums',
+        plLabel: 'Albums',
+        thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      };
+      if (ytView) ytView.style.display = 'block';
+      if (spView) spView.style.display = 'none';
+      if (deckCtrls) deckCtrls.style.visibility = 'visible';
+      if (found.plKey) {
+        document.querySelector(`#pl-pills .pl-chip[data-pl-key="${found.plKey}"]`)?.click();
+      }
+      playTrack(found);
+      return found.title;
+    }
+
+    document.getElementById('deck-prev')?.addEventListener('click', () => stepTrack(-1));
+    document.getElementById('deck-next')?.addEventListener('click', () => stepTrack(1));
+    document.getElementById('deck-shuffle')?.addEventListener('click', () => {
+      const list = getCurrentList();
+      if (!list.length) return;
+      playTrack(list[Math.floor(Math.random() * list.length)]);
+    });
+    document.getElementById('deck-playall')?.addEventListener('click', playFullPlaylist);
+
+    window.suiseiDeck = { shuffle: shuffleAny, playTrack, playById, togglePlayPause };
+
+    // Initialize everything cleanly!
+    if (likedCntEl) likedCntEl.textContent = String(likedIds.size);
+    renderSyncAge();
+    renderSuiseiRoom(false);
+    renderHololive();
+    renderCtfs();
+    renderSongList();
+    fetchLiveFeeds();
+
+    document.addEventListener('DOMContentLoaded', () => {
+      bindMediaControls();
+      bindDockControls();
+    }, { once: true });
+    bindMediaControls();
+    bindDockControls();
+
+    setInterval(() => { renderSyncAge(); renderSuiseiRoom(true); renderHololive(); renderCtfs(); }, 60000);
+    setInterval(fetchLiveFeeds, 300000);
+  })();
+</script>

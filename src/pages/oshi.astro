@@ -1,0 +1,314 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getInitialFeeds, getSuiseiMusic } from '../lib/feeds';
+import { SUISEI_OUTFITS, VINYL_ALBUMS, SUISEI_MILESTONES, STELLAR_FORTUNES } from '../data/suisei';
+
+const merchItems = getInitialFeeds().merch;
+const totalTracks = getSuiseiMusic().playlists.reduce((sum, p) => sum + p.tracks.length, 0);
+const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
+---
+
+<BaseLayout
+  title="Hoshiyomi Shrine ☄️"
+  description="Dedicated Hoshimachi Suisei (星街すいせい) shrine: 8 official outfits, spinning vinyl discography, live official merch, Budokan career timeline, and Stellar Fortune Gacha."
+>
+  <!-- Shrine Hero Banner -->
+  <section class="shrine-banner holo-card animate-in">
+    <div class="hero-prism-bg" aria-hidden="true"></div>
+    <div class="hero-watermark" aria-hidden="true">
+      <span class="wm-en">HOSHIYOMI SHRINE</span>
+      <span class="wm-jp">星街すいせい · STILL STILL STELLAR</span>
+    </div>
+    <span class="reticle tl" aria-hidden="true"></span>
+    <span class="reticle tr" aria-hidden="true"></span>
+    <span class="reticle bl" aria-hidden="true"></span>
+    <span class="reticle br" aria-hidden="true"></span>
+
+    <div class="shrine-banner-inner">
+      <h1 class="shrine-title">Hoshiyomi Shrine ☄️</h1>
+      <div class="shrine-kpis">
+        <div class="dossier-cell">
+          <span class="dossier-k">DEBUT</span>
+          <span class="dossier-v gold">2018.03.22</span>
+        </div>
+        <div class="dossier-cell">
+          <span class="dossier-k">DAYS SHINING</span>
+          <span class="dossier-v cyan">{debutDays.toLocaleString()}d</span>
+        </div>
+        <div class="dossier-cell">
+          <span class="dossier-k">OFFICIAL DECK</span>
+          <span class="dossier-v pink">{totalTracks} Tracks</span>
+        </div>
+        <div class="dossier-cell">
+          <span class="dossier-k">FAN NAME</span>
+          <span class="dossier-v">星詠み (Hoshiyomi)</span>
+        </div>
+      </div>
+      <div class="shrine-links">
+        <a href="https://www.youtube.com/@HoshimachiSuisei" target="_blank" rel="noopener noreferrer">▶ YouTube Ch. ↗</a>
+        <a href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer">𝕏 @suisei_hosimati ↗</a>
+        <a href="https://open.spotify.com/artist/726WiFmWkohzodUxK3XjHX" target="_blank" rel="noopener noreferrer">🎧 Spotify ↗</a>
+        <a href="https://shop.hololivepro.com/en/collections/hoshimachisuisei" target="_blank" rel="noopener noreferrer">🛍️ Official Shop ↗</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1. Interactive 8-Outfit Official Standing Gallery -->
+  <section class="section-block animate-in" style="--delay: 40ms;">
+    <div class="section-header">
+      <h2>Wardrobe</h2>
+    </div>
+    <div class="wardrobe-showcase holo-card">
+      <div class="wardrobe-stage">
+        <div class="model-halo" aria-hidden="true"></div>
+        <img
+          id="shrine-outfit-img"
+          src={SUISEI_OUTFITS[0].url}
+          alt={SUISEI_OUTFITS[0].name}
+          class="shrine-standing-img"
+          width="260"
+          height="390"
+        />
+        <div class="shrine-outfit-caption">
+          <strong id="shrine-outfit-name">{SUISEI_OUTFITS[0].name}</strong>
+          <span id="shrine-outfit-era">{SUISEI_OUTFITS[0].era}</span>
+        </div>
+      </div>
+      <div class="wardrobe-grid" id="shrine-wardrobe-grid">
+        {SUISEI_OUTFITS.map((o, idx) => (
+          <button
+            type="button"
+            class:list={['wardrobe-pick', idx === 0 && 'active']}
+            data-shrine-outfit={idx}
+          >
+            <img src={o.url} alt={o.name} loading="lazy" />
+            <div class="wardrobe-pick-info">
+              <span class="wp-num">0{idx + 1}</span>
+              <span class="wp-name">{o.name}</span>
+              <span class="wp-era">{o.era}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Spinning Vinyl Discography -->
+  <section class="section-block animate-in" style="--delay: 70ms;">
+    <div class="section-header">
+      <h2>Discography</h2>
+    </div>
+    <div class="vinyl-grid">
+      {VINYL_ALBUMS.map((alb) => (
+        <button
+          type="button"
+          class="vinyl-card holo-card"
+          data-vinyl-vid={alb.vid}
+          data-vinyl-title={`${alb.track} — ${alb.album}`}
+          style={`--alb-accent: ${alb.accent};`}
+        >
+          <div class="vinyl-stage">
+            <div class="vinyl-disc" aria-hidden="true"><div class="vinyl-label"></div></div>
+            <div class="vinyl-sleeve">
+              <img src={`https://i.ytimg.com/vi/${alb.vid}/hqdefault.jpg`} alt={alb.album} loading="lazy" />
+              <span class="vinyl-play-chip">▶ {alb.track}</span>
+            </div>
+          </div>
+          <div class="vinyl-meta">
+            <div class="vinyl-album">{alb.album}</div>
+            <div class="vinyl-era">{alb.era}</div>
+          </div>
+        </button>
+      ))}
+    </div>
+  </section>
+
+  <!-- 3. Stellar Fortune Omikuji Gacha -->
+  <section class="section-block animate-in" style="--delay: 95ms;">
+    <div class="section-header">
+      <h2>Omikuji</h2>
+    </div>
+    <div class="omikuji-panel holo-card" id="shrine-omikuji">
+      <div class="omikuji-card-stage">
+        <div class="omikuji-rarity rarity-ssr" id="omikuji-rarity">SSR ☄️</div>
+        <h3 class="omikuji-title" id="omikuji-title">{STELLAR_FORTUNES[0].title}</h3>
+        <blockquote class="omikuji-lyric" id="omikuji-lyric">{STELLAR_FORTUNES[0].lyric}</blockquote>
+        <div class="omikuji-buff" id="omikuji-buff">🚩 {STELLAR_FORTUNES[0].ctfBuff}</div>
+      </div>
+      <div class="omikuji-actions">
+        <button type="button" class="omikuji-draw-btn" id="omikuji-draw-btn">
+          ✨ Draw Stellar Fortune
+        </button>
+        <button
+          type="button"
+          class="omikuji-play-btn"
+          id="omikuji-play-btn"
+          data-vid={STELLAR_FORTUNES[0].vid}
+          data-song={STELLAR_FORTUNES[0].song}
+        >
+          ▶ Play “{STELLAR_FORTUNES[0].song}”
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Official Suisei Merch & Goods -->
+  {merchItems.length > 0 && (
+    <section class="section-block animate-in" style="--delay: 120ms;">
+      <div class="section-header">
+        <h2>Merch</h2>
+        <div class="section-links">
+          <a class="section-more" href="https://shop.hololivepro.com/en/collections/hoshimachisuisei" target="_blank" rel="noopener noreferrer">
+            Hololive Shop ↗
+          </a>
+          <span class="foot-sep">·</span>
+          <a class="section-more" href="https://shop.geekjack.net/collections/hoshimachi-suisei" target="_blank" rel="noopener noreferrer">
+            Geek Jack ↗
+          </a>
+        </div>
+      </div>
+      <div class="merch-grid">
+        {merchItems.map((item) => (
+          <a class="merch-card holo-card" href={item.url} target="_blank" rel="noopener noreferrer">
+            <div class="merch-thumb-wrap">
+              <img src={item.image} alt={item.title} loading="lazy" />
+              <span class:list={['merch-badge', item.isSolo && 'is-solo']}>{item.badge}</span>
+            </div>
+            <div class="merch-body">
+              <div class="merch-title">{item.title}</div>
+              <div class="merch-foot">
+                <span>hololive Official Shop</span>
+                <span class="merch-go">View ↗</span>
+              </div>
+            </div>
+          </a>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <!-- 5. Constellation Career Timeline (2018 -> 2025 Budokan) -->
+  <section class="section-block animate-in" style="--delay: 145ms;">
+    <div class="section-header">
+      <h2>Timeline</h2>
+    </div>
+    <div class="milestone-timeline">
+      {SUISEI_MILESTONES.map((m) => (
+        <div class="milestone-item holo-card" style={`--ms-accent: ${m.accent};`}>
+          <div class="ms-node" aria-hidden="true">✦</div>
+          <div class="ms-head">
+            <span class="ms-year">{m.year}</span>
+            <span class="ms-tag">{m.tag}</span>
+          </div>
+          <h3 class="ms-title">{m.title}</h3>
+          <p class="ms-detail">{m.detail}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <script is:inline define:vars={{ SUISEI_OUTFITS, STELLAR_FORTUNES }}>
+    (() => {
+      function initShrinePage() {
+        const grid = document.getElementById('shrine-wardrobe-grid');
+        if (!grid || grid.dataset.bound) return;
+        grid.dataset.bound = '1';
+
+        const img = document.getElementById('shrine-outfit-img');
+        const nameEl = document.getElementById('shrine-outfit-name');
+        const eraEl = document.getElementById('shrine-outfit-era');
+        const picks = Array.from(grid.querySelectorAll('.wardrobe-pick'));
+
+        picks.forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            const idx = Number(btn.getAttribute('data-shrine-outfit') || 0);
+            const o = SUISEI_OUTFITS[idx];
+            if (!o) return;
+            picks.forEach((b) => b.classList.toggle('active', b === btn));
+            if (img) {
+              img.classList.add('swapping');
+              setTimeout(() => {
+                img.src = o.url;
+                img.alt = o.name;
+                img.onload = () => img.classList.remove('swapping');
+                setTimeout(() => img.classList.remove('swapping'), 350);
+              }, 110);
+            }
+            if (nameEl) nameEl.textContent = o.name;
+            if (eraEl) eraEl.textContent = o.era;
+            window.burstSparklesAt?.(e.clientX, e.clientY, 18);
+            window.suiseiSfx?.play('outfit');
+          });
+        });
+
+        // Vinyl cards
+        document.querySelectorAll('.vinyl-card').forEach((card) => {
+          card.addEventListener('click', (e) => {
+            const vid = card.getAttribute('data-vinyl-vid');
+            const title = card.getAttribute('data-vinyl-title');
+            document.querySelectorAll('.vinyl-card').forEach((c) => c.classList.remove('spinning'));
+            card.classList.add('spinning');
+            if (vid) window.suiseiDeck?.playById?.(vid, title);
+            window.burstSparklesAt?.(e.clientX, e.clientY, 22);
+            window.suiseiSfx?.play('tab');
+          });
+        });
+
+        // Omikuji Fortune Gacha
+        let lastIdx = 0;
+        const drawBtn = document.getElementById('omikuji-draw-btn');
+        const playBtn = document.getElementById('omikuji-play-btn');
+        const rarityEl = document.getElementById('omikuji-rarity');
+        const titleEl = document.getElementById('omikuji-title');
+        const lyricEl = document.getElementById('omikuji-lyric');
+        const buffEl = document.getElementById('omikuji-buff');
+        const panel = document.getElementById('shrine-omikuji');
+
+        drawBtn?.addEventListener('click', (e) => {
+          let next = Math.floor(Math.random() * STELLAR_FORTUNES.length);
+          if (next === lastIdx) next = (next + 1) % STELLAR_FORTUNES.length;
+          lastIdx = next;
+          const f = STELLAR_FORTUNES[next];
+          if (rarityEl) {
+            rarityEl.textContent = `${f.rarity} ${f.rarity === 'SSR' ? '☄️' : f.rarity === 'SR' ? '✨' : '💙'}`;
+            rarityEl.className = `omikuji-rarity rarity-${f.rarity.toLowerCase()}`;
+          }
+          if (titleEl) titleEl.textContent = f.title;
+          if (lyricEl) lyricEl.textContent = f.lyric;
+          if (buffEl) buffEl.textContent = `🚩 ${f.ctfBuff}`;
+          if (playBtn) {
+            playBtn.setAttribute('data-vid', f.vid);
+            playBtn.setAttribute('data-song', f.song);
+            playBtn.textContent = `▶ Play “${f.song}”`;
+          }
+          panel?.classList.remove('drawn');
+          void panel?.offsetWidth;
+          panel?.classList.add('drawn');
+          window.burstSparklesAt?.(e.clientX, e.clientY, f.rarity === 'SSR' ? 30 : 18);
+          if (f.rarity === 'SSR') {
+            window.launchSuiseiFireworks?.(e.clientX, e.clientY, 5);
+            window.suiseiSfx?.play('ssr');
+          } else {
+            window.suiseiSfx?.play('gacha');
+          }
+        });
+
+        playBtn?.addEventListener('click', (e) => {
+          const vid = playBtn.getAttribute('data-vid');
+          const song = playBtn.getAttribute('data-song');
+          if (vid) window.suiseiDeck?.playById?.(vid, `${song} — Hoshimachi Suisei`);
+          window.burstSparklesAt?.(e.clientX, e.clientY, 16);
+        });
+
+        document.getElementById('shrine-penlight-btn')?.addEventListener('click', () => window.togglePenlightMode?.());
+        document.getElementById('shrine-meteor-btn')?.addEventListener('click', () => window.triggerCometShower?.());
+      }
+
+      if (!window.__suiShrineBound) {
+        window.__suiShrineBound = true;
+        document.addEventListener('astro:page-load', initShrinePage);
+      }
+      initShrinePage();
+    })();
+  </script>
+</BaseLayout>

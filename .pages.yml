@@ -1,0 +1,156 @@
+# Pages CMS (https://app.pagescms.org) configuration
+# Sign in with GitHub (owner-only access!) -> edit posts, tracks/series, tags & images in browser -> auto-commits & triggers GitHub Pages deploy!
+media:
+  input: public/assets/images
+  output: /assets/images
+
+content:
+  - name: posts
+    label: Blog Posts & CTF Write-ups
+    type: collection
+    path: src/content/posts
+    filename: "{year}-{month}-{day}-{fields.slug}.md"
+    view:
+      fields: [title, pubDate, category, series, draft]
+      primary: title
+      sort: [pubDate]
+      default:
+        sort: pubDate
+        order: desc
+    fields:
+      - name: title
+        label: Title
+        type: string
+        required: true
+      - name: description
+        label: Short Description
+        type: string
+        required: true
+      - name: pubDate
+        label: Publish Date
+        type: date
+        required: true
+      - name: slug
+        label: URL Slug (no spaces, e.g. my-new-post)
+        type: string
+        required: true
+      - name: category
+        label: Category
+        type: select
+        options:
+          values: [Playbooks, Web, Pwn, Reverse Engineering, Crypto, Forensics, Linux]
+        required: true
+      - name: series
+        label: Track / Series ID (optional — must match an ID in Tracks & Series Groups)
+        type: string
+      - name: seriesOrder
+        label: Order in Series (-1 for Master Index, 0..99 for levels)
+        type: number
+      - name: isSeriesIndex
+        label: Is Series Master Index?
+        type: boolean
+        default: false
+      - name: difficulty
+        label: Difficulty
+        type: select
+        options:
+          values: [Beginner, Intermediate, Advanced]
+        default: Beginner
+      - name: tags
+        label: Tags (e.g. playbook, ai-security, ai-agents, mcp, picoctf)
+        type: string
+        list: true
+      - name: featured
+        label: Featured on Homepage Playbooks
+        type: boolean
+        default: false
+      - name: pinned
+        label: Pin to Top of Articles
+        type: boolean
+        default: false
+      - name: draft
+        label: Draft (hide from live site)
+        type: boolean
+        default: false
+      - name: readingTime
+        label: Reading Time (minutes)
+        type: number
+        default: 5
+      - name: body
+        label: Article Markdown Body
+        type: rich-text
+
+  - name: series
+    label: Tracks & Series Groups
+    type: file
+    path: src/data/series.json
+    fields:
+      - name: tracks
+        label: Wargame & CTF Tracks (group by Platform, reorder, or add new ones!)
+        type: object
+        list:
+          collapsible:
+            collapsed: true
+            summary: "{fields.platform} — {fields.name} ({fields.category})"
+        fields:
+          - name: id
+            label: Track ID (used in each post's 'series' field, e.g. tryhackme, htb)
+            type: string
+            required: true
+          - name: name
+            label: Display Name (e.g. Bandit, picoCTF, Starting Point)
+            type: string
+            required: true
+          - name: platform
+            label: Platform Group (e.g. OverTheWire, picoCTF, CryptoHack, TryHackMe, Hack The Box)
+            type: string
+            required: true
+          - name: category
+            label: Primary Category
+            type: select
+            options:
+              values: [Web, Pwn, Reverse Engineering, Crypto, Forensics, Linux]
+            required: true
+          - name: difficulty
+            label: Difficulty
+            type: select
+            options:
+              values: [Beginner, Intermediate, Advanced]
+            required: true
+          - name: tagline
+            label: Track Summary
+            type: string
+            required: true
+          - name: officialUrl
+            label: Official Platform URL
+            type: string
+            required: true
+          - name: accent
+            label: Card Accent Hex Color (e.g. #38bdf8, #a78bfa, #fbbf24, #34d399, #f472b6)
+            type: string
+            default: "#38bdf8"
+          - name: order
+            label: Display Sort Order
+            type: number
+            default: 99
+
+  - name: about
+    label: About Page
+    type: file
+    path: src/content/pages/about.md
+    fields:
+      - name: title
+        label: Page Title
+        type: string
+        required: true
+      - name: description
+        label: Meta Description
+        type: string
+        required: true
+      - name: comments
+        label: Enable Comments
+        type: boolean
+        default: true
+      - name: body
+        label: About Content
+        type: rich-text

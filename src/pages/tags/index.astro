@@ -1,0 +1,83 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { TAG_LABELS, TAG_DOMAINS } from '../../data/site';
+import { getPublishedPosts, getTagStats } from '../../lib/posts';
+
+const allPosts = await getPublishedPosts();
+const tags = getTagStats(allPosts);
+const countMap = new Map(tags.map((t) => [t.tag, t.count]));
+
+const groupedDomains = TAG_DOMAINS.map((d) => ({
+  ...d,
+  items: d.tags
+    .filter((t) => countMap.has(t))
+    .map((t) => ({ tag: t, label: TAG_LABELS[t] ?? t, count: countMap.get(t)! }))
+    .sort((a, b) => b.count - a.count),
+})).filter((d) => d.items.length > 0);
+---
+
+<BaseLayout title="Tags" description="Curated cybersecurity tags organized by security domain.">
+  <header class="post-header">
+    <h1 class="post-title">Tags</h1>
+  </header>
+
+  <div class="tag-filter-bar">
+    <input
+      type="search"
+      id="tag-dir-filter"
+      placeholder="Filter tags…"
+      aria-label="Filter tags"
+    />
+  </div>
+
+  <div class="tag-domains-grid" id="tag-domains-grid">
+    {groupedDomains.map((dom) => (
+      <section class="tag-domain-card holo-card" style={`--dom-accent: ${dom.accent};`}>
+        <div class="tag-domain-head">
+          <span class="tag-domain-dot" aria-hidden="true"></span>
+          <h2>{dom.label}</h2>
+          <span class="tag-domain-total">{dom.items.length} tags</span>
+        </div>
+        <div class="tag-domain-list">
+          {dom.items.map(({ tag, label, count }) => (
+            <a
+              class="tag-dir-item"
+              href={`/tag/${tag}/`}
+              data-tag-search={`${tag} ${label}`.toLowerCase()}
+              title={label}
+            >
+              <span class="tag-hash">#{tag}</span>
+              <span class="tag-dir-cnt">{count}</span>
+            </a>
+          ))}
+        </div>
+      </section>
+    ))}
+  </div>
+
+  <script is:inline>
+    (() => {
+      function bindTagFilter() {
+        const input = document.getElementById('tag-dir-filter');
+        if (!input || input.dataset.bound) return;
+        input.dataset.bound = '1';
+        const cards = Array.from(document.querySelectorAll('#tag-domains-grid .tag-domain-card'));
+        input.addEventListener('input', () => {
+          const q = input.value.trim().toLowerCase();
+          cards.forEach((card) => {
+            let visible = 0;
+            card.querySelectorAll('.tag-dir-item').forEach((item) => {
+              const hay = item.getAttribute('data-tag-search') || '';
+              const show = !q || hay.includes(q);
+              item.style.display = show ? '' : 'none';
+              if (show) visible++;
+            });
+            card.style.display = visible > 0 ? '' : 'none';
+          });
+        });
+      }
+      document.addEventListener('astro:page-load', bindTagFilter);
+      bindTagFilter();
+    })();
+  </script>
+</BaseLayout>

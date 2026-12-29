@@ -1,0 +1,150 @@
+---
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SeriesNav from '../../components/SeriesNav.astro';
+import ShareBar from '../../components/ShareBar.astro';
+import Giscus from '../../components/Giscus.astro';
+import { SERIES_MAP, SITE } from '../../data/site';
+import { getPublishedPosts, getSeriesPosts, formatDate, type PostEntry } from '../../lib/posts';
+
+export async function getStaticPaths() {
+  const posts = await getPublishedPosts();
+  return posts.map((post) => {
+    let prev: PostEntry | undefined;
+    let next: PostEntry | undefined;
+
+    if (post.data.series) {
+      const seriesItems = getSeriesPosts(posts, post.data.series);
+      const idx = seriesItems.findIndex((p) => p.data.slug === post.data.slug);
+      if (idx > 0) prev = seriesItems[idx - 1];
+      if (idx >= 0 && idx < seriesItems.length - 1) next = seriesItems[idx + 1];
+    }
+
+    return {
+      params: { slug: post.data.slug },
+      props: { post, prev, next },
+    };
+  });
+}
+
+interface Props {
+  post: PostEntry;
+  prev?: PostEntry;
+  next?: PostEntry;
+}
+
+const { post, prev, next } = Astro.props;
+const { Content, headings } = await render(post);
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const showToc = tocHeadings.length >= 4;
+const seriesMeta = post.data.series ? SERIES_MAP[post.data.series] : undefined;
+const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).href;
+---
+
+<BaseLayout
+  title={post.data.title}
+  description={post.data.description}
+  ogType="article"
+  showProgress={true}
+>
+  <article>
+    <div class="post-crumb">
+      <a href="/">Home</a> /{' '}
+      {post.data.category === 'Playbooks' ? (
+        <a href="/playbooks/">Playbooks</a>
+      ) : seriesMeta ? (
+        <>
+          <a href="/series/">Series</a> /{' '}
+          <a href={`/series/${seriesMeta.id}/`}>{seriesMeta.name}</a>
+        </>
+      ) : (
+        <span>{post.data.category}</span>
+      )}
+    </div>
+
+    <header class="post-header">
+      <h1 class="post-title">{post.data.title}</h1>
+
+      <div class="post-meta-bar">
+        {post.data.pinned && <span class="pin-badge">📌 Pinned · 2050</span>}
+        <span>Published {formatDate(post.data.pubDate)}</span>
+        <span class="reading-time">{post.data.readingTime} min read</span>
+        {post.data.tags.map((tag) => (
+          <a class="tag" href={`/tag/${tag}/`}>{tag}</a>
+        ))}
+      </div>
+
+      {post.data.description && (
+        <p class="post-description-typed" id="animated-post-description" data-text={post.data.description}>
+          {post.data.description}
+        </p>
+      )}
+    </header>
+
+    {post.data.series && (
+      <SeriesNav
+        seriesId={post.data.series}
+        prev={prev}
+        next={next}
+        officialUrl={post.data.officialUrl}
+        position="top"
+      />
+    )}
+
+    {showToc && (
+      <details class="inline-toc">
+        <summary>Table of Contents ({tocHeadings.length} sections)</summary>
+        <ul>
+          {tocHeadings.map((h) => (
+            <li><a href={`#${h.slug}`}>{h.text}</a></li>
+          ))}
+        </ul>
+      </details>
+    )}
+
+    <div class="prose">
+      <Content />
+    </div>
+
+    {post.data.series && (
+      <SeriesNav
+        seriesId={post.data.series}
+        prev={prev}
+        next={next}
+        officialUrl={post.data.officialUrl}
+        position="bottom"
+      />
+    )}
+
+    <ShareBar title={post.data.title} url={fullUrl} />
+
+    {post.data.comments && <Giscus />}
+  </article>
+
+  <script is:inline>
+    (() => {
+      function runTypewriter() {
+        const el = document.getElementById('animated-post-description');
+        if (!el || el.dataset.typed) return;
+        el.dataset.typed = '1';
+        const text = el.getAttribute('data-text') || '';
+        if (!text || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        el.textContent = '';
+        let i = 0;
+        const step = () => {
+          if (!el.isConnected) return;
+          if (i < text.length) {
+            el.textContent += text.charAt(i++);
+            setTimeout(step, 24);
+          }
+        };
+        step();
+      }
+      if (!window.__suiTypewriterBound) {
+        window.__suiTypewriterBound = true;
+        document.addEventListener('astro:page-load', runTypewriter);
+      }
+      runTypewriter();
+    })();
+  </script>
+</BaseLayout>

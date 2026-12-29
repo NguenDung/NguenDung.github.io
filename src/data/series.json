@@ -1,0 +1,169 @@
+{
+  "tracks": [
+    {
+      "id": "bandit",
+      "name": "Bandit",
+      "platform": "OverTheWire",
+      "category": "Linux",
+      "difficulty": "Beginner",
+      "tagline": "Linux CLI fundamentals, SSH, file permissions, pipes, git, and shell escapes (Levels 0 → 34).",
+      "officialUrl": "https://overthewire.org/wargames/bandit/",
+      "accent": "#38bdf8",
+      "order": 1
+    },
+    {
+      "id": "natas",
+      "name": "Natas",
+      "platform": "OverTheWire",
+      "category": "Web",
+      "difficulty": "Intermediate",
+      "tagline": "Server-side web security: PHP quirks, SQLi, command injection, sessions, and file inclusion.",
+      "officialUrl": "https://overthewire.org/wargames/natas/",
+      "accent": "#a78bfa",
+      "order": 2
+    },
+    {
+      "id": "krypton",
+      "name": "Krypton",
+      "platform": "OverTheWire",
+      "category": "Crypto",
+      "difficulty": "Beginner",
+      "tagline": "Classical cryptography, frequency analysis, Vigenère, LFSRs, and stream cipher attacks.",
+      "officialUrl": "https://overthewire.org/wargames/krypton/",
+      "accent": "#fbbf24",
+      "order": 3
+    },
+    {
+      "id": "leviathan",
+      "name": "Leviathan",
+      "platform": "OverTheWire",
+      "category": "Linux",
+      "difficulty": "Beginner",
+      "tagline": "SUID binaries, ltrace/strace analysis, symlink races, and privilege escalation basics.",
+      "officialUrl": "https://overthewire.org/wargames/leviathan/",
+      "accent": "#22d3ee",
+      "order": 4
+    },
+    {
+      "id": "narnia",
+      "name": "Narnia",
+      "platform": "OverTheWire",
+      "category": "Pwn",
+      "difficulty": "Intermediate",
+      "tagline": "Introductory binary exploitation: stack overflows, shellcode, format strings, and env layouts.",
+      "officialUrl": "https://overthewire.org/wargames/narnia/",
+      "accent": "#f472b6",
+      "order": 5
+    },
+    {
+      "id": "behemoth",
+      "name": "Behemoth",
+      "platform": "OverTheWire",
+      "category": "Pwn",
+      "difficulty": "Intermediate",
+      "tagline": "Memory corruption, GOT overwrites, race conditions, and practical Linux exploitation.",
+      "officialUrl": "https://overthewire.org/wargames/behemoth/",
+      "accent": "#fb7185",
+      "order": 6
+    },
+    {
+      "id": "utumno",
+      "name": "Utumno",
+      "platform": "OverTheWire",
+      "category": "Reverse Engineering",
+      "difficulty": "Advanced",
+      "tagline": "Reverse engineering ELF binaries, dynamic analysis, custom protections, and exploit chains.",
+      "officialUrl": "https://overthewire.org/wargames/utumno/",
+      "accent": "#818cf8",
+      "order": 7
+    },
+    {
+      "id": "maze",
+      "name": "Maze",
+      "platform": "OverTheWire",
+      "category": "Reverse Engineering",
+      "difficulty": "Advanced",
+      "tagline": "Deep binary analysis, anti-debugging tricks, low-level ELF internals, and custom logic.",
+      "officialUrl": "https://overthewire.org/wargames/maze/",
+      "accent": "#60a5fa",
+      "order": 8
+    },
+    {
+      "id": "manpage",
+      "name": "Manpage",
+      "platform": "OverTheWire",
+      "category": "Pwn",
+      "difficulty": "Advanced",
+      "tagline": "Reading POSIX manpages closely to uncover subtle C library & signal-handling vulnerabilities.",
+      "officialUrl": "https://overthewire.org/wargames/manpage/",
+      "accent": "#34d399",
+      "order": 9
+    },
+    {
+      "id": "formulaone",
+      "name": "FormulaOne",
+      "platform": "OverTheWire",
+      "category": "Pwn",
+      "difficulty": "Advanced",
+      "tagline": "Network service exploitation, socket automation, and remote binary challenges.",
+      "officialUrl": "https://overthewire.org/wargames/formulaone/",
+      "accent": "#f59e0b",
+      "order": 10
+    },
+    {
+      "id": "picoctf",
+      "name": "picoCTF",
+      "platform": "picoCTF",
+      "category": "Forensics",
+      "difficulty": "Intermediate",
+      "tagline": "74 multi-category picoCTF walkthroughs spanning Forensics, Cryptography, Reverse Engineering, Binary Exploitation, Web Recon, and Linux CLI.",
+      "officialUrl": "https://play.picoctf.org/",
+      "accent": "#34d399",
+      "order": 11
+    },
+    {
+      "id": "cryptohack",
+      "name": "CryptoHack",
+      "platform": "CryptoHack",
+      "category": "Crypto",
+      "difficulty": "Intermediate",
+      "tagline": "Modern applied cryptography challenges in Python: encoding pipelines, XOR analysis, modular arithmetic, AES modes, Diffie-Hellman, and RSA mathematics.",
+      "officialUrl": "https://cryptohack.org/",
+      "accent": "#fbbf24",
+      "order": 12
+    },
+    {
+      "id": "ctf-labs",
+      "name": "CTF Field Labs",
+      "platform": "CTF Labs",
+      "category": "Linux",
+      "difficulty": "Intermediate",
+      "tagline": "Practical CTF & Blue/Red Team field notes: Wireshark filters, stego triage, Sleuth Kit disk forensics, Volatility memory analysis, ELF/x86-64 internals, and Pwntools.",
+      "officialUrl": "https://ctftime.org/",
+      "accent": "#38bdf8",
+      "order": 13
+    },
+    {
+      "id": "tryhackme",
+      "name": "TryHackMe",
+      "platform": "TryHackMe",
+      "category": "Linux",
+      "difficulty": "Beginner",
+      "tagline": "Guided hands-on rooms covering Linux fundamentals, networking, web auditing, privilege escalation, and classic TryHackMe CTFs.",
+      "officialUrl": "https://tryhackme.com/p/LiliaKawaii",
+      "accent": "#f43f5e",
+      "order": 14
+    },
+    {
+      "id": "hackthebox",
+      "name": "Hack The Box",
+      "platform": "Hack The Box",
+      "category": "Web",
+      "difficulty": "Intermediate",
+      "tagline": "HTB Starting Point tiers and classic retired machines analyzed for enumeration, root cause, and defensive hardening.",
+      "officialUrl": "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3",
+      "accent": "#84cc16",
+      "order": 15
+    }
+  ]
+}

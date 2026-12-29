@@ -1,0 +1,892 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE, CATEGORIES } from '../data/site';
+import { SUISEI_OUTFITS, VINYL_ALBUMS, STELLAR_FORTUNES } from '../data/suisei';
+import { getPublishedPosts, getSeriesStats, getYearStats, formatDate, getCategoryColor } from '../lib/posts';
+import { getInitialFeeds, getSuiseiMusic } from '../lib/feeds';
+
+const allPosts = await getPublishedPosts();
+const featuredPosts = allPosts.filter((p) => p.data.featured);
+const playbooksCount = allPosts.filter((p) => p.data.category === 'Playbooks').length;
+const seriesStats = getSeriesStats(allPosts);
+const trackPlatforms = [...new Set(seriesStats.map((s) => s.platform))];
+const yearStats = getYearStats(allPosts);
+const merchItems = getInitialFeeds().merch;
+const totalTracks = getSuiseiMusic().playlists.reduce((sum, p) => sum + p.tracks.length, 0);
+
+// Days since Hoshimachi Suisei's debut (2018-03-22)
+const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
+
+function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: string } {
+  const hay = `${slug} ${tags.join(' ')}`.toLowerCase();
+  if (hay.includes('mcp') && hay.includes('reverse')) return { label: 'AI + GHIDRA RE', tone: 'violet' };
+  if (hay.includes('owasp-llm')) return { label: 'OWASP LLM 2026', tone: 'gold' };
+  if (hay.includes('mcp') || hay.includes('ai-agents')) return { label: 'AI AGENTS & MCP', tone: 'pink' };
+  if (hay.includes('local-ai')) return { label: 'LOCAL AI & RAG', tone: 'cyan' };
+  if (hay.includes('blue-team') && hay.includes('ai')) return { label: 'AI BLUE TEAM', tone: 'cyan' };
+  if (hay.includes('ai-security')) return { label: 'AI SECURITY', tone: 'pink' };
+  if (hay.includes('protection') || hay.includes('mitigation')) return { label: 'MITIGATIONS', tone: 'cyan' };
+  if (hay.includes('automation') || hay.includes('client')) return { label: 'AUTOMATION', tone: 'cyan' };
+  if (hay.includes('reverse')) return { label: 'REVERSE ENG', tone: 'violet' };
+  if (hay.includes('priv')) return { label: 'PRIV-ESC', tone: 'gold' };
+  if (hay.includes('crypto')) return { label: 'CRYPTOGRAPHY', tone: 'gold' };
+  if (hay.includes('binary') || hay.includes('pwn')) return { label: 'BINARY EXPLOIT', tone: 'pink' };
+  return { label: 'PLAYBOOK', tone: 'cyan' };
+}
+---
+
+<BaseLayout>
+  <!-- Upgraded Luxury Welcome Concert-Pass Modal -->
+  <Fragment slot="before-shell">
+    <div id="welcome-overlay"></div>
+    <div id="welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-heading">
+      <div class="welcome-spotlight" aria-hidden="true"></div>
+      <span class="reticle tl" aria-hidden="true"></span>
+      <span class="reticle tr" aria-hidden="true"></span>
+      <span class="reticle bl" aria-hidden="true"></span>
+      <span class="reticle br" aria-hidden="true"></span>
+      <button type="button" id="welcome-close" aria-label="Close">&times;</button>
+      <div class="particle-container" id="welcome-particles" aria-hidden="true"></div>
+      <div class="welcome-card">
+        <div class="welcome-visual-col">
+          <div class="welcome-stage-halo" aria-hidden="true"></div>
+          <img
+            src="https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_02.png"
+            alt="Hoshimachi Suisei"
+            class="welcome-suisei-model"
+            loading="eager"
+          />
+          <div class="welcome-mini-badge">
+            <img src="/assets/wink.gif" alt="SuiiKawaii" class="welcome-mini-ava" />
+            <span>星街すいせい ☄️</span>
+          </div>
+        </div>
+
+        <div class="welcome-copy-col">
+          <h1 id="welcome-heading">Welcome</h1>
+          <p class="welcome-lead">I'm <strong>SuiiKawaii</strong> — CTF player &amp; Hoshiyomi ☄️</p>
+          <p class="welcome-oshi-line">🌠 <strong>Hoshimachi Suisei is my lovely oshi — don't forget to sub her channel!!</strong></p>
+
+          <div class="welcome-link-group">
+            <span class="wlg-label">CTF &amp; Code</span>
+            <ul class="welcome-links wl-ctf">
+              <li><a class="wl-gh" href="https://github.com/NguenDung" target="_blank" rel="noopener noreferrer"><span class="wl-dot"></span>GitHub</a></li>
+              <li><a class="wl-thm" href="https://tryhackme.com/p/LiliaKawaii" target="_blank" rel="noopener noreferrer"><span class="wl-dot"></span>TryHackMe</a></li>
+              <li><a class="wl-htb" href="https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3" target="_blank" rel="noopener noreferrer"><span class="wl-dot"></span>Hack The Box</a></li>
+            </ul>
+          </div>
+
+          <div class="welcome-link-group">
+            <span class="wlg-label">Socials</span>
+            <ul class="welcome-links wl-socials">
+              <li><a href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">𝕏 X</a></li>
+              <li><a href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">◎ Instagram</a></li>
+              <li><a href="https://www.threads.com/@suii_kawaii" target="_blank" rel="noopener noreferrer">@ Threads</a></li>
+              <li><a href="https://www.facebook.com/SuiiKawaii" target="_blank" rel="noopener noreferrer">f Facebook</a></li>
+              <li><a href="https://www.tiktok.com/@suii_kawaii?lang=en" target="_blank" rel="noopener noreferrer">♪ TikTok</a></li>
+            </ul>
+          </div>
+
+          <div class="welcome-cta-row">
+            <button type="button" class="welcome-enter-btn" id="welcome-enter-btn">
+              Enter ☄️
+            </button>
+          </div>
+        </div>
+        <audio id="welcome-audio" src="/assets/audio/welcome.mp3" preload="none"></audio>
+      </div>
+    </div>
+  </Fragment>
+
+  <!-- ==================== HERO: BUDOKAN CONCERT SPECIAL-SITE STAGE ==================== -->
+  <section class="suisei-hero-stage holo-card animate-in" id="suisei-stage">
+    <div class="hero-prism-bg" aria-hidden="true"></div>
+    <div class="hero-spotlight beam-1" aria-hidden="true"></div>
+    <div class="hero-spotlight beam-2" aria-hidden="true"></div>
+    <div class="hero-watermark" aria-hidden="true">
+      <span class="wm-en">HOSHIMACHI SUISEI</span>
+      <span class="wm-jp">星街すいせい · HOLOLIVE GEN 0</span>
+    </div>
+    <span class="reticle tl" aria-hidden="true"></span>
+    <span class="reticle tr" aria-hidden="true"></span>
+    <span class="reticle bl" aria-hidden="true"></span>
+    <span class="reticle br" aria-hidden="true"></span>
+
+    <div class="hero-grid">
+      <div class="hero-left">
+        <div class="hero-profile-row">
+          <div class="author-avatar-orbit">
+            <div class="orbit-ring" aria-hidden="true"><span class="orbit-star">✦</span></div>
+            <img class="author-avatar" src={SITE.avatar} alt={SITE.title} width="80" height="80" />
+            <span class="online-dot" title="Online"></span>
+          </div>
+          <div class="hero-identity">
+            <h1 class="hero-headline">Part time CTF Player learn every day!!</h1>
+            <p class="author-sub">🌠 I Love Hoshimachi Suisei!! — CTF write-ups &amp; security notes.</p>
+          </div>
+        </div>
+
+        <!-- Hoshiyomi × Cyber Dossier Strip -->
+        <div class="oshi-dossier">
+          <div class="dossier-cell">
+            <span class="dossier-k">OSHI</span>
+            <span class="dossier-v gold">星街すいせい</span>
+          </div>
+          <div class="dossier-cell">
+            <span class="dossier-k">DEBUT DAYS</span>
+            <span class="dossier-v cyan" id="suisei-debut-days">{debutDays.toLocaleString()}d</span>
+          </div>
+          <div class="dossier-cell">
+            <span class="dossier-k">TRACKS</span>
+            <span class="dossier-v pink">{totalTracks} Official</span>
+          </div>
+          <div class="dossier-cell">
+            <span class="dossier-k">ARCHIVE</span>
+            <span class="dossier-v">{allPosts.length} Posts</span>
+          </div>
+        </div>
+
+        <!-- Focused Concert Stage Interactions -->
+        <div class="toy-dock" aria-label="Interactive Suisei concert stage effects">
+          <button type="button" class="toy-btn toy-cheer" id="toy-cheer-btn" title="Send cheers & sparkles to Sui-chan!">
+            <span>💙</span>
+            <span>Cheer</span>
+            <span class="toy-count" id="toy-cheer-count">0</span>
+          </button>
+          <button type="button" class="toy-btn toy-penlight" id="toy-penlight-btn" title="Toggle Concert Penlight Wave">
+            <span>🔦</span>
+            <span>Penlights</span>
+          </button>
+          <button type="button" class="toy-btn toy-meteor" id="toy-meteor-btn" title="Launch Meteor Shower">
+            <span>☄️</span>
+            <span>Meteor Shower</span>
+          </button>
+        </div>
+
+        <!-- Active CTF & Social Profile Strip -->
+        <div class="hero-profiles" aria-label="CTF and social profiles">
+          <a class="hp-pill hp-gh" href="https://github.com/NguenDung" target="_blank" rel="noopener noreferrer"><span class="hp-dot"></span>GitHub</a>
+          <a class="hp-pill hp-thm" href="https://tryhackme.com/p/LiliaKawaii" target="_blank" rel="noopener noreferrer"><span class="hp-dot"></span>TryHackMe</a>
+          <a class="hp-pill hp-htb" href="https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3" target="_blank" rel="noopener noreferrer"><span class="hp-dot"></span>HTB</a>
+          <a class="hp-pill" href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">𝕏</a>
+          <a class="hp-pill" href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">IG</a>
+          <a class="hp-pill" href="https://www.threads.com/@suii_kawaii" target="_blank" rel="noopener noreferrer">@</a>
+          <a class="hp-pill" href="https://www.tiktok.com/@suii_kawaii?lang=en" target="_blank" rel="noopener noreferrer">TikTok</a>
+          <a class="hp-pill" href="https://www.facebook.com/SuiiKawaii" target="_blank" rel="noopener noreferrer">FB</a>
+        </div>
+      </div>
+
+      <!-- Dramatic Full-Body Official Suisei Concert Model Showcase -->
+      <div class="hero-model-wrap" id="suisei-model-trigger" role="button" tabindex="0" aria-label="Interact with Hoshimachi Suisei model" title="Click Sui-chan for sparkles & quotes!">
+        <div class="model-halo" aria-hidden="true"></div>
+        <div class="model-orbit-ring" aria-hidden="true"></div>
+        <div class="model-bubble" id="suisei-speech">Sui-chan wa~ kyou mo kawaii!! ☄️</div>
+        <img
+          id="suisei-standing-img"
+          class="suisei-standing-img"
+          src={SUISEI_OUTFITS[0].url}
+          alt="Hoshimachi Suisei Official Standing Visual"
+          width="260"
+          height="390"
+          loading="eager"
+        />
+        <div class="model-pedestal">
+          <span class="pedestal-tag" id="suisei-outfit-tag">✦ Idol Original</span>
+        </div>
+        <div class="wardrobe-dots" id="wardrobe-dots" aria-label="Select Suisei outfit">
+          {SUISEI_OUTFITS.map((o, i) => (
+            <button
+              type="button"
+              class:list={['w-dot', i === 0 && 'active']}
+              data-outfit-idx={i}
+              title={o.name}
+              aria-label={`Switch to ${o.name}`}
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    <!-- Kinetic Japanese Concert Special-Site Marquee Ticker -->
+    <div class="hero-marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <span>✦ HOSHIMACHI SUISEI ✦ 星街すいせい ✦ STILL STILL STELLAR ✦ SPECTER ✦ SHINSEI MOKUROKU ✦ SUPERNOVA BUDOKAN ✦ SUI-CHAN WA KYOU MO KAWAII!! ✦ OTSUMACHI!! ☄️&nbsp;</span>
+        <span>✦ HOSHIMACHI SUISEI ✦ 星街すいせい ✦ STILL STILL STELLAR ✦ SPECTER ✦ SHINSEI MOKUROKU ✦ SUPERNOVA BUDOKAN ✦ SUI-CHAN WA KYOU MO KAWAII!! ✦ OTSUMACHI!! ☄️&nbsp;</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="act-divider" id="blog-hub">
+    <span class="act-num">01</span>
+    <div class="act-meta">
+      <span class="act-eyebrow">Archive</span>
+    </div>
+    <span class="act-line" aria-hidden="true"></span>
+  </div>
+
+  <!-- 1A. PLAYBOOKS -->
+  <section class="section-block animate-in" style="--delay: 40ms;">
+    <div class="section-header">
+      <h2>Playbooks</h2>
+      <a class="section-more" href="/playbooks/">All {playbooksCount} →</a>
+    </div>
+    <div class="playbook-list">
+      {featuredPosts.map((post) => {
+        const pb = getPlaybookBadge(post.data.slug, post.data.tags);
+        return (
+          <a class="playbook-item holo-card" href={`/posts/${post.data.slug}/`}>
+            <div class="pb-top-row">
+              <span class:list={['pb-domain', pb.tone]}>{pb.label}</span>
+              <span class="pb-read">{post.data.readingTime} min</span>
+            </div>
+            <span class="playbook-item-title">{post.data.title}</span>
+            <p class="playbook-item-desc">{post.data.description}</p>
+            <span class="playbook-item-meta">{formatDate(post.data.pubDate)} · {post.data.tags.slice(0, 3).map((t) => `#${t}`).join(' ')}</span>
+          </a>
+        );
+      })}
+    </div>
+  </section>
+
+  <!-- 1B. TRACKS -->
+  <section class="section-block animate-in" style="--delay: 75ms;">
+    <div class="section-header">
+      <h2>Tracks</h2>
+      <div class="track-header-right">
+        <div class="platform-tabs" id="track-platform-tabs" role="tablist" aria-label="Filter tracks by platform">
+          <button type="button" class="pf-tab active" data-pf="all">All ({seriesStats.length})</button>
+          {trackPlatforms.map((pf) => (
+            <button type="button" class="pf-tab" data-pf={pf}>{pf}</button>
+          ))}
+        </div>
+        <a class="section-more" href="/series/">All →</a>
+      </div>
+    </div>
+    <div class="series-track-grid" id="series-track-grid">
+      {seriesStats.map((s) => (
+        <a class="series-track-card holo-card" href={`/series/${s.id}/`} data-pf={s.platform} style={`--track-accent: ${s.accent};`}>
+          <div class="st-top">
+            <span class="st-name">{s.name}</span>
+            <span class="st-count">{s.levelCount} {s.platform === 'OverTheWire' ? 'lvls' : s.platform === 'CTF Labs' ? 'labs' : 'challs'}</span>
+          </div>
+          <div class="st-badges">
+            <span class="st-cat">{s.platform === s.name ? s.category : `${s.platform} · ${s.category}`}</span>
+            <span class:list={['st-diff', `diff-${s.difficulty.toLowerCase()}`]}>{s.difficulty}</span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <!-- 1C. ARTICLES -->
+  <section class="section-block animate-in" id="articles" style="--delay: 110ms;">
+    <div class="recent-header">
+      <h2>Articles</h2>
+      <div class="articles-controls">
+        <select id="year-select" class="year-select" aria-label="Filter by year">
+          <option value="all">All Years</option>
+          {yearStats.map((y) => (
+            <option value={y.year}>{y.year} ({y.count})</option>
+          ))}
+        </select>
+        <input
+          type="search"
+          id="article-search"
+          placeholder="Filter list…"
+          aria-label="Filter articles"
+        />
+      </div>
+    </div>
+
+    <div class="cat-pills" id="category-pills" role="tablist" aria-label="Filter by category">
+      <button type="button" class="cat-pill active" data-cat="all">All ({allPosts.length})</button>
+      {CATEGORIES.map((c) => {
+        const count = allPosts.filter((p) => p.data.category === c.id).length;
+        return (
+          <button type="button" class="cat-pill" data-cat={c.id}>
+            <span class="cat-dot" style={`background:${c.color};`} aria-hidden="true"></span>
+            {c.label} ({count})
+          </button>
+        );
+      })}
+    </div>
+
+    <div class="page-summary" id="page-summary"></div>
+
+    <div class="post-links" id="articles-list">
+      {allPosts.map((post, idx) => {
+        const yearStr = String(post.data.pubDate.getFullYear());
+        const isPinned = Boolean(post.data.pinned);
+        const catColor = getCategoryColor(post.data.category);
+        return (
+          <div
+            class:list={['post-link-wrapper article-item', isPinned && 'is-pinned-post']}
+            data-cat={post.data.category}
+            data-year={isPinned ? 'pinned' : yearStr}
+            data-pinned={isPinned ? '1' : '0'}
+            data-search={`${post.data.title} ${post.data.series ?? ''} ${yearStr} ${post.data.tags.join(' ')}`.toLowerCase()}
+            style={idx >= 12 ? 'display:none;' : ''}
+          >
+            <div class="post-row-head">
+              {isPinned ? (
+                <span class="pin-badge">📌 PINNED · 2050</span>
+              ) : (
+                <span class="row-cat-dot" style={`background:${catColor};`} title={post.data.category} aria-hidden="true"></span>
+              )}
+              <a href={`/posts/${post.data.slug}/`} class="post-link">
+                {post.data.title}
+              </a>
+            </div>
+            <div class="post-meta">
+              {post.data.tags.map((tag) => (
+                <a class="tag" href={`/tag/${tag}/`}>#{tag}</a>
+              ))}
+              <span class="post-date-chip">{formatDate(post.data.pubDate)}</span>
+              <span>· {post.data.readingTime} min</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    <nav class="pagination-bar" id="pagination-bar" aria-label="Article pagination"></nav>
+  </section>
+
+  <div class="act-divider oshi-act" id="oshi-lounge">
+    <span class="act-num gold">02</span>
+    <div class="act-meta">
+      <span class="act-eyebrow gold">Hoshiyomi Lounge</span>
+    </div>
+    <span class="act-line gold" aria-hidden="true"></span>
+    <a class="act-shrine-cta" href="/oshi/">Shrine →</a>
+  </div>
+
+  <section class="lounge-shell holo-card animate-in" style="--delay: 140ms;">
+    <div class="lounge-tabs" id="lounge-tabs" role="tablist" aria-label="Hoshiyomi Lounge sections">
+      <button type="button" class="lounge-tab active" data-lounge="vinyl" role="tab" aria-selected="true">
+        <span>💿</span> Discography
+      </button>
+      <button type="button" class="lounge-tab" data-lounge="merch" role="tab" aria-selected="false">
+        <span>🛍️</span> Merch <span class="lt-cnt">{merchItems.length}</span>
+      </button>
+      <button type="button" class="lounge-tab" data-lounge="omikuji" role="tab" aria-selected="false">
+        <span>🔮</span> Omikuji
+      </button>
+    </div>
+
+    <!-- Lounge Panel 1: Spinning Vinyl Discography -->
+    <div class="lounge-panel active" id="lounge-panel-vinyl">
+      <div class="vinyl-grid">
+        {VINYL_ALBUMS.map((alb) => (
+          <button
+            type="button"
+            class="vinyl-card holo-card"
+            data-vinyl-vid={alb.vid}
+            data-vinyl-title={`${alb.track} — ${alb.album}`}
+            style={`--alb-accent: ${alb.accent};`}
+          >
+            <div class="vinyl-stage">
+              <div class="vinyl-disc" aria-hidden="true">
+                <div class="vinyl-label"></div>
+              </div>
+              <div class="vinyl-sleeve">
+                <img src={`https://i.ytimg.com/vi/${alb.vid}/hqdefault.jpg`} alt={alb.album} loading="lazy" />
+                <span class="vinyl-play-chip">▶ {alb.track}</span>
+              </div>
+            </div>
+            <div class="vinyl-meta">
+              <div class="vinyl-album">{alb.album}</div>
+              <div class="vinyl-era">{alb.era}</div>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <!-- Lounge Panel 2: Official Merch -->
+    <div class="lounge-panel" id="lounge-panel-merch">
+      <div class="lounge-panel-head" style="justify-content:flex-end;">
+        <div class="section-links">
+          <a class="section-more" href="https://shop.hololivepro.com/en/collections/hoshimachisuisei" target="_blank" rel="noopener noreferrer">
+            Hololive Shop ↗
+          </a>
+          <span class="foot-sep">·</span>
+          <a class="section-more" href="https://shop.geekjack.net/collections/hoshimachi-suisei" target="_blank" rel="noopener noreferrer">
+            Geek Jack ↗
+          </a>
+        </div>
+      </div>
+      <div class="merch-grid">
+        {merchItems.map((item) => (
+          <a class="merch-card holo-card" href={item.url} target="_blank" rel="noopener noreferrer">
+            <div class="merch-thumb-wrap">
+              <img src={item.image} alt={item.title} loading="lazy" />
+              <span class:list={['merch-badge', item.isSolo && 'is-solo']}>{item.badge}</span>
+            </div>
+            <div class="merch-body">
+              <div class="merch-title">{item.title}</div>
+              <div class="merch-foot">
+                <span>hololive Official Shop</span>
+                <span class="merch-go">View ↗</span>
+              </div>
+            </div>
+          </a>
+        ))}
+      </div>
+    </div>
+
+    <!-- Lounge Panel 3: Stellar Omikuji Fortune Gacha -->
+    <div class="lounge-panel" id="lounge-panel-omikuji">
+      <div class="omikuji-panel" id="home-omikuji">
+        <div class="omikuji-card-stage">
+          <div class="omikuji-rarity rarity-ssr" id="home-omikuji-rarity">SSR ☄️</div>
+          <h3 class="omikuji-title" id="home-omikuji-title">{STELLAR_FORTUNES[0].title}</h3>
+          <blockquote class="omikuji-lyric" id="home-omikuji-lyric">{STELLAR_FORTUNES[0].lyric}</blockquote>
+          <div class="omikuji-buff" id="home-omikuji-buff">🚩 {STELLAR_FORTUNES[0].ctfBuff}</div>
+        </div>
+        <div class="omikuji-actions">
+          <button type="button" class="omikuji-draw-btn" id="home-omikuji-draw">
+            ✨ Draw Stellar Fortune
+          </button>
+          <button
+            type="button"
+            class="omikuji-play-btn"
+            id="home-omikuji-play"
+            data-vid={STELLAR_FORTUNES[0].vid}
+            data-song={STELLAR_FORTUNES[0].song}
+          >
+            ▶ Play “{STELLAR_FORTUNES[0].song}”
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script is:inline define:vars={{ SUISEI_OUTFITS, STELLAR_FORTUNES }}>
+    (() => {
+      const SUISEI_QUOTES = [
+        'Sui-chan wa~ kyou mo kawaii!! ☄️',
+        'Otsumachi!! Keep hacking & stay stellar! 💙',
+        'Stellar Stellar~ ♪ Ready for a CTF?',
+        'Bibbidiba-bidiba-buwa~ ✨',
+        'Don’t forget to subscribe to Hoshimachi Suisei Ch.! 🌟',
+        'Minna, kon-sui~! Have a sparkling day! 💎',
+        'Kyou mo chiisai? ...Wait, what did you say?! 🪓',
+        'Every shell popped is one step closer to Budokan! 🎤',
+      ];
+
+      function initHomePage() {
+        const stage = document.getElementById('suisei-stage');
+        if (!stage) return;
+
+        /* ---- 1. First-Visit Welcome Modal ---- */
+        const overlay = document.getElementById('welcome-overlay');
+        const modal = document.getElementById('welcome-modal');
+        const closeBtn = document.getElementById('welcome-close');
+        const enterBtn = document.getElementById('welcome-enter-btn');
+        const audio = document.getElementById('welcome-audio');
+        const pc = document.getElementById('welcome-particles');
+        let particleTimer = null;
+
+        const STAR_GOLD = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' fill='%23fde047' viewBox='0 0 24 24'><path d='M12 0L14.8 9.2L24 12L14.8 14.8L12 24L9.2 14.8L0 12L9.2 9.2Z'/></svg>\")";
+        const STAR_CYAN = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' fill='%2338bdf8' viewBox='0 0 24 24'><path d='M12 0L14.8 9.2L24 12L14.8 14.8L12 24L9.2 14.8L0 12L9.2 9.2Z'/></svg>\")";
+        const STAR_PINK = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' fill='%23f472b6' viewBox='0 0 24 24'><path d='M12 0L14.8 9.2L24 12L14.8 14.8L12 24L9.2 14.8L0 12L9.2 9.2Z'/></svg>\")";
+
+        function spawnParticles() {
+          if (!pc) return;
+          clearInterval(particleTimer);
+          let count = 0;
+          particleTimer = setInterval(() => {
+            if (count++ >= 28 || !modal?.classList.contains('active')) {
+              clearInterval(particleTimer);
+              return;
+            }
+            const p = document.createElement('div');
+            p.className = 'welcome-particle';
+            const r = Math.random();
+            p.style.backgroundImage = r < 0.34 ? STAR_GOLD : r < 0.68 ? STAR_CYAN : STAR_PINK;
+            p.style.left = 'calc(50% - 9px)';
+            p.style.top = 'calc(34% - 9px)';
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 120 + Math.random() * 190;
+            p.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
+            p.style.setProperty('--dy', Math.sin(angle) * dist + 'px');
+            pc.appendChild(p);
+            setTimeout(() => p.remove(), 2100);
+          }, 180);
+        }
+
+        function openWelcome() {
+          document.body.classList.add('modal-open');
+          overlay?.classList.add('active');
+          modal?.classList.add('active');
+          spawnParticles();
+          if (audio) {
+            audio.currentTime = 0;
+            audio.volume = 0.45;
+            audio.play().catch(() => {});
+          }
+        }
+
+        function closeWelcome() {
+          document.body.classList.remove('modal-open');
+          overlay?.classList.remove('active');
+          modal?.classList.remove('active');
+          clearInterval(particleTimer);
+          if (audio) audio.pause();
+        }
+
+        if (modal && !modal.dataset.bound) {
+          modal.dataset.bound = '1';
+          try {
+            if (!sessionStorage.getItem('sui-welcomed')) {
+              sessionStorage.setItem('sui-welcomed', '1');
+              setTimeout(openWelcome, 140);
+            }
+          } catch {
+            setTimeout(openWelcome, 140);
+          }
+          enterBtn?.addEventListener('click', (e) => {
+            window.burstSparklesAt?.(e.clientX, e.clientY, 24);
+            window.suiseiSfx?.play('enter');
+            closeWelcome();
+          });
+          closeBtn?.addEventListener('click', closeWelcome);
+          overlay?.addEventListener('click', closeWelcome);
+        }
+
+        /* ---- 2. Interactive Hoshimachi Suisei Stage + Lounge Tabs + Omikuji ---- */
+        if (!stage.dataset.stageBound) {
+          stage.dataset.stageBound = '1';
+          const modelImg = document.getElementById('suisei-standing-img');
+          const outfitLabel = document.getElementById('toy-outfit-label');
+          const outfitTag = document.getElementById('suisei-outfit-tag');
+          const speech = document.getElementById('suisei-speech');
+          const cheerCountEl = document.getElementById('toy-cheer-count');
+          const modelWrap = document.getElementById('suisei-model-trigger');
+          const dots = Array.from(document.querySelectorAll('#wardrobe-dots .w-dot'));
+
+          const daysEl = document.getElementById('suisei-debut-days');
+          if (daysEl) {
+            const d = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
+            daysEl.textContent = `${d.toLocaleString()}d`;
+          }
+
+          let outfitIdx = 0;
+          let quoteIdx = 0;
+          let cheers = 0;
+          try {
+            outfitIdx = Math.max(0, Math.min(SUISEI_OUTFITS.length - 1, Number(localStorage.getItem('sui-outfit') || 0)));
+            cheers = Number(localStorage.getItem('sui-cheers') || 0) || 0;
+          } catch {}
+
+          function applyOutfit(idx, animate = false) {
+            outfitIdx = (idx + SUISEI_OUTFITS.length) % SUISEI_OUTFITS.length;
+            const o = SUISEI_OUTFITS[outfitIdx];
+            try { localStorage.setItem('sui-outfit', String(outfitIdx)); } catch {}
+            if (outfitLabel) outfitLabel.textContent = `Outfit ${outfitIdx + 1}/${SUISEI_OUTFITS.length}`;
+            if (outfitTag) outfitTag.textContent = `✦ ${o.name}`;
+            dots.forEach((d, i) => d.classList.toggle('active', i === outfitIdx));
+            if (modelImg) {
+              if (animate) {
+                modelImg.classList.add('swapping');
+                setTimeout(() => {
+                  modelImg.src = o.url;
+                  modelImg.onload = () => modelImg.classList.remove('swapping');
+                  setTimeout(() => modelImg.classList.remove('swapping'), 400);
+                }, 130);
+              } else {
+                modelImg.src = o.url;
+              }
+            }
+          }
+
+          function sayQuote(customText) {
+            if (!speech) return;
+            speech.textContent = customText || SUISEI_QUOTES[++quoteIdx % SUISEI_QUOTES.length];
+            speech.classList.remove('pop');
+            void speech.offsetWidth;
+            speech.classList.add('pop');
+          }
+
+          function celebrateModel(evt) {
+            if (modelImg) {
+              modelImg.classList.remove('bounce');
+              void modelImg.offsetWidth;
+              modelImg.classList.add('bounce');
+            }
+            const rect = modelWrap?.getBoundingClientRect();
+            const cx = evt?.clientX || (rect ? rect.left + rect.width / 2 : window.innerWidth / 2);
+            const cy = evt?.clientY || (rect ? rect.top + rect.height * 0.42 : 240);
+            window.burstSparklesAt?.(cx, cy, 20);
+          }
+
+          if (cheerCountEl) cheerCountEl.textContent = String(cheers);
+          applyOutfit(outfitIdx, false);
+
+          document.getElementById('toy-outfit-btn')?.addEventListener('click', (e) => {
+            applyOutfit(outfitIdx + 1, true);
+            sayQuote(`Changed to ${SUISEI_OUTFITS[outfitIdx].name}! How do I look? ✨`);
+            celebrateModel(e);
+          });
+
+          dots.forEach((dot) => {
+            dot.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const idx = Number(dot.getAttribute('data-outfit-idx') || 0);
+              applyOutfit(idx, true);
+              sayQuote(`${SUISEI_OUTFITS[outfitIdx].name} equipped!! ✨`);
+              celebrateModel(e);
+              window.suiseiSfx?.play('outfit');
+            });
+          });
+
+          document.getElementById('toy-cheer-btn')?.addEventListener('click', (e) => {
+            cheers++;
+            try { localStorage.setItem('sui-cheers', String(cheers)); } catch {}
+            if (cheerCountEl) cheerCountEl.textContent = String(cheers);
+            sayQuote();
+            celebrateModel(e);
+            window.suiseiSfx?.play('cheer');
+            if (cheers % 10 === 0) window.launchSuiseiFireworks?.(e.clientX, e.clientY, 5);
+          });
+
+          document.getElementById('toy-penlight-btn')?.addEventListener('click', (e) => {
+            window.togglePenlightMode?.();
+            sayQuote('Wave those blue & gold penlights!! 🔦💙💛');
+            celebrateModel(e);
+            window.suiseiSfx?.play('penlight');
+          });
+
+          document.getElementById('toy-meteor-btn')?.addEventListener('click', (e) => {
+            window.triggerCometShower?.();
+            sayQuote('Make a wish on the shooting stars!! ☄️🌠');
+            celebrateModel(e);
+            window.suiseiSfx?.play('meteor');
+          });
+
+          document.getElementById('toy-shuffle-btn')?.addEventListener('click', (e) => {
+            const played = window.suiseiDeck?.shuffle?.();
+            sayQuote(played ? `Now playing ♪ ${played.slice(0, 36)}` : 'Let’s sing together! ♪');
+            celebrateModel(e);
+          });
+
+          modelWrap?.addEventListener('click', (e) => {
+            if (e.target.closest('#wardrobe-dots')) return;
+            sayQuote();
+            celebrateModel(e);
+            window.suiseiSfx?.play('cheer');
+          });
+
+          // Platform filter for Wargame & CTF Tracks
+          const pfTabs = Array.from(document.querySelectorAll('#track-platform-tabs .pf-tab'));
+          const trackCards = Array.from(document.querySelectorAll('#series-track-grid .series-track-card'));
+          pfTabs.forEach((tab) => {
+            tab.addEventListener('click', () => {
+              const pf = tab.getAttribute('data-pf') || 'all';
+              pfTabs.forEach((t) => t.classList.toggle('active', t === tab));
+              trackCards.forEach((card) => {
+                card.style.display = pf === 'all' || card.getAttribute('data-pf') === pf ? '' : 'none';
+              });
+              window.suiseiSfx?.play('tab');
+            });
+          });
+
+          // Hoshiyomi Lounge Tabs
+          const loungeTabs = Array.from(document.querySelectorAll('#lounge-tabs .lounge-tab'));
+          loungeTabs.forEach((tab) => {
+            tab.addEventListener('click', () => {
+              const target = tab.getAttribute('data-lounge');
+              loungeTabs.forEach((t) => {
+                const act = t === tab;
+                t.classList.toggle('active', act);
+                t.setAttribute('aria-selected', act ? 'true' : 'false');
+              });
+              document.querySelectorAll('.lounge-panel').forEach((p) => {
+                p.classList.toggle('active', p.id === `lounge-panel-${target}`);
+              });
+              window.suiseiSfx?.play('tab');
+            });
+          });
+
+          // Vinyl Discography Cards -> play straight in persistent Suisei Deck
+          document.querySelectorAll('.vinyl-card').forEach((card) => {
+            card.addEventListener('click', (e) => {
+              const vid = card.getAttribute('data-vinyl-vid');
+              const title = card.getAttribute('data-vinyl-title');
+              document.querySelectorAll('.vinyl-card').forEach((c) => c.classList.remove('spinning'));
+              card.classList.add('spinning');
+              if (vid) window.suiseiDeck?.playById?.(vid, title);
+              window.burstSparklesAt?.(e.clientX, e.clientY, 22);
+            });
+          });
+
+          // Home Omikuji Gacha
+          let lastFIdx = 0;
+          const hDraw = document.getElementById('home-omikuji-draw');
+          const hPlay = document.getElementById('home-omikuji-play');
+          const hRarity = document.getElementById('home-omikuji-rarity');
+          const hTitle = document.getElementById('home-omikuji-title');
+          const hLyric = document.getElementById('home-omikuji-lyric');
+          const hBuff = document.getElementById('home-omikuji-buff');
+          const hPanel = document.getElementById('home-omikuji');
+
+          hDraw?.addEventListener('click', (e) => {
+            let next = Math.floor(Math.random() * STELLAR_FORTUNES.length);
+            if (next === lastFIdx) next = (next + 1) % STELLAR_FORTUNES.length;
+            lastFIdx = next;
+            const f = STELLAR_FORTUNES[next];
+            if (hRarity) {
+              hRarity.textContent = `${f.rarity} ${f.rarity === 'SSR' ? '☄️' : f.rarity === 'SR' ? '✨' : '💙'}`;
+              hRarity.className = `omikuji-rarity rarity-${f.rarity.toLowerCase()}`;
+            }
+            if (hTitle) hTitle.textContent = f.title;
+            if (hLyric) hLyric.textContent = f.lyric;
+            if (hBuff) hBuff.textContent = `🚩 ${f.ctfBuff}`;
+            if (hPlay) {
+              hPlay.setAttribute('data-vid', f.vid);
+              hPlay.setAttribute('data-song', f.song);
+              hPlay.textContent = `▶ Play “${f.song}”`;
+            }
+            hPanel?.classList.remove('drawn');
+            void hPanel?.offsetWidth;
+            hPanel?.classList.add('drawn');
+            window.burstSparklesAt?.(e.clientX, e.clientY, f.rarity === 'SSR' ? 28 : 16);
+            if (f.rarity === 'SSR') {
+              window.launchSuiseiFireworks?.(e.clientX, e.clientY, 4);
+              window.suiseiSfx?.play('ssr');
+            } else {
+              window.suiseiSfx?.play('gacha');
+            }
+          });
+
+          hPlay?.addEventListener('click', (e) => {
+            const vid = hPlay.getAttribute('data-vid');
+            const song = hPlay.getAttribute('data-song');
+            if (vid) window.suiseiDeck?.playById?.(vid, `${song} — Hoshimachi Suisei`);
+            window.burstSparklesAt?.(e.clientX, e.clientY, 16);
+          });
+        }
+
+        /* ---- 3. Real Numbered Pagination + Category, Year & Search Filter ---- */
+        const listEl = document.getElementById('articles-list');
+        if (!listEl || listEl.dataset.pagBound) return;
+        listEl.dataset.pagBound = '1';
+
+        const PER_PAGE = 12;
+        const pills = Array.from(document.querySelectorAll('#category-pills .cat-pill'));
+        const yearSelect = document.getElementById('year-select');
+        const rows = Array.from(document.querySelectorAll('#articles-list .article-item'));
+        const input = document.getElementById('article-search');
+        const summaryEl = document.getElementById('page-summary');
+        const pagBar = document.getElementById('pagination-bar');
+
+        let activeCat = 'all';
+        let activeYear = 'all';
+        let currentPage = 1;
+
+        function getFiltered() {
+          const terms = (input?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+          return rows.filter((row) => {
+            const isPinned = row.dataset.pinned === '1';
+            const catOk = activeCat === 'all' || row.dataset.cat === activeCat;
+            const yearOk = activeYear === 'all' || row.dataset.year === activeYear;
+            // Keep pinned post visible on All/All Years (or if explicitly searched)
+            if (isPinned && activeYear !== 'all' && !terms.length) return false;
+            const hay = row.dataset.search || '';
+            const qOk = !terms.length || terms.every((t) => hay.includes(t));
+            return catOk && yearOk && qOk;
+          });
+        }
+
+        function renderPagination(totalPages) {
+          if (!pagBar) return;
+          pagBar.innerHTML = '';
+          if (totalPages <= 1) return;
+
+          const addBtn = (label, page, disabled = false, active = false) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pg-btn' + (active ? ' active' : '');
+            b.textContent = label;
+            b.disabled = disabled;
+            if (!disabled && !active) {
+              b.addEventListener('click', () => {
+                currentPage = page;
+                render();
+                document.getElementById('articles')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              });
+            }
+            pagBar.appendChild(b);
+          };
+
+          addBtn('« Prev', currentPage - 1, currentPage <= 1);
+          const pages = [];
+          for (let p = 1; p <= totalPages; p++) {
+            if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) pages.push(p);
+            else if (pages[pages.length - 1] !== '...') pages.push('...');
+          }
+          for (const p of pages) {
+            if (p === '...') {
+              const s = document.createElement('span');
+              s.className = 'pg-ellipsis';
+              s.textContent = '…';
+              pagBar.appendChild(s);
+            } else {
+              addBtn(String(p), p, false, p === currentPage);
+            }
+          }
+          addBtn('Next »', currentPage + 1, currentPage >= totalPages);
+        }
+
+        function render() {
+          const matched = getFiltered();
+          const total = matched.length;
+          const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+          if (currentPage > totalPages) currentPage = totalPages;
+
+          const start = (currentPage - 1) * PER_PAGE;
+          const end = start + PER_PAGE;
+          const pageSet = new Set(matched.slice(start, end));
+
+          rows.forEach((row) => { row.style.display = pageSet.has(row) ? '' : 'none'; });
+
+          if (summaryEl) {
+            const yrLabel = activeYear === 'all' ? '' : ` · Year ${activeYear}`;
+            summaryEl.textContent = total === 0
+              ? 'No articles match your filter.'
+              : `Showing ${start + 1}–${Math.min(end, total)} of ${total} articles${yrLabel} · Page ${currentPage} of ${totalPages}`;
+          }
+          renderPagination(totalPages);
+        }
+
+        pills.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            pills.forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            activeCat = btn.dataset.cat || 'all';
+            currentPage = 1;
+            render();
+          });
+        });
+
+        yearSelect?.addEventListener('change', () => {
+          activeYear = yearSelect.value || 'all';
+          currentPage = 1;
+          render();
+        });
+
+        input?.addEventListener('input', () => { currentPage = 1; render(); });
+        render();
+      }
+
+      if (!window.__suiHomeLoaderBound) {
+        window.__suiHomeLoaderBound = true;
+        document.addEventListener('astro:page-load', initHomePage);
+      }
+      initHomePage();
+    })();
+  </script>
+</BaseLayout>

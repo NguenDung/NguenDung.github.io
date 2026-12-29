@@ -1,0 +1,82 @@
+---
+import type { PostEntry } from '../lib/posts';
+import { SERIES_MAP } from '../data/site';
+
+interface Props {
+  seriesId: string;
+  prev?: PostEntry;
+  next?: PostEntry;
+  officialUrl?: string;
+  position?: 'top' | 'bottom';
+}
+
+const { seriesId, prev, next, officialUrl, position = 'top' } = Astro.props;
+const meta = SERIES_MAP[seriesId];
+const seriesName = meta?.name ?? seriesId;
+const extUrl = officialUrl || meta?.officialUrl;
+
+function shortLabel(post: PostEntry): string {
+  const m = post.data.title.match(/Level\s+\d+(?:\s*→\s*\d+)?/i);
+  if (m) return m[0];
+  if (post.data.isSeriesIndex) return `${seriesName} Complete Index`;
+  // Strip redundant track prefix (e.g. "CryptoHack — ", "CTF Lab — ", "picoCTF — ")
+  const stripped = post.data.title
+    .replace(new RegExp(`^${seriesName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[—–:-]\\s*`, 'i'), '')
+    .replace(/^(?:CTF\s*Lab|picoCTF\s*\(\d{4}\)|picoCTF)\s*[—–:-]\s*/i, '')
+    .trim();
+  return stripped || post.data.title;
+}
+---
+
+<nav
+  class:list={['series-nav', position]}
+  aria-label={`${seriesName} series navigation`}
+  style={meta?.accent ? `--sn-accent: ${meta.accent};` : undefined}
+>
+  <div class="series-nav-bar">
+    <a class="sn-track-pill" href={`/series/${seriesId}/`}>
+      <span class="sn-star" aria-hidden="true">✦</span>
+      <span class="sn-track-name">{seriesName}</span>
+      {meta?.category && <span class="sn-track-cat">{meta.category}</span>}
+    </a>
+    <div class="sn-bar-links">
+      <a class="sn-meta-link" href={`/series/${seriesId}/`}>All items</a>
+      {extUrl && (
+        <a
+          class="sn-meta-link"
+          href={extUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Official ↗
+        </a>
+      )}
+    </div>
+  </div>
+
+  <div class="series-nav-grid">
+    {prev ? (
+      <a class="sn-card prev" href={`/posts/${prev.data.slug}/`} title={prev.data.title}>
+        <span class="sn-dir">← Previous</span>
+        <span class="sn-title">{shortLabel(prev)}</span>
+      </a>
+    ) : (
+      <div class="sn-card prev is-empty" aria-disabled="true">
+        <span class="sn-dir">← Start of Track</span>
+        <span class="sn-title">Beginning of {seriesName}</span>
+      </div>
+    )}
+
+    {next ? (
+      <a class="sn-card next" href={`/posts/${next.data.slug}/`} title={next.data.title}>
+        <span class="sn-dir">Next →</span>
+        <span class="sn-title">{shortLabel(next)}</span>
+      </a>
+    ) : (
+      <div class="sn-card next is-empty" aria-disabled="true">
+        <span class="sn-dir">End of Track →</span>
+        <span class="sn-title">Completed {seriesName} ✦</span>
+      </div>
+    )}
+  </div>
+</nav>
