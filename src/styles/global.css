@@ -3333,10 +3333,10 @@ body:has(.holo-media-shell.mode-pip.open) .music-dock {
 }
 .pb-read { font-family: var(--font-mono); font-size: 0.67rem; color: var(--text-dim); }
 
-/* Upgraded OverTheWire Wargame Track Cards */
+/* Upgraded Wargame & CTF Track Cards */
 .series-track-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
   gap: 0.72rem;
 }
 
@@ -3346,7 +3346,7 @@ body:has(.holo-media-shell.mode-pip.open) .music-dock {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 0.82rem 0.94rem;
+  padding: 0.82rem 0.9rem;
   border-radius: 0.88rem;
   background: linear-gradient(155deg, rgba(16, 30, 66, 0.68), rgba(9, 18, 42, 0.72));
   border: 1px solid var(--line);
@@ -3361,10 +3361,10 @@ body:has(.holo-media-shell.mode-pip.open) .music-dock {
   box-shadow: 0 12px 28px rgba(2, 7, 22, 0.56), 0 0 20px color-mix(in srgb, var(--track-accent, #38bdf8) 22%, transparent);
 }
 
-.st-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.45rem; }
-.st-name { font-family: var(--font-display); font-size: 0.95rem; font-weight: 700; line-height: 1.25; color: var(--text-strong); min-width: 0; }
+.st-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.16rem 0.45rem; }
+.st-name { font-family: var(--font-display); font-size: 0.92rem; font-weight: 700; line-height: 1.25; color: var(--text-strong); min-width: 0; overflow-wrap: break-word; }
 .series-track-card:hover .st-name { color: var(--gold-bright); }
-.st-count { font-family: var(--font-mono); font-size: 0.7rem; color: var(--blue-bright); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+.st-count { font-family: var(--font-mono); font-size: 0.68rem; color: var(--blue-bright); font-weight: 600; white-space: nowrap; flex-shrink: 0; margin-left: auto; }
 
 .st-badges { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; margin-top: auto; }
 .st-cat { font-family: var(--font-mono); font-size: 0.64rem; color: var(--text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
