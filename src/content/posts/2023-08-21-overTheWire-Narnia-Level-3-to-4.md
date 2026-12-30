@@ -7,7 +7,7 @@ category: "Pwn"
 series: "narnia"
 seriesOrder: 4
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "buffer-overflow", "race-condition", "suid"]
+tags: ["overthewire", "pwn", "buffer-overflow", "race-condition", "suid", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/narnia/narnia4.html"
 comments: true
 readingTime: 2

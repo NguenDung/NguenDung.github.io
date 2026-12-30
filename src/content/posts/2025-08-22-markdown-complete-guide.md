@@ -5,7 +5,7 @@ pubDate: "2023-02-26"
 slug: "markdown-complete-guide"
 category: "Playbooks"
 difficulty: "Beginner"
-tags: ["playbook", "lab-setup", "meta"]
+tags: ["playbook", "lab-setup", "meta", "cicd-security"]
 comments: true
 readingTime: 6
 ---

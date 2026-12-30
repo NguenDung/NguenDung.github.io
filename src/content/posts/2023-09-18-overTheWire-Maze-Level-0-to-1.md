@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 1
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "elf-internals"]
+tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "elf-internals", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze1.html"
 comments: true
 readingTime: 2

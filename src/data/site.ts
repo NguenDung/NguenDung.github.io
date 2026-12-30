@@ -37,17 +37,10 @@ export const SITE = {
     { name: 'Suisei Music', url: 'https://open.spotify.com/artist/726WiFmWkohzodUxK3XjHX', badge: 'Spotify' },
     { name: '@suisei_hosimati', url: 'https://x.com/suisei_hosimati', badge: 'X' },
   ],
-  giscus: {
-    repo: 'NguenDung/NguenDung.github.io',
-    repoId: 'R_kgDOPYNL4w',
-    category: 'General',
-    categoryId: 'DIC_kwDOPYNL484CuPwb',
-    mapping: 'pathname',
-    reactions: '1',
-    inputPosition: 'bottom',
-    lang: 'en',
-  },
   goatcounterId: 'suiikawaii',
+  // Paste your deployed workers/community-api Cloudflare Worker URL here to enable global D1 + Resend email sync
+  // Leave empty ('') for instant local browser interactive mode during development/preview
+  communityApiUrl: '',
   followItAction:
     'https://api.follow.it/subscription-form/VzJyMFFvZkNQcFYwVk05cStKWDFkRDQvcEgwOGF6V0UwUmtZSmlBWHJnQXZxU1RWOHNYNWIvOEdpUWJsKzJWODRSelJEb29Rb2tYN0MvWElwL1VwQ2dtOEgwcDFTTHRVWCtPbk0vTjkyaUFpcTdOM0h4dTUvWUNHUmd3L3ovTzR8c09RUGNGRXV3WlF2aW9iZ05WNlJtbHdtTmovS3VYeEdiR0Z1NUNtWkFKND0=/8',
 } as const;
@@ -79,6 +72,10 @@ export const TAG_LABELS: Record<string, string> = {
   mitigations: 'NX / ASLR / Canary / RELRO',
   rop: 'Return-Oriented Programming',
   'race-condition': 'Race Condition & TOCTOU',
+  'x86-64': 'x86-64 Assembly',
+  pwntools: 'Pwntools Scripting',
+  seccomp: 'Seccomp & Sandboxing',
+  kernel: 'Linux Kernel Security',
 
   // Reverse Engineering
   'reverse-engineering': 'Reverse Engineering',
@@ -107,6 +104,19 @@ export const TAG_LABELS: Record<string, string> = {
   serialization: 'Insecure Deserialization',
   'auth-bypass': 'Auth Bypass',
   recon: 'Reconnaissance',
+  xss: 'Cross-Site Scripting (XSS)',
+  ssrf: 'Server-Side Request Forgery',
+  xxe: 'XXE Injection',
+  csrf: 'CSRF & SameSite',
+  idor: 'IDOR & Access Control',
+  jwt: 'JWT & Token Security',
+  oauth2: 'OAuth 2.0 & OIDC',
+  graphql: 'GraphQL Security',
+  'request-smuggling': 'HTTP Request Smuggling',
+  'prototype-pollution': 'Prototype Pollution',
+  'cache-poisoning': 'Web Cache Poisoning',
+  'burp-suite': 'Burp Suite & Proxy',
+  'api-security': 'API Security',
 
   // Cryptography & Forensics
   crypto: 'Cryptography',
@@ -115,6 +125,9 @@ export const TAG_LABELS: Record<string, string> = {
   'modular-arithmetic': 'Modular Arithmetic',
   rsa: 'RSA Cryptography',
   aes: 'AES & Block Ciphers',
+  ecc: 'Elliptic Curve Cryptography',
+  'padding-oracle': 'Padding Oracle Attacks',
+  lattices: 'Lattices & LLL',
   'diffie-hellman': 'Diffie-Hellman Key Exchange',
   xor: 'XOR & Stream Ciphers',
   encoding: 'Encoding & Transforms',
@@ -124,8 +137,14 @@ export const TAG_LABELS: Record<string, string> = {
   steganography: 'Steganography & Metadata',
   wireshark: 'Wireshark & PCAP Analysis',
   'disk-memory': 'Disk & Memory Forensics',
+  volatility: 'Volatility 3 Memory',
+  yara: 'YARA & Malware Triage',
+  sigma: 'Sigma Detection Rules',
+  'threat-hunting': 'Threat Hunting & DFIR',
+  phishing: 'Phishing & Email Forensics',
+  'windows-logs': 'Windows Event Logs',
 
-  // Linux, Networking & PrivEsc
+  // Linux, Networking, Cloud & Active Directory
   linux: 'Linux',
   'bash-cli': 'Bash & CLI',
   ssh: 'SSH & Keys',
@@ -135,8 +154,12 @@ export const TAG_LABELS: Record<string, string> = {
   cron: 'Cron Jobs',
   git: 'Git Internals',
   networking: 'Networking',
+  nmap: 'Nmap & Enumeration',
   sockets: 'TCP/UDP Sockets',
   automation: 'Automation & Solvers',
+  'active-directory': 'Active Directory & Kerberos',
+  'cicd-security': 'CI/CD & Supply Chain',
+  'mobile-security': 'Android & Mobile AppSec',
 
   // Playbooks, AI Security, Platforms & Meta
   playbook: 'Playbook & Guide',
@@ -145,6 +168,9 @@ export const TAG_LABELS: Record<string, string> = {
   cryptohack: 'CryptoHack Platform',
   tryhackme: 'TryHackMe Rooms',
   hackthebox: 'Hack The Box Machines',
+  portswigger: 'PortSwigger Web Academy',
+  pwncollege: 'pwn.college Dojos',
+  cyberdefenders: 'CyberDefenders & SOC',
   'ctf-labs': 'CTF Field Labs',
   ctf: 'CTF Methodology',
   'red-team': 'Red Team Track',
@@ -158,6 +184,7 @@ export const TAG_LABELS: Record<string, string> = {
   mcp: 'Model Context Protocol (MCP)',
   'owasp-llm': 'OWASP LLM & Agentic Top 10',
   'local-ai': 'Local AI, Ollama & RAG',
+  'llm-redteam': 'LLM Red Teaming',
   meta: 'Blog Meta',
   pinned: 'Pinned Post',
 };
@@ -167,36 +194,36 @@ export const TAG_DOMAINS = [
     id: 'pwn',
     label: 'Binary Exploitation',
     accent: '#f472b6',
-    tags: ['pwn', 'buffer-overflow', 'heap', 'shellcode', 'format-string', 'got-overwrite', 'memory-corruption', 'mitigations', 'rop', 'race-condition'],
+    tags: ['pwn', 'buffer-overflow', 'heap', 'shellcode', 'format-string', 'got-overwrite', 'memory-corruption', 'mitigations', 'rop', 'race-condition', 'x86-64', 'pwntools', 'seccomp', 'kernel'],
   },
   {
     id: 're',
     label: 'Reverse Engineering',
     accent: '#818cf8',
-    tags: ['reverse-engineering', 'gdb', 'ghidra', 'ltrace-strace', 'elf-internals', 'ld-preload', 'anti-debugging', 'upx-unpacking'],
+    tags: ['reverse-engineering', 'gdb', 'ghidra', 'ltrace-strace', 'elf-internals', 'ld-preload', 'anti-debugging', 'upx-unpacking', 'mobile-security'],
   },
   {
     id: 'web',
     label: 'Web & AppSec',
     accent: '#a78bfa',
-    tags: ['web', 'php', 'python-flask', 'ssti', 'nosql-injection', 'http', 'cookies-sessions', 'sql-injection', 'command-injection', 'lfi-rfi', 'file-upload', 'regex-bypass', 'type-juggling', 'serialization', 'auth-bypass', 'recon'],
+    tags: ['web', 'php', 'python-flask', 'ssti', 'nosql-injection', 'http', 'cookies-sessions', 'sql-injection', 'command-injection', 'lfi-rfi', 'file-upload', 'regex-bypass', 'type-juggling', 'serialization', 'auth-bypass', 'recon', 'xss', 'ssrf', 'xxe', 'csrf', 'idor', 'jwt', 'oauth2', 'graphql', 'request-smuggling', 'prototype-pollution', 'cache-poisoning', 'burp-suite', 'api-security'],
   },
   {
     id: 'crypto',
     label: 'Cryptography & Forensics',
     accent: '#fbbf24',
-    tags: ['crypto', 'classical-cipher', 'frequency-analysis', 'modular-arithmetic', 'rsa', 'aes', 'diffie-hellman', 'xor', 'encoding', 'prng-hashing', 'forensics', 'polyglot', 'steganography', 'wireshark', 'disk-memory'],
+    tags: ['crypto', 'classical-cipher', 'frequency-analysis', 'modular-arithmetic', 'rsa', 'aes', 'ecc', 'padding-oracle', 'lattices', 'diffie-hellman', 'xor', 'encoding', 'prng-hashing', 'forensics', 'polyglot', 'steganography', 'wireshark', 'disk-memory', 'volatility', 'yara', 'sigma', 'threat-hunting', 'phishing', 'windows-logs'],
   },
   {
     id: 'linux',
     label: 'Linux, Cloud & Defense',
     accent: '#22d3ee',
-    tags: ['linux', 'bash-cli', 'ssh', 'permissions', 'suid', 'priv-esc', 'cron', 'git', 'networking', 'sockets', 'automation', 'docker', 'cloud-security', 'sysmon', 'blue-team'],
+    tags: ['linux', 'bash-cli', 'ssh', 'permissions', 'suid', 'priv-esc', 'cron', 'git', 'networking', 'nmap', 'sockets', 'automation', 'active-directory', 'docker', 'cloud-security', 'cicd-security', 'sysmon', 'blue-team'],
   },
   {
     id: 'meta',
     label: 'AI Security, Playbooks & Platforms',
     accent: '#38bdf8',
-    tags: ['ai-security', 'ai-agents', 'mcp', 'owasp-llm', 'local-ai', 'playbook', 'overthewire', 'picoctf', 'cryptohack', 'tryhackme', 'hackthebox', 'ctf-labs', 'ctf', 'red-team', 'lab-setup', 'meta', 'pinned'],
+    tags: ['ai-security', 'ai-agents', 'mcp', 'owasp-llm', 'local-ai', 'llm-redteam', 'playbook', 'overthewire', 'picoctf', 'cryptohack', 'tryhackme', 'hackthebox', 'portswigger', 'pwncollege', 'cyberdefenders', 'ctf-labs', 'ctf', 'red-team', 'lab-setup', 'meta', 'pinned'],
   },
 ] as const;

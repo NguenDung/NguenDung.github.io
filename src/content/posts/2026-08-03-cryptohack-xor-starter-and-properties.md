@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 3
 difficulty: "Beginner"
-tags: ["cryptohack", "crypto", "xor", "automation"]
+tags: ["cryptohack", "crypto", "xor", "automation", "pwntools"]
 officialUrl: "https://cryptohack.org/"
 comments: true
 readingTime: 3

@@ -7,7 +7,7 @@ category: "Crypto"
 series: "picoctf"
 seriesOrder: 3
 difficulty: "Intermediate"
-tags: ["picoctf", "crypto", "diffie-hellman", "xor", "automation"]
+tags: ["picoctf", "crypto", "diffie-hellman", "xor", "automation", "aes"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 4

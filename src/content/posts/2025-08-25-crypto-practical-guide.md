@@ -5,7 +5,7 @@ pubDate: "2024-05-14"
 slug: "crypto-practical-guide"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "crypto", "classical-cipher", "xor", "prng-hashing"]
+tags: ["playbook", "crypto", "classical-cipher", "xor", "prng-hashing", "jwt", "rsa"]
 featured: true
 comments: true
 readingTime: 7
@@ -106,7 +106,7 @@ Why they matter: build intuition for **frequency analysis**, **key length discov
 **Further references**:
 
 * [MIT 6.875 L1: Introduction, One-Time Pad](https://www.youtube.com/watch?v=jDsfV2ohFPs&list=PLuNf9_ZXcwkc8hlefskqRnQo40U1QPPmZ)
-* \[Krypton series overview (my blog)]\(/posts/overthewire/krypton-overview/)
+* [Krypton series overview](/posts/overTheWire-Krypton-Full-Levels-Tutorial/)
 
 ---
 
@@ -568,11 +568,11 @@ if __name__ == "__main__":
 
 <a id="sec-cheatpdf"></a>
 
-## Printable 1-page cheatsheet (PNG + PDF)
+## Related Crypto Write-up Indexes
 
-!\[Crypto Cheatsheet]\(/assets/images/crypto/crypto_cheatsheet.png)
-
-\[Download the PDF version]\(/assets/downloads/crypto/crypto_cheatsheet.pdf)
+- [OverTheWire Krypton — Complete Walkthrough Index](/posts/overTheWire-Krypton-Full-Levels-Tutorial/)
+- [CryptoHack — Complete Applied Crypto Index](/posts/cryptohack-complete-index/)
+- [Modern Cryptography Pitfalls for Developers & CTF Players](/posts/modern-cryptography-pitfalls-developers-ctf/)
 
 ---
 

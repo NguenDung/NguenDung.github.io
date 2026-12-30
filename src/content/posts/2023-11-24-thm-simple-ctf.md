@@ -7,7 +7,7 @@ category: "Linux"
 series: "tryhackme"
 seriesOrder: 6
 difficulty: "Beginner"
-tags: ["tryhackme", "ctf", "recon", "priv-esc", "linux"]
+tags: ["tryhackme", "ctf", "recon", "priv-esc", "linux", "nmap", "cicd-security"]
 officialUrl: "https://tryhackme.com/room/easyctf"
 comments: true
 readingTime: 4

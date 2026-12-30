@@ -7,7 +7,7 @@ category: "Forensics"
 series: "tryhackme"
 seriesOrder: 11
 difficulty: "Intermediate"
-tags: ["tryhackme", "http", "steganography", "forensics", "priv-esc"]
+tags: ["tryhackme", "http", "steganography", "forensics", "priv-esc", "burp-suite", "threat-hunting"]
 officialUrl: "https://tryhackme.com/room/agentsudoctf"
 comments: true
 readingTime: 5

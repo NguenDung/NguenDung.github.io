@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "picoctf"
 seriesOrder: 2
 difficulty: "Beginner"
-tags: ["picoctf", "reverse-engineering", "upx-unpacking", "elf-internals", "encoding"]
+tags: ["picoctf", "reverse-engineering", "upx-unpacking", "elf-internals", "encoding", "ghidra", "gdb"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

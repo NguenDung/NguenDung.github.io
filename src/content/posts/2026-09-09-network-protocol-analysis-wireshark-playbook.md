@@ -5,7 +5,7 @@ pubDate: "2026-09-09"
 slug: "network-protocol-analysis-wireshark-playbook"
 category: "Playbooks"
 difficulty: "Beginner"
-tags: ["playbook", "wireshark", "networking", "forensics", "blue-team"]
+tags: ["playbook", "wireshark", "networking", "forensics", "blue-team", "threat-hunting"]
 featured: false
 comments: true
 readingTime: 10

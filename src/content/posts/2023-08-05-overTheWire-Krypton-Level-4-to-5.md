@@ -7,7 +7,7 @@ category: "Crypto"
 series: "krypton"
 seriesOrder: 5
 difficulty: "Beginner"
-tags: ["overthewire", "crypto", "classical-cipher", "frequency-analysis"]
+tags: ["overthewire", "crypto", "classical-cipher", "frequency-analysis", "ssh"]
 officialUrl: "https://overthewire.org/wargames/krypton/krypton4.html"
 comments: true
 readingTime: 2

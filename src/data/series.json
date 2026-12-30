@@ -116,7 +116,7 @@
       "platform": "picoCTF",
       "category": "Forensics",
       "difficulty": "Intermediate",
-      "tagline": "74 multi-category picoCTF walkthroughs spanning Forensics, Cryptography, Reverse Engineering, Binary Exploitation, Web Recon, and Linux CLI.",
+      "tagline": "Multi-category picoCTF walkthroughs spanning Forensics, Cryptography, Reverse Engineering, Binary Exploitation, Web Recon, and Linux CLI.",
       "officialUrl": "https://play.picoctf.org/",
       "accent": "#34d399",
       "order": 11
@@ -164,6 +164,39 @@
       "officialUrl": "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3",
       "accent": "#84cc16",
       "order": 15
+    },
+    {
+      "id": "portswigger",
+      "name": "PortSwigger Academy",
+      "platform": "PortSwigger",
+      "category": "Web",
+      "difficulty": "Intermediate",
+      "tagline": "Hands-on Web Security Academy labs: SQLi, XSS, SSRF, XXE, JWT, SSTI, OAuth2, GraphQL, Request Smuggling, and Cache Poisoning.",
+      "officialUrl": "https://portswigger.net/web-security",
+      "accent": "#fb923c",
+      "order": 16
+    },
+    {
+      "id": "pwncollege",
+      "name": "pwn.college",
+      "platform": "pwn.college",
+      "category": "Pwn",
+      "difficulty": "Advanced",
+      "tagline": "Deep Linux binary & system security dojos: x86-64 assembly, GDB, shellcode, ROP, format strings, heap tcache, seccomp, and kernel basics.",
+      "officialUrl": "https://pwn.college/",
+      "accent": "#ec4899",
+      "order": 17
+    },
+    {
+      "id": "blueteam",
+      "name": "CyberDefenders & SOC",
+      "platform": "CyberDefenders",
+      "category": "Forensics",
+      "difficulty": "Intermediate",
+      "tagline": "Blue Team DFIR & SOC investigations: phishing headers, VBA macros, Sysmon, Volatility 3 RAM forensics, Suricata/Zeek PCAP hunting, YARA, and Sigma.",
+      "officialUrl": "https://cyberdefenders.org/",
+      "accent": "#06b6d4",
+      "order": 18
     }
   ]
 }

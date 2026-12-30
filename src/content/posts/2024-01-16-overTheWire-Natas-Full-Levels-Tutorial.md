@@ -8,7 +8,7 @@ series: "natas"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["overthewire", "web", "php", "sql-injection", "cookies-sessions"]
+tags: ["overthewire", "web", "php", "sql-injection", "cookies-sessions", "xss", "csrf"]
 comments: true
 readingTime: 5
 ---

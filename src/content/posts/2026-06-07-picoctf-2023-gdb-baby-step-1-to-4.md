@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "picoctf"
 seriesOrder: 51
 difficulty: "Beginner"
-tags: ["picoctf", "reverse-engineering", "gdb", "elf-internals"]
+tags: ["picoctf", "reverse-engineering", "gdb", "elf-internals", "x86-64"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

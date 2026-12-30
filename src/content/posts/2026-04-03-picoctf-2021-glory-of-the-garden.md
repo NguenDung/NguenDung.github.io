@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 23
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "steganography", "bash-cli"]
+tags: ["picoctf", "forensics", "steganography", "bash-cli", "threat-hunting", "polyglot"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

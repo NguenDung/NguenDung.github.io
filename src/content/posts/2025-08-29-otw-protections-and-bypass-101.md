@@ -5,7 +5,7 @@ pubDate: "2025-07-19"
 slug: "otw-protections-and-bypass-101"
 category: "Playbooks"
 difficulty: "Advanced"
-tags: ["playbook", "pwn", "mitigations", "rop", "elf-internals"]
+tags: ["playbook", "pwn", "mitigations", "rop", "elf-internals", "gdb", "pwntools"]
 featured: true
 comments: true
 readingTime: 7

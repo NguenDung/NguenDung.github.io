@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 5
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "race-condition", "suid", "ltrace-strace"]
+tags: ["overthewire", "pwn", "race-condition", "suid", "ltrace-strace", "ssh"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth5.html"
 comments: true
 readingTime: 2

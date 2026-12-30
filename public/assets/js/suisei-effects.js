@@ -469,6 +469,30 @@
     window.triggerCometShower?.();
   };
 
+  /* Gentle Twilight Falling Stardust (used on Email Unsubscribe farewell) */
+  window.launchFarewellStars = () => {
+    const t = now();
+    const w = window.innerWidth;
+    for (let i = 0; i < 32; i++) {
+      particles.push({
+        kind: i % 2 === 0 ? 'diamond' : 'dust',
+        x: rng(w * 0.12, w * 0.88),
+        y: rng(-20, window.innerHeight * 0.35),
+        vx: rng(-0.03, 0.03),
+        vy: rng(0.05, 0.14),
+        gravity: 0.00004,
+        size: rng(5, 10),
+        born: t + i * 35,
+        life: rng(1400, 2200),
+        color: pick(['186,230,253', '125,211,252', '167,139,250']),
+        rot: rng(0, Math.PI),
+        spin: rng(-0.7, 0.7),
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    kickCur();
+  };
+
   window.triggerCometShower = () => {
     for (let i = 0; i < 28; i++) {
       setTimeout(() => {
@@ -569,6 +593,12 @@
         rare: '/assets/audio/click-rare.mp3',
         warn: '/assets/audio/warn.mp3',
         welcome: '/assets/audio/welcome.mp3',
+        hiHoney: '/assets/audio/hi-honey.mp3',
+        neNe: '/assets/audio/ne-ne.mp3',
+        suisui: '/assets/audio/suisui.mp3',
+        laugh: '/assets/audio/laugh.mp3',
+        tskr: '/assets/audio/tskr.mp3',
+        appearing: '/assets/audio/appearing.mp3',
       };
       await Promise.all(
         Object.entries(urls).map(async ([k, u]) => {
@@ -612,6 +642,8 @@
   }
 
   let cheerSfxCount = 0;
+  let modelTapCount = 0;
+  const MODEL_VOICE_CYCLE = ['hiHoney', 'neNe', 'suisui', 'laugh', 'tskr', 'rare'];
 
   window.suiseiSfx = {
     play(kind = 'chime') {
@@ -621,6 +653,28 @@
       if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
 
       switch (kind) {
+        case 'hiHoney':
+        case 'neNe':
+        case 'suisui':
+        case 'laugh':
+        case 'tskr':
+        case 'appearing':
+          if (buffers[kind]) playBuf(kind, 0.52);
+          else synthTone(1046.5, 0, 0.16, 0.07, 'triangle');
+          break;
+        case 'model': { // Cycles real Hoshimachi Suisei voice clips when tapping Suisei model or Shimeji!
+          const clip = MODEL_VOICE_CYCLE[modelTapCount++ % MODEL_VOICE_CYCLE.length];
+          if (buffers[clip]) {
+            playBuf(clip, 0.50);
+          } else {
+            if (buffers.click) playBuf('click', 0.34);
+            [1046.5, 1318.5, 1567.98].forEach((f, i) => synthTone(f, i * 0.04, 0.2, 0.07, 'triangle'));
+          }
+          break;
+        }
+        case 'farewell': // Soft descending music-box lullaby on Unsubscribe
+          [1046.5, 987.77, 783.99, 659.25, 523.25].forEach((f, i) => synthTone(f, i * 0.11, 0.42, 0.06, 'sine'));
+          break;
         case 'pop': // Cute rising bubble-star reaction ON
           synthTone(659.25, 0, 0.11, 0.08, 'sine', 987.77);
           synthTone(1318.5, 0.055, 0.16, 0.06, 'triangle');
@@ -664,12 +718,13 @@
           [659.25, 880, 1174.66, 1318.5].forEach((f, i) => synthTone(f, i * 0.045, 0.28, 0.07, 'sine'));
           if (buffers.welcome) playBuf('welcome', 0.34);
           break;
-        case 'celebrate': // Subscribe fireworks fanfare + cute Suisei rare voice!
+        case 'celebrate': // Subscribe fireworks fanfare + real Suisei "Hi Honey / TSKR" voice!
           [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093].forEach((f, i) =>
             synthTone(f, i * 0.065, 0.45, 0.085, 'triangle')
           );
           [0.18, 0.46, 0.74, 1.02].forEach((d) => synthTone(1400 + Math.random() * 500, d, 0.14, 0.05, 'sine', 2400));
-          if (buffers.rare) setTimeout(() => playBuf('rare', 0.48), 120);
+          if (buffers.hiHoney) setTimeout(() => playBuf('hiHoney', 0.54), 120);
+          else if (buffers.rare) setTimeout(() => playBuf('rare', 0.48), 120);
           break;
         default:
           synthTone(1046.5, 0, 0.14, 0.06, 'sine');
@@ -780,4 +835,375 @@
     },
     { passive: true }
   );
+
+  /* ==================== 4. REAL 6-POSE PHYSICS SUISEI SHIMEJI PET ==================== */
+  const SHIMEJI_KEY = 'suisei-shimeji-v2';
+  const SHIMEJI_SPRITES = {
+    walk1:  '/assets/images/shimeji/walk1.png',
+    walk2:  '/assets/images/shimeji/walk2.png',
+    climb:  '/assets/images/shimeji/climb.png',
+    sit:    '/assets/images/shimeji/sit.png',
+    dangle: '/assets/images/shimeji/dangle.png',
+    cheer:  '/assets/images/shimeji/cheer.png',
+  };
+  const SHIMEJI_QUOTES = [
+    'Sui-chan wa~ kyou mo kawaii!! ☄️',
+    'Hi Honey~! 💙',
+    'Time to solve a CTF flag~ 🚩',
+    'Stellar Stellar~ ♪',
+    'Otsumachi!! ✨',
+    'Climbing to the top of the scoreboard!! ⭐',
+  ];
+  const DRAG_QUOTES = [
+    'Waaah!! Put me down~ ><',
+    'Hey!! Don’t drop Sui-chan!! ☄️',
+    'Whoa— I’m flying!! ✨',
+  ];
+
+  function initSuiseiShimeji() {
+    if (window.innerWidth < 720) return;
+    let enabled = true;
+    try {
+      const saved = localStorage.getItem(SHIMEJI_KEY);
+      if (saved === '0') enabled = false;
+    } catch {}
+
+    // Preload all 6 transparent poses so animation switches are 0ms instant
+    Object.values(SHIMEJI_SPRITES).forEach((src) => { const im = new Image(); im.src = src; });
+
+    let pet = document.getElementById('suisei-shimeji');
+    if (!pet) {
+      pet = document.createElement('div');
+      pet.id = 'suisei-shimeji';
+      pet.innerHTML = `
+        <div class="shm-bubble" id="shm-bubble"></div>
+        <div class="shm-zzz" id="shm-zzz" aria-hidden="true">♪</div>
+        <button type="button" class="shm-hide" id="shm-hide" title="Hide Shimeji" aria-label="Hide Shimeji">×</button>
+        <img class="shm-sprite" id="shm-img" src="${SHIMEJI_SPRITES.walk1}" alt="Suisei Shimeji" draggable="false" />
+      `;
+      document.body.appendChild(pet);
+    }
+
+    const syncShimejiVis = () => {
+      pet.classList.toggle('is-hidden', !enabled || !prefs.enabled);
+      const footBtn = document.getElementById('toggle-shimeji-btn');
+      if (footBtn) footBtn.classList.toggle('is-on', enabled);
+    };
+    syncShimejiVis();
+
+    const bindFooterBtn = () => {
+      const footBtn = document.getElementById('toggle-shimeji-btn');
+      if (footBtn && !footBtn.dataset.bound) {
+        footBtn.dataset.bound = '1';
+        footBtn.addEventListener('click', () => {
+          enabled = !enabled;
+          try { localStorage.setItem(SHIMEJI_KEY, enabled ? '1' : '0'); } catch {}
+          syncShimejiVis();
+          if (enabled) window.suiseiSfx?.play('pop');
+        });
+      }
+      syncShimejiVis();
+    };
+    document.addEventListener('astro:page-load', bindFooterBtn);
+    bindFooterBtn();
+
+    if (pet.dataset.bound) return;
+    pet.dataset.bound = '1';
+
+    const bubble = pet.querySelector('#shm-bubble');
+    const spriteEl = pet.querySelector('#shm-img');
+    const hideBtn = pet.querySelector('#shm-hide');
+
+    const PET_W = 64;
+    const PET_H = 92;
+    let x = Math.max(40, Math.min(window.innerWidth - 160, window.innerWidth * 0.25));
+    let y = window.innerHeight - PET_H - 4;
+    let vx = 0;
+    let vy = 0;
+    let dir = 1; // 1 = facing right, -1 = facing left
+    let state = 'walk'; // 'walk' | 'sit' | 'cheer' | 'climb_left' | 'climb_right' | 'fall' | 'drag'
+    let climbDir = -1; // -1 = up, 1 = down
+    let stateUntil = now() + 3600;
+    let frameTimer = 0;
+    let walkFrame = 0;
+    let curPose = 'walk1';
+
+    let dragging = false;
+    let moved = false;
+    let offX = 0;
+    let offY = 0;
+    let lastDragX = 0;
+    let lastDragY = 0;
+    let swayDeg = 0;
+    let bubbleTimer = null;
+    let qIdx = 0;
+
+    function setPose(pose) {
+      if (curPose === pose || !spriteEl) return;
+      curPose = pose;
+      spriteEl.src = SHIMEJI_SPRITES[pose] || SHIMEJI_SPRITES.walk1;
+    }
+
+    function say(txt, ms = 2600) {
+      if (!bubble) return;
+      bubble.textContent = txt || SHIMEJI_QUOTES[qIdx++ % SHIMEJI_QUOTES.length];
+      bubble.classList.add('show');
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms);
+    }
+
+    function triggerLandSquish() {
+      pet.classList.remove('squish');
+      void pet.offsetWidth;
+      pet.classList.add('squish');
+    }
+
+    function startCheerJump(cx, cy, playVoice = true) {
+      state = 'cheer';
+      vy = -0.52;
+      vx = dir * 0.08;
+      stateUntil = now() + 1350;
+      setPose('cheer');
+      if (playVoice) {
+        say();
+        window.suiseiSfx?.play('model');
+      }
+      window.burstSparklesAt?.(cx ?? x + PET_W / 2, cy ?? y + 24, 16);
+    }
+
+    hideBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      enabled = false;
+      try { localStorage.setItem(SHIMEJI_KEY, '0'); } catch {}
+      syncShimejiVis();
+    });
+
+    pet.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#shm-hide')) return;
+      dragging = true;
+      moved = false;
+      state = 'drag';
+      vx = 0;
+      vy = 0;
+      const r = pet.getBoundingClientRect();
+      offX = e.clientX - r.left;
+      offY = e.clientY - r.top;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+      pet.classList.add('dragging');
+      pet.classList.remove('is-sitting', 'is-climbing', 'is-walking');
+      setPose('dangle');
+      pet.setPointerCapture?.(e.pointerId);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastDragX;
+      const dy = e.clientY - lastDragY;
+      if (Math.hypot(dx, dy) > 3) {
+        if (!moved) say(pick(DRAG_QUOTES), 2000);
+        moved = true;
+      }
+      vx = Math.max(-0.85, Math.min(0.85, dx * 0.032));
+      vy = Math.max(-0.85, Math.min(0.85, dy * 0.032));
+      swayDeg = Math.max(-24, Math.min(24, -dx * 1.4));
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+      x = Math.max(0, Math.min(window.innerWidth - PET_W, e.clientX - offX));
+      y = Math.max(8, Math.min(window.innerHeight - PET_H, e.clientY - offY));
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!dragging) return;
+      dragging = false;
+      swayDeg = 0;
+      pet.classList.remove('dragging');
+      if (!moved) {
+        startCheerJump(e.clientX, e.clientY, true);
+      } else {
+        const floorY = window.innerHeight - PET_H - 4;
+        if (y < floorY - 12) {
+          state = 'fall';
+          setPose('dangle');
+        } else {
+          y = floorY;
+          state = 'walk';
+          stateUntil = now() + 2600;
+          triggerLandSquish();
+        }
+      }
+    });
+
+    let lastStep = now();
+    function tickShimeji() {
+      const t = now();
+      const dt = Math.min(40, t - lastStep);
+      lastStep = t;
+
+      if (enabled && prefs.enabled && !document.body.classList.contains('modal-open')) {
+        const floorY = window.innerHeight - PET_H - 4;
+        const maxRightX = window.innerWidth - PET_W - 2;
+        const minLeftX = 2;
+
+        if (state === 'drag') {
+          swayDeg *= 0.86;
+        } else if (state === 'fall') {
+          vy += 0.0018 * dt; // Gravity!
+          x += vx * dt;
+          y += vy * dt;
+          vx *= 0.992;
+          setPose('dangle');
+
+          // Catch left/right wall mid-flight!
+          if (x <= minLeftX && y < floorY - 50) {
+            x = minLeftX; vx = 0; vy = 0;
+            state = 'climb_left'; climbDir = -1;
+            stateUntil = t + rng(3000, 5600);
+            say('Caught the wall!! ☄️', 1800);
+          } else if (x >= maxRightX && y < floorY - 50) {
+            x = maxRightX; vx = 0; vy = 0;
+            state = 'climb_right'; climbDir = -1;
+            stateUntil = t + rng(3000, 5600);
+            say('Caught the wall!! ☄️', 1800);
+          } else if (y >= floorY) {
+            y = floorY;
+            vx = 0;
+            vy = 0;
+            triggerLandSquish();
+            state = 'sit';
+            setPose('sit');
+            stateUntil = t + rng(1600, 2800);
+          }
+        } else if (state === 'cheer') {
+          vy += 0.0016 * dt;
+          x = Math.max(minLeftX, Math.min(maxRightX, x + vx * dt));
+          y += vy * dt;
+          if (y >= floorY) {
+            y = floorY;
+            vy = 0;
+            vx = 0;
+            triggerLandSquish();
+          }
+          setPose('cheer');
+          if (t >= stateUntil && y >= floorY) {
+            state = 'walk';
+            stateUntil = t + rng(3200, 6200);
+          }
+        } else if (state === 'climb_left' || state === 'climb_right') {
+          const isLeft = state === 'climb_left';
+          x = isLeft ? minLeftX : maxRightX;
+          dir = isLeft ? -1 : 1; // Face into the wall! (climb.png reaches right, so flip for left wall)
+          y += climbDir * 0.055 * dt;
+          setPose('climb');
+          frameTimer += dt;
+
+          // Reached near top of viewport -> either climb down or leap off into the screen!
+          if (y <= 78) {
+            y = 78;
+            if (Math.random() < 0.65) {
+              // Playful leap off the wall!
+              state = 'fall';
+              vx = isLeft ? rng(0.18, 0.34) : -rng(0.18, 0.34);
+              vy = -0.34;
+              dir = isLeft ? 1 : -1;
+              say('Weeeee~ ☄️✨', 1800);
+              window.burstSparklesAt?.(x + PET_W / 2, y + 30, 12);
+            } else {
+              climbDir = 1;
+            }
+          } else if (y >= floorY) {
+            y = floorY;
+            dir = isLeft ? 1 : -1;
+            state = 'walk';
+            stateUntil = t + rng(3000, 6000);
+          } else if (t >= stateUntil) {
+            // Randomly jump off mid-wall or reverse climb direction
+            if (Math.random() < 0.55) {
+              state = 'fall';
+              vx = isLeft ? rng(0.14, 0.28) : -rng(0.14, 0.28);
+              vy = -0.28;
+              dir = isLeft ? 1 : -1;
+            } else {
+              climbDir *= -1;
+              stateUntil = t + rng(2200, 4200);
+            }
+          }
+        } else if (state === 'sit') {
+          y = floorY;
+          setPose('sit');
+          if (t >= stateUntil) {
+            const roll = Math.random();
+            if (roll < 0.16) {
+              startCheerJump(x + PET_W / 2, y + 20, false);
+            } else {
+              state = 'walk';
+              if (Math.random() < 0.5) dir *= -1;
+              stateUntil = t + rng(3400, 7200);
+            }
+          }
+        } else {
+          // Walking along floor!
+          y = floorY;
+          x += dir * 0.068 * dt;
+          frameTimer += dt;
+          if (frameTimer >= 220) {
+            frameTimer = 0;
+            walkFrame = 1 - walkFrame;
+            setPose(walkFrame === 0 ? 'walk1' : 'walk2');
+          }
+
+          // Hit LEFT or RIGHT screen wall -> climb UP the wall like a real Shimeji!!
+          if (x <= minLeftX) {
+            x = minLeftX;
+            if (Math.random() < 0.72) {
+              state = 'climb_left';
+              climbDir = -1;
+              stateUntil = t + rng(3600, 7000);
+              say('Climbing up~ ☄️', 1700);
+            } else {
+              dir = 1;
+            }
+          } else if (x >= maxRightX) {
+            x = maxRightX;
+            if (Math.random() < 0.72) {
+              state = 'climb_right';
+              climbDir = -1;
+              stateUntil = t + rng(3600, 7000);
+              say('Climbing up~ ☄️', 1700);
+            } else {
+              dir = -1;
+            }
+          } else if (t >= stateUntil) {
+            const roll = Math.random();
+            if (roll < 0.52) {
+              state = 'sit';
+              setPose('sit');
+              stateUntil = t + rng(2600, 5600);
+            } else if (roll < 0.72) {
+              startCheerJump(x + PET_W / 2, y + 20, false);
+            } else {
+              dir *= -1;
+              stateUntil = t + rng(2800, 6200);
+            }
+          }
+        }
+
+        pet.classList.toggle('is-walking', state === 'walk');
+        pet.classList.toggle('is-climbing', state === 'climb_left' || state === 'climb_right');
+        pet.classList.toggle('is-sitting', state === 'sit');
+        pet.classList.toggle('facing-left', dir < 0);
+        pet.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${swayDeg.toFixed(1)}deg)`;
+      }
+      requestAnimationFrame(tickShimeji);
+    }
+
+    pet.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    requestAnimationFrame(tickShimeji);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSuiseiShimeji, { once: true });
+  } else {
+    initSuiseiShimeji();
+  }
 })();

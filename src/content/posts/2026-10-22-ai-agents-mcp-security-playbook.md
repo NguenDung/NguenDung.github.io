@@ -5,7 +5,7 @@ pubDate: "2026-10-22"
 slug: "ai-agents-mcp-security-playbook"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "ai-security", "ai-agents", "mcp", "automation"]
+tags: ["playbook", "ai-security", "ai-agents", "mcp", "automation", "ghidra", "csrf"]
 featured: true
 comments: true
 readingTime: 12

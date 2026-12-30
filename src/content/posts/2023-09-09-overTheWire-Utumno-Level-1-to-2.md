@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "utumno"
 seriesOrder: 2
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "shellcode", "ltrace-strace"]
+tags: ["overthewire", "reverse-engineering", "pwn", "shellcode", "ltrace-strace", "gdb", "xor"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno2.html"
 comments: true
 readingTime: 3

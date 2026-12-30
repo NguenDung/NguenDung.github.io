@@ -7,7 +7,7 @@ category: "Linux"
 series: "hackthebox"
 seriesOrder: 7
 difficulty: "Intermediate"
-tags: ["hackthebox", "networking", "blue-team", "recon"]
+tags: ["hackthebox", "networking", "blue-team", "recon", "linux", "nmap"]
 officialUrl: "https://app.hackthebox.com/machines/Legacy"
 comments: true
 readingTime: 4

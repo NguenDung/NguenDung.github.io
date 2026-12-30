@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 13
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "networking", "bash-cli", "ctf"]
+tags: ["picoctf", "forensics", "networking", "bash-cli", "ctf", "wireshark", "threat-hunting"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

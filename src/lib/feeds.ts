@@ -58,7 +58,17 @@ export interface SuiseiMerchItem {
   url: string;
   image: string;
   badge: string;
+  price?: string;
+  available?: boolean;
   isSolo: boolean;
+}
+
+export interface SuiseiNewsItem {
+  title: string;
+  url: string;
+  date: string;
+  source: string;
+  kind: string;
 }
 
 export interface SuiseiTrack {
@@ -86,6 +96,7 @@ export interface LiveFeedsData {
   videos: HoloVideo[];
   ctfs: CtfEvent[];
   merch: SuiseiMerchItem[];
+  news: SuiseiNewsItem[];
 }
 
 let cachedFeeds: LiveFeedsData | null = null;
@@ -94,7 +105,7 @@ export function getInitialFeeds(): LiveFeedsData {
   if (cachedFeeds) return cachedFeeds;
   try {
     const p = path.join(process.cwd(), 'public', 'feeds.json');
-    const raw = JSON.parse(fs.readFileSync(p, 'utf8')) as Partial<LiveFeedsData>;
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')) as Partial<LiveFeedsData>;
     cachedFeeds = {
       updatedAt: raw.updatedAt || new Date().toISOString(),
       suisei: raw.suisei || { freeChatUrl: 'https://www.youtube.com/watch?v=O9V_EFbgpKQ', streams: [] },
@@ -102,6 +113,7 @@ export function getInitialFeeds(): LiveFeedsData {
       videos: raw.videos || [],
       ctfs: raw.ctfs || [],
       merch: raw.merch || [],
+      news: raw.news || [],
     };
     return cachedFeeds;
   } catch {
@@ -112,6 +124,7 @@ export function getInitialFeeds(): LiveFeedsData {
       videos: [],
       ctfs: [],
       merch: [],
+      news: [],
     };
   }
 }

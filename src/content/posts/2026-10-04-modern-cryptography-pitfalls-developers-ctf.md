@@ -5,7 +5,7 @@ pubDate: "2026-10-04"
 slug: "modern-cryptography-pitfalls-developers-ctf"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "crypto", "aes", "rsa", "diffie-hellman"]
+tags: ["playbook", "crypto", "aes", "rsa", "diffie-hellman", "ecc"]
 featured: false
 comments: true
 readingTime: 11

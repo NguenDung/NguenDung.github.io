@@ -7,7 +7,7 @@ category: "Pwn"
 series: "manpage"
 seriesOrder: 3
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "linux", "elf-internals", "suid"]
+tags: ["overthewire", "pwn", "linux", "elf-internals", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/manpage/manpage3.html"
 comments: true
 readingTime: 2

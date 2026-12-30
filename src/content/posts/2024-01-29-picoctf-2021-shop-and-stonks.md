@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "picoctf"
 seriesOrder: 68
 difficulty: "Beginner"
-tags: ["picoctf", "reverse-engineering", "pwn", "elf-internals"]
+tags: ["picoctf", "reverse-engineering", "pwn", "elf-internals", "ghidra"]
 comments: true
 readingTime: 4
 ---

@@ -5,7 +5,7 @@ pubDate: "2026-07-12"
 slug: "web-app-security-auditing-checklist-2026"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "web", "http", "auth-bypass", "cookies-sessions", "recon"]
+tags: ["playbook", "web", "http", "auth-bypass", "cookies-sessions", "recon", "burp-suite"]
 featured: false
 comments: true
 readingTime: 10

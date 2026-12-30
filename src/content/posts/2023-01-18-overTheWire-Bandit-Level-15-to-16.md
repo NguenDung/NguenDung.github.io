@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 16
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "ssh", "networking"]
+tags: ["overthewire", "linux", "bash-cli", "ssh", "networking", "nmap"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit16.html"
 comments: true
 readingTime: 3

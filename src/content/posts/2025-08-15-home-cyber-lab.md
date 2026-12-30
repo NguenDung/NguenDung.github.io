@@ -5,7 +5,7 @@ pubDate: "2023-11-08"
 slug: "home-cyber-lab"
 category: "Playbooks"
 difficulty: "Beginner"
-tags: ["playbook", "lab-setup", "networking", "linux", "red-team"]
+tags: ["playbook", "lab-setup", "networking", "linux", "red-team", "wireshark", "nmap"]
 comments: true
 readingTime: 12
 ---

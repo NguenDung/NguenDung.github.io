@@ -61,6 +61,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
         <span class="pulse-dot"></span>
         <span id="sync-label">Live</span>
         <button type="button" class="sync-refresh-btn" id="sync-now-btn" aria-label="Refresh schedule" title="Refresh now">↻</button>
+        <button type="button" class="wall-open-btn" id="open-holo-wall" title="Open Full-Screen Holodule Schedule Wall">⛶ Wall</button>
       </div>
     </div>
 
@@ -73,6 +74,10 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
         <button type="button" class="mode-btn" data-holo-mode="videos" role="tab" aria-selected="false">
           🎬 Videos <span id="holo-videos-cnt"></span>
         </button>
+      </div>
+
+      <div class="holo-search-wrap">
+        <input type="search" id="holo-search" class="holo-search" placeholder="Search talent or stream…" aria-label="Filter Hololive streams" />
       </div>
 
       <!-- ALL 6 Hololive Girls Branches & New Units -->
@@ -228,6 +233,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
     let streamFilter = 'all'; // 'all' | 'live' | 'upcoming' | 'ended' | 'member'
     let videoFilter = 'all';  // 'all' | 'MV' | 'Short' | 'member'
     let ctfFilter = 'all';
+    let holoQuery = '';
 
     let selectedSuiseiVid = null;
     let suiseiInlinePlaying = false;
@@ -239,6 +245,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
     const suiseiSubEl = document.getElementById('suisei-live-sub');
     const suiseiMiniEl = document.getElementById('suisei-mini-list');
     const suiseiFreeChatEl = document.getElementById('suisei-freechat-link');
+    const holoSearchEl = document.getElementById('holo-search');
 
     const holoEl = document.getElementById('holo-agenda');
     const ctfEl = document.getElementById('ctf-agenda');
@@ -339,9 +346,26 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       chatBtn?.classList.toggle('is-active', show);
 
       if (show && mediaState.vid) {
-        if (!cSlot.querySelector('iframe')) {
-          const domain = encodeURIComponent(location.hostname || 'nguendung.github.io');
-          cSlot.innerHTML = `<iframe src="https://www.youtube.com/live_chat?v=${encodeURIComponent(mediaState.vid)}&embed_domain=${domain}&dark_theme=1" title="YouTube Live Chat"></iframe>`;
+        if (!cSlot.querySelector('.media-chat-bar')) {
+          const host = location.hostname || 'nguendung.github.io';
+          const isLocal = host === '127.0.0.1' || host === 'localhost' || location.protocol !== 'https:';
+          const popoutUrl = `https://www.youtube.com/live_chat?v=${encodeURIComponent(mediaState.vid)}&is_popout=1`;
+          const isEnded = mediaState.status === 'ended';
+          const barHtml = `<div class="media-chat-bar"><span>💬 Live Chat</span><button type="button" class="chat-popout-btn" data-popout="${popoutUrl}">Popout ↗</button></div>`;
+          if (isLocal || isEnded) {
+            const msg = isLocal
+              ? 'YouTube blocks embedded chat on local HTTP/IP preview (works live on nguendung.github.io).'
+              : 'Embedded chat replay is restricted for ended VODs.';
+            cSlot.innerHTML = `${barHtml}<div class="media-chat-fallback"><p>${msg}</p><button type="button" class="chat-popout-cta" data-popout="${popoutUrl}">💬 Open Live Chat Window ↗</button></div>`;
+          } else {
+            const domain = encodeURIComponent(host);
+            cSlot.innerHTML = `${barHtml}<iframe src="https://www.youtube.com/live_chat?v=${encodeURIComponent(mediaState.vid)}&embed_domain=${domain}&dark_theme=1" title="YouTube Live Chat"></iframe>`;
+          }
+          cSlot.querySelectorAll('[data-popout]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              window.open(btn.getAttribute('data-popout'), 'yt-live-chat', 'width=410,height=660,noopener');
+            });
+          });
         }
       } else {
         cSlot.innerHTML = '';
@@ -468,6 +492,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
         mode: startMode,
         kind,
         vid,
+        status,
         chatVisible: kind === 'stream' && (status === 'live' || status === 'upcoming'),
       };
 
@@ -622,7 +647,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       if (suiseiTitleEl) suiseiTitleEl.textContent = active.title;
       if (suiseiSubEl) {
         const timeStr = fmtTime(active.start);
-        const rel = fmtRelTime(active.start, stState);
+        const rel = active.start ? fmtRelTime(active.start, stState) : (active.relLabel || 'Archive');
         suiseiSubEl.innerHTML = `
           ${active.isMember ? '<span class="member-badge">👑 Member</span>' : ''}
           <span class="status-badge ${stState}">${stState === 'live' ? 'On Air' : stState === 'upcoming' ? 'Scheduled ' + esc(timeStr) : 'Archive'}</span>
@@ -632,18 +657,24 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       }
 
       if (suiseiMiniEl) {
-        const others = list.filter((s) => s.vid !== active.vid).slice(0, 3);
-        if (!others.length) {
+        const othersAll = list.filter((s) => s.vid !== active.vid);
+        if (!othersAll.length) {
           suiseiMiniEl.innerHTML = '';
         } else {
-          suiseiMiniEl.innerHTML = others
+          suiseiMiniEl.innerHTML = othersAll
             .map((st) => {
               const sState = st._status;
+              const timeLabel = sState === 'live'
+                ? 'LIVE'
+                : sState === 'upcoming'
+                  ? (fmtTime(st.start) || st.relLabel || 'Soon')
+                  : (st.start ? fmtPublishedAgo(st.start) : (st.relLabel || 'VOD'));
               return `
                 <button type="button" class="suisei-mini-item" data-suisei-vid="${esc(st.vid)}">
+                  <img class="mini-thumb" src="${esc(st.thumb)}" alt="" loading="lazy" width="46" height="26" />
                   <span class="mini-dot ${sState}"></span>
                   <span class="mini-title">${esc(st.title)}</span>
-                  <span class="mini-time">${sState === 'live' ? 'LIVE' : sState === 'upcoming' ? esc(fmtTime(st.start)) : esc(fmtPublishedAgo(st.start))}</span>
+                  <span class="mini-time">${esc(timeLabel)}</span>
                 </button>`;
             })
             .join('');
@@ -674,9 +705,19 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       if (st) openHoloMedia({ vid: st.vid, title: st.title, url: st.url, kind: 'stream', status: st._status, isMember: st.isMember, startMode: 'pip' });
     });
 
-    /* ==================== 2. FULL HOLOLIVE GIRLS (ALL 6 BRANCHES · IN-WEB CLICK PLAY!) ==================== */
+    /* ==================== 2. FULL HOLOLIVE GIRLS (ALL 6 BRANCHES · TALL FEED + FULL SCHEDULE WALL) ==================== */
+    function isSameLocalDay(iso, offsetDays = 0) {
+      if (!iso) return false;
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return false;
+      const ref = new Date(Date.now() + offsetDays * 86400000);
+      const fmt = (dt) => dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+      return fmt(d) === fmt(ref);
+    }
+
     function renderHololive() {
       if (!holoEl) return;
+      const q = holoQuery.trim().toLowerCase();
       const allStreams = (feeds?.hololive || []).map((s) => ({ ...s, _status: getStreamStatus(s) }));
       const allVideos = feeds?.videos || [];
 
@@ -697,6 +738,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
 
       if (holoMode === 'videos') {
         const vList = videosByBranch.filter((v) => {
+          if (q && !`${v.title} ${v.channel} ${v.branch}`.toLowerCase().includes(q)) return false;
           if (videoFilter === 'MV') return v.kind === 'MV';
           if (videoFilter === 'Short') return v.kind === 'Short';
           if (videoFilter === 'member') return Boolean(v.isMember);
@@ -740,6 +782,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       }
 
       const filtered = streamsByBranch.filter((s) => {
+        if (q && !`${s.talent} ${s.title || ''} ${s.branch}`.toLowerCase().includes(q)) return false;
         if (streamFilter === 'live') return s._status === 'live';
         if (streamFilter === 'upcoming') return s._status === 'upcoming';
         if (streamFilter === 'ended') return s._status === 'ended';
@@ -752,17 +795,19 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
         return;
       }
 
-      const buckets = [
-        { key: 'live', label: `● Live (${liveList.length})`, cls: 'is-live', items: [] },
-        { key: 'upcoming', label: `Upcoming (${upList.length})`, cls: 'is-cyan', items: [] },
-        { key: 'ended', label: `Ended (${endList.length})`, cls: 'is-dim', items: [] },
-      ];
+      const liveItems = filtered.filter((s) => s._status === 'live');
+      const upToday = filtered.filter((s) => s._status === 'upcoming' && isSameLocalDay(s.start, 0));
+      const upLater = filtered.filter((s) => s._status === 'upcoming' && !isSameLocalDay(s.start, 0));
+      const endToday = filtered.filter((s) => s._status === 'ended' && isSameLocalDay(s.start, 0));
+      const endPrev = filtered.filter((s) => s._status === 'ended' && !isSameLocalDay(s.start, 0));
 
-      for (const st of filtered) {
-        if (st._status === 'live') buckets[0].items.push(st);
-        else if (st._status === 'upcoming') buckets[1].items.push(st);
-        else buckets[2].items.push(st);
-      }
+      const buckets = [
+        { key: 'live', label: `● Live Now (${liveItems.length})`, cls: 'is-live', items: liveItems },
+        { key: 'up-today', label: `⏳ Upcoming Today (${upToday.length})`, cls: 'is-cyan', items: upToday },
+        { key: 'up-later', label: `📅 Tomorrow & Later (${upLater.length})`, cls: 'is-gold', items: upLater },
+        { key: 'end-today', label: `📼 Ended Today (${endToday.length})`, cls: 'is-dim', items: endToday },
+        { key: 'end-prev', label: `📼 Yesterday & Earlier (${endPrev.length})`, cls: 'is-dim', items: endPrev },
+      ];
 
       let html = '';
       for (const b of buckets) {
@@ -801,7 +846,133 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       }
       holoEl.innerHTML = html;
       bindAgendaClickPlay();
+      renderHoloWallIfOpen();
     }
+
+    /* Full-Screen 3-Column Holodule Wall Modal */
+    let wallBranch = 'all';
+    let wallState = 'all';
+    let wallQuery = '';
+
+    function renderHoloWallIfOpen() {
+      const modal = document.getElementById('holo-wall-modal');
+      const grid = document.getElementById('hw-grid');
+      const meta = document.getElementById('hw-meta');
+      if (!modal?.classList.contains('open') || !grid) return;
+
+      const all = (feeds?.hololive || []).map((s) => ({ ...s, _status: getStreamStatus(s) }));
+      const q = wallQuery.trim().toLowerCase();
+      const items = all.filter((s) => {
+        if (wallBranch !== 'all' && s.branch !== wallBranch) return false;
+        if (wallState === 'live' && s._status !== 'live') return false;
+        if (wallState === 'upcoming' && s._status !== 'upcoming') return false;
+        if (wallState === 'ended' && s._status !== 'ended') return false;
+        if (wallState === 'member' && !s.isMember) return false;
+        if (q && !`${s.talent} ${s.title || ''} ${s.branch}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (meta) meta.textContent = `${items.length} of ${all.length} streams`;
+      if (!items.length) {
+        grid.innerHTML = `<div class="agenda-empty" style="grid-column:1/-1;">No matching streams right now.</div>`;
+        return;
+      }
+
+      grid.innerHTML = items
+        .map((st) => {
+          const stState = st._status;
+          const bCls = branchClass(st.branch);
+          const rel = fmtRelTime(st.start, stState);
+          const fullTitle = st.title ? `${st.talent} — ${st.title}` : st.talent;
+          return `
+            <div class="hw-card${stState === 'live' ? ' is-live' : ''}${st.isMember ? ' is-member' : ''}" role="button" tabindex="0"
+                 data-m-vid="${esc(st.vid)}" data-m-title="${esc(fullTitle)}" data-m-url="${esc(st.url)}"
+                 data-m-kind="stream" data-m-status="${stState}" data-m-member="${st.isMember ? '1' : '0'}">
+              <div class="hw-thumb">
+                <img src="${esc(st.thumb)}" alt="" loading="lazy" />
+                <span class="thumb-pill ${stState}">${stState === 'live' ? '● LIVE' : stState === 'upcoming' ? esc(fmtTime(st.start)) : 'ENDED'}</span>
+                ${st.isMember ? '<span class="thumb-member-crown">👑</span>' : ''}
+              </div>
+              <div class="hw-body">
+                <div class="hw-top">
+                  <span class="hw-talent">${esc(st.talent)}</span>
+                  <span class="branch-tag ${bCls}">${esc(branchLabel(st.branch))}</span>
+                </div>
+                <div class="hw-title">${esc(st.title || st.talent)}</div>
+                <div class="hw-sub">
+                  <span class="stream-cd ${stState}">${esc(rel)}</span>
+                  ${st.isMember ? '<span class="member-badge">👑 Member</span>' : ''}
+                </div>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      grid.querySelectorAll('.hw-card').forEach((card) => {
+        const launch = () => {
+          modal.classList.remove('open');
+          document.body.classList.remove('modal-open');
+          openHoloMedia({
+            vid: card.getAttribute('data-m-vid'),
+            title: card.getAttribute('data-m-title'),
+            url: card.getAttribute('data-m-url'),
+            kind: 'stream',
+            status: card.getAttribute('data-m-status') || 'ended',
+            isMember: card.getAttribute('data-m-member') === '1',
+            startMode: 'theater',
+          });
+        };
+        card.addEventListener('click', launch);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); launch(); }
+        });
+      });
+    }
+
+    function openHoloWall() {
+      const modal = document.getElementById('holo-wall-modal');
+      if (!modal) return;
+      document.body.classList.add('modal-open');
+      modal.classList.add('open');
+      if (!modal.dataset.bound) {
+        modal.dataset.bound = '1';
+        document.getElementById('close-holo-wall')?.addEventListener('click', () => {
+          modal.classList.remove('open');
+          document.body.classList.remove('modal-open');
+        });
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) {
+            modal.classList.remove('open');
+            document.body.classList.remove('modal-open');
+          }
+        });
+        modal.querySelectorAll('[data-hw-branch]').forEach((b) => {
+          b.addEventListener('click', () => {
+            wallBranch = b.getAttribute('data-hw-branch') || 'all';
+            modal.querySelectorAll('[data-hw-branch]').forEach((x) => x.classList.toggle('active', x === b));
+            renderHoloWallIfOpen();
+          });
+        });
+        modal.querySelectorAll('[data-hw-state]').forEach((b) => {
+          b.addEventListener('click', () => {
+            wallState = b.getAttribute('data-hw-state') || 'all';
+            modal.querySelectorAll('[data-hw-state]').forEach((x) => x.classList.toggle('active', x === b));
+            renderHoloWallIfOpen();
+          });
+        });
+        document.getElementById('hw-search')?.addEventListener('input', (e) => {
+          wallQuery = e.target.value || '';
+          renderHoloWallIfOpen();
+        });
+      }
+      renderHoloWallIfOpen();
+    }
+
+    document.getElementById('open-holo-wall')?.addEventListener('click', openHoloWall);
+    holoSearchEl?.addEventListener('input', (e) => {
+      holoQuery = e.target.value || '';
+      renderHololive();
+    });
 
     function bindAgendaClickPlay() {
       holoEl?.querySelectorAll('.stream-row[data-m-vid]').forEach((row) => {
@@ -1102,6 +1273,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       const ppIc = document.getElementById('dock-playpause-ic');
       const dockEq = document.getElementById('dock-eq');
       const miniEq = document.getElementById('dock-mini-eq');
+      const dockViz = document.getElementById('dock-viz');
       const likeBtn = document.getElementById('dock-like-btn');
 
       if (thumb) {
@@ -1114,6 +1286,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       if (ppIc) ppIc.textContent = isPaused ? '▶' : '⏸';
       dockEq?.classList.toggle('playing', !isPaused);
       miniEq?.classList.toggle('playing', !isPaused);
+      dockViz?.classList.toggle('playing', !isPaused);
       eqEl?.classList.toggle('playing', isMounted && !isPaused);
 
       const isLiked = likedIds.has(currentTrack.id);

@@ -7,7 +7,7 @@ category: "Crypto"
 series: "krypton"
 seriesOrder: 7
 difficulty: "Beginner"
-tags: ["overthewire", "crypto", "xor", "prng-hashing"]
+tags: ["overthewire", "crypto", "xor", "prng-hashing", "ssh"]
 officialUrl: "https://overthewire.org/wargames/krypton/krypton6.html"
 comments: true
 readingTime: 2

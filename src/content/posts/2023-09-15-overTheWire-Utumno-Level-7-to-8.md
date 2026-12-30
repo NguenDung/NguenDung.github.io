@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "utumno"
 seriesOrder: 8
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "memory-corruption", "gdb"]
+tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "memory-corruption", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno8.html"
 comments: true
 readingTime: 3

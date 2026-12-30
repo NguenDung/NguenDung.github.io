@@ -7,7 +7,7 @@ category: "Web"
 series: "tryhackme"
 seriesOrder: 5
 difficulty: "Beginner"
-tags: ["tryhackme", "web", "auth-bypass", "sql-injection", "cookies-sessions"]
+tags: ["tryhackme", "web", "auth-bypass", "sql-injection", "cookies-sessions", "xss", "xxe"]
 officialUrl: "https://tryhackme.com/room/owasptop10"
 comments: true
 readingTime: 5

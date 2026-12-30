@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 8
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "format-string", "sockets"]
+tags: ["overthewire", "reverse-engineering", "pwn", "format-string", "sockets", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze8.html"
 comments: true
 readingTime: 4

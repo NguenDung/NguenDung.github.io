@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 8
 difficulty: "Beginner"
-tags: ["cryptohack", "crypto", "modular-arithmetic"]
+tags: ["cryptohack", "crypto", "modular-arithmetic", "ctf"]
 officialUrl: "https://cryptohack.org/"
 comments: true
 readingTime: 3

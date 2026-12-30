@@ -7,7 +7,7 @@ category: "Web"
 series: "natas"
 seriesOrder: 13
 difficulty: "Intermediate"
-tags: ["overthewire", "web", "php", "file-upload"]
+tags: ["overthewire", "web", "php", "file-upload", "polyglot"]
 officialUrl: "https://overthewire.org/wargames/natas/natas13.html"
 comments: true
 readingTime: 2

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "picoctf"
 seriesOrder: 5
 difficulty: "Intermediate"
-tags: ["picoctf", "pwn", "format-string", "gdb", "encoding"]
+tags: ["picoctf", "pwn", "format-string", "gdb", "encoding", "x86-64"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 4

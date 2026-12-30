@@ -1,0 +1,65 @@
+---
+interface Props {
+  slug: string;
+  title: string;
+}
+const { slug, title } = Astro.props;
+---
+
+<section
+  id="comments"
+  class="comments-card fb-comments-card"
+  data-post-slug={slug}
+  data-post-title={title}
+>
+  <div class="comments-head">
+    <h2>Comments <span class="cmt-count-pill" id="cmt-count">0</span></h2>
+    <div class="cmt-head-right">
+      <div class="cmt-sort-pills" role="tablist" aria-label="Sort comments">
+        <button type="button" class="cmt-sort-btn active" data-cmt-sort="newest">Newest</button>
+        <button type="button" class="cmt-sort-btn" data-cmt-sort="top">Top</button>
+      </div>
+      <button type="button" class="cmt-admin-btn" id="cmt-admin-btn" title="Author moderation mode">🔑 Author</button>
+    </div>
+  </div>
+
+  <!-- Rich Social Comment Composer (Name · Optional Email · Text · Emoji · Suisei GIFs · Photo Upload/URL) -->
+  <form class="cmt-compose" id="cmt-main-form">
+    <div class="cmt-form-row">
+      <input type="text" id="cmt-name" placeholder="Your name" required maxlength="48" autocomplete="name" />
+      <input type="email" id="cmt-email" placeholder="Email (optional — reply alerts)" maxlength="160" autocomplete="email" />
+    </div>
+
+    <div class="cmt-input-shell" data-composer-shell>
+      <textarea id="cmt-body" rows="2" placeholder="Write a comment, drop an emoji, GIF, or photo…" maxlength="2500"></textarea>
+
+      <!-- Live Media Preview Chip -->
+      <div class="cmt-media-preview" id="cmt-media-preview" hidden>
+        <img class="cmp-img" id="cmt-media-preview-img" alt="Attachment preview" />
+        <button type="button" class="cmp-remove" id="cmt-media-remove" aria-label="Remove attachment">&times;</button>
+      </div>
+
+      <!-- Social Composer Toolbar -->
+      <div class="cmt-toolbar">
+        <div class="cmt-tool-btns">
+          <button type="button" class="cmt-tool-btn" data-pick="emoji" title="Insert emoji" aria-label="Insert emoji">😊</button>
+          <button type="button" class="cmt-tool-btn cmt-tool-gif" data-pick="gif" title="Attach Suisei GIF or sticker" aria-label="Attach GIF">GIF</button>
+          <button type="button" class="cmt-tool-btn" data-pick="photo" title="Upload image or paste URL" aria-label="Attach photo">🖼️</button>
+          <input type="file" class="sr-only" data-file-input accept="image/png,image/jpeg,image/webp,image/gif" />
+        </div>
+
+        <div class="cmt-tool-right">
+          <span class="cmt-status" id="cmt-status"></span>
+          <button type="submit" class="cmt-submit-btn">Post ☄️</button>
+        </div>
+      </div>
+
+      <!-- Floating Pickers Popover (Emoji / Suisei GIF Gallery / Image URL) -->
+      <div class="cmt-picker-pop" data-picker-pop hidden></div>
+    </div>
+  </form>
+
+  <div class="cmt-list" id="cmt-list">
+    <div class="cmt-empty">Loading comments…</div>
+  </div>
+</section>

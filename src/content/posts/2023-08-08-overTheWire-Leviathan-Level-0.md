@@ -7,7 +7,7 @@ category: "Linux"
 series: "leviathan"
 seriesOrder: 0
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "ssh"]
+tags: ["overthewire", "linux", "ssh", "suid"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan0.html"
 comments: true
 readingTime: 1

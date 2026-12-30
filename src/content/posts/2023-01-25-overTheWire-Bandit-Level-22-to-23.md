@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 23
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "permissions", "cron"]
+tags: ["overthewire", "linux", "bash-cli", "permissions", "cron", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit23.html"
 comments: true
 readingTime: 2

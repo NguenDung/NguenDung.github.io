@@ -8,7 +8,7 @@ series: "krypton"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Beginner"
-tags: ["overthewire", "crypto", "classical-cipher", "frequency-analysis", "xor"]
+tags: ["overthewire", "crypto", "classical-cipher", "frequency-analysis", "xor", "suid", "ssh"]
 comments: true
 readingTime: 3
 ---

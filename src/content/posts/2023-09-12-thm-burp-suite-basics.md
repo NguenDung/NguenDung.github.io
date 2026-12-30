@@ -7,7 +7,7 @@ category: "Web"
 series: "tryhackme"
 seriesOrder: 4
 difficulty: "Beginner"
-tags: ["tryhackme", "web", "http", "lab-setup"]
+tags: ["tryhackme", "web", "http", "lab-setup", "burp-suite"]
 officialUrl: "https://tryhackme.com/room/burpsuitebasics"
 comments: true
 readingTime: 4

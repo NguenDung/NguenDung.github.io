@@ -7,7 +7,7 @@ category: "Pwn"
 series: "picoctf"
 seriesOrder: 56
 difficulty: "Beginner"
-tags: ["picoctf", "pwn", "buffer-overflow", "gdb"]
+tags: ["picoctf", "pwn", "buffer-overflow", "gdb", "x86-64"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

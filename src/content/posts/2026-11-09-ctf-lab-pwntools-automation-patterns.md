@@ -7,7 +7,7 @@ category: "Pwn"
 series: "ctf-labs"
 seriesOrder: 9
 difficulty: "Intermediate"
-tags: ["ctf-labs", "pwn", "sockets", "automation"]
+tags: ["ctf-labs", "pwn", "sockets", "automation", "pwntools", "mitigations"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

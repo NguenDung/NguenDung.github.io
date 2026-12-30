@@ -1,6 +1,6 @@
 ---
 title: "CryptoHack — Complete Applied Crypto Index"
-description: "Complete index of my CryptoHack Python cryptography walkthroughs covering encodings, XOR, modular arithmetic, AES modes, Diffie-Hellman, and RSA."
+description: "Complete master index of all 28 CryptoHack applied cryptography write-ups — organized cleanly with difficulty badges, categories, and direct walkthrough links."
 pubDate: "2026-02-18"
 slug: "cryptohack-complete-index"
 category: "Crypto"
@@ -8,65 +8,59 @@ series: "cryptohack"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["cryptohack", "crypto", "modular-arithmetic", "rsa", "aes", "xor"]
+tags: ["cryptohack", "crypto", "modular-arithmetic", "rsa", "aes", "xor", "diffie-hellman"]
 officialUrl: "https://cryptohack.org/"
 comments: true
 readingTime: 4
 ---
 
-# CryptoHack — Complete Applied Crypto Index
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **28** CryptoHack applied cryptography write-ups. Every post below is linked directly and grouped cleanly for fast study and review.
 
-Halloo **SuiiKawaii** dessu!! Welcome to my **CryptoHack** study archive — pure math, crisp Python scripts, and zero hand-waving!! 🗣️🔥🔥
-
-![Suisei Crypto](/assets/images/crypto/sui.gif)
-
-## Introduction
-
-[**CryptoHack**](https://cryptohack.org/) is hands-down the best modern platform for learning **applied cryptography** through code — taking you from clean byte/hex/XOR fundamentals all the way through finite fields, AES modes, Diffie-Hellman, and RSA attacks.
+![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
-## Challenges Index (17 Walkthroughs)
+- **Total entries indexed:** **28** write-ups
+- **Track archive page:** [Browse in Series View](/series/cryptohack/)
+- **Updated:** Synced across the full 400-post 2023–2026 blog archive
 
-- 🔐 **ASCII, Hex & Base64 Pipelines**
-  [Read post →](/posts/cryptohack-ascii-hex-base64/) — CryptoHack General walkthrough: converting between integer arrays, hex strings, raw bytes, and Base64 cleanly using Python 3 standard library.
-- 🔐 **Bytes and Big Integers**
-  [Read post →](/posts/cryptohack-bytes-and-big-integers/) — CryptoHack General walkthrough: converting arbitrary-precision RSA/crypto integers to UTF-8 bytes and back with PyCryptodome long_to_bytes.
-- 🔐 **XOR Starter & Algebraic Properties**
-  [Read post →](/posts/cryptohack-xor-starter-and-properties/) — CryptoHack XOR walkthrough: using commutativity, associativity, and self-inverse XOR properties to cancel keys cleanly in Python.
-- 🔐 **Favourite Byte (Single-Byte XOR)**
-  [Read post →](/posts/cryptohack-favourite-byte-single-xor/) — CryptoHack XOR walkthrough: brute-forcing all 256 single-byte XOR keys and scoring printable ASCII / known crib prefixes.
-- 🔐 **Repeating-Key XOR Crib Attack**
-  [Read post →](/posts/cryptohack-you-either-know-xor-you-dont/) — CryptoHack XOR walkthrough for You Either Know, XOR You Don't: recovering a multi-byte repeating XOR key from the known crypto{ prefix.
-- 🔐 **Lemur XOR (Visual Key Reuse)**
-  [Read post →](/posts/cryptohack-lemur-xor-image-overlay/) — CryptoHack visual crypto walkthrough: combining two RGB PNG images encrypted with the same key via pixel-wise XOR using Pillow & NumPy.
-- 🔐 **GCD & Extended Euclidean Algorithm**
-  [Read post →](/posts/cryptohack-gcd-and-extended-euclidean/) — CryptoHack Mathematics walkthrough: computing Greatest Common Divisors and Bezout coefficients (u, v) via the Extended Euclidean Algorithm.
-- 🔐 **Modular Arithmetic & Fermat's Little Theorem**
-  [Read post →](/posts/cryptohack-modular-arithmetic-and-fermat/) — CryptoHack Mathematics walkthrough: fast modular exponentiation, Fermat's Little Theorem, and computing modular inverses mod prime p.
-- 🔐 **Quadratic Residues & Euler's Criterion**
-  [Read post →](/posts/cryptohack-quadratic-residues/) — CryptoHack Mathematics walkthrough: testing quadratic residues modulo prime p using Euler's Criterion and finding modular square roots.
-- 🔐 **Chinese Remainder Theorem (CRT)**
-  [Read post →](/posts/cryptohack-chinese-remainder-theorem/) — CryptoHack Mathematics walkthrough: solving simultaneous modular congruences using the Chinese Remainder Theorem (essential for Hastad's RSA broadcast attack).
-- 🔐 **AES Structure: Matrices, SubBytes & ShiftRows**
-  [Read post →](/posts/cryptohack-aes-keyed-permutations-and-sbox/) — CryptoHack Symmetric Cryptography notes: understanding how AES maps 16-byte blocks into 4x4 state matrices, SubBytes S-Box lookups, and ShiftRows.
-- 🔐 **AES Modes of Operation (ECB vs CBC)**
-  [Read post →](/posts/cryptohack-modes-of-operation-ecb-vs-cbc/) — CryptoHack Symmetric walkthrough: comparing stateless AES-ECB block determinism against chained AES-CBC encryption and IV design.
-- 🔐 **RSA Starter 1 → 4 (Keygen & Decryption)**
-  [Read post →](/posts/cryptohack-rsa-starter-1-to-4/) — CryptoHack RSA walkthrough: modular exponentiation, textbook RSA encryption, computing Euler totient phi(N), and deriving private exponent d.
-- 🔐 **RSA Small Public Exponent (e = 3 Root)**
-  [Read post →](/posts/cryptohack-rsa-small-exponent-e3/) — CryptoHack RSA pitfall walkthrough: why unpadded RSA with e = 3 breaks via a direct integer cube root when m^3 < N.
-- 🔐 **RSA Shared Prime Factor (Batch GCD)**
-  [Read post →](/posts/cryptohack-rsa-shared-prime-gcd/) — CryptoHack RSA pitfall walkthrough: factoring two weak RSA moduli instantly via Euclid's math.gcd(N1, N2) when entropy pools reuse a prime.
-- 🔐 **Diffie-Hellman Starter 1 → 3**
-  [Read post →](/posts/cryptohack-diffie-hellman-starter-1-to-3/) — CryptoHack Diffie-Hellman walkthrough: working in multiplicative groups Z_p*, testing primitive root generators, and computing shared secrets.
-- 🔐 **Baby-Step Giant-Step (Discrete Log)**
-  [Read post →](/posts/cryptohack-discrete-log-and-baby-step-giant-step/) — CryptoHack Diffie-Hellman walkthrough: solving small discrete logarithms g^x ≡ h (mod p) in O(sqrt(p)) time using Shank's Baby-Step Giant-Step algorithm.
+## Complete Walkthrough Directory (28 Posts)
+
+| # | Write-up | Category | Difficulty | Key Tags |
+|---|---|---|---|---|
+| 1 | [CryptoHack — ASCII, Hex & Base64 Pipelines](/posts/cryptohack-ascii-hex-base64/) | Crypto | Beginner | `#cryptohack` `#crypto` `#encoding` `#automation` |
+| 2 | [CryptoHack — Bytes and Big Integers](/posts/cryptohack-bytes-and-big-integers/) | Crypto | Beginner | `#cryptohack` `#crypto` `#encoding` `#rsa` |
+| 3 | [CryptoHack — XOR Starter & Algebraic Properties](/posts/cryptohack-xor-starter-and-properties/) | Crypto | Beginner | `#cryptohack` `#crypto` `#xor` `#automation` |
+| 4 | [CryptoHack — Favourite Byte (Single-Byte XOR)](/posts/cryptohack-favourite-byte-single-xor/) | Crypto | Beginner | `#cryptohack` `#crypto` `#xor` `#automation` |
+| 5 | [CryptoHack — Repeating-Key XOR Crib Attack](/posts/cryptohack-you-either-know-xor-you-dont/) | Crypto | Beginner | `#cryptohack` `#crypto` `#xor` `#automation` |
+| 6 | [CryptoHack — Lemur XOR (Visual Key Reuse)](/posts/cryptohack-lemur-xor-image-overlay/) | Crypto | Beginner | `#cryptohack` `#crypto` `#xor` `#forensics` |
+| 7 | [CryptoHack — GCD & Extended Euclidean Algorithm](/posts/cryptohack-gcd-and-extended-euclidean/) | Crypto | Beginner | `#cryptohack` `#crypto` `#modular-arithmetic` `#automation` |
+| 8 | [CryptoHack — Modular Arithmetic & Fermat's Little Theorem](/posts/cryptohack-modular-arithmetic-and-fermat/) | Crypto | Beginner | `#cryptohack` `#crypto` `#modular-arithmetic` `#ctf` |
+| 9 | [CryptoHack — Quadratic Residues & Euler's Criterion](/posts/cryptohack-quadratic-residues/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#modular-arithmetic` `#automation` |
+| 10 | [CryptoHack — Chinese Remainder Theorem (CRT)](/posts/cryptohack-chinese-remainder-theorem/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#modular-arithmetic` `#rsa` |
+| 11 | [CryptoHack — AES Structure: Matrices, SubBytes & ShiftRows](/posts/cryptohack-aes-keyed-permutations-and-sbox/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#aes` `#automation` |
+| 12 | [CryptoHack — AES Modes of Operation (ECB vs CBC)](/posts/cryptohack-modes-of-operation-ecb-vs-cbc/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#aes` `#web` |
+| 13 | [CryptoHack — RSA Starter 1 → 4 (Keygen & Decryption)](/posts/cryptohack-rsa-starter-1-to-4/) | Crypto | Beginner | `#cryptohack` `#crypto` `#rsa` `#modular-arithmetic` |
+| 14 | [CryptoHack — RSA Small Public Exponent (e = 3 Root)](/posts/cryptohack-rsa-small-exponent-e3/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#rsa` `#modular-arithmetic` |
+| 15 | [CryptoHack — RSA Shared Prime Factor (Batch GCD)](/posts/cryptohack-rsa-shared-prime-gcd/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#rsa` `#modular-arithmetic` |
+| 16 | [CryptoHack — Diffie-Hellman Starter 1 → 3](/posts/cryptohack-diffie-hellman-starter-1-to-3/) | Crypto | Beginner | `#cryptohack` `#crypto` `#diffie-hellman` `#modular-arithmetic` |
+| 17 | [CryptoHack — Baby-Step Giant-Step (Discrete Log)](/posts/cryptohack-discrete-log-and-baby-step-giant-step/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#diffie-hellman` `#modular-arithmetic` |
+| 18 | [CryptoHack — AES ECB Oracle & Block Alignment](/posts/cryptohack-ecb-oracle-block-alignment/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#aes` `#automation` |
+| 19 | [CryptoHack — CBC Bit-Flipping & Flipping Cookie](/posts/cryptohack-cbc-flipping-cookie/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#aes` `#xor` |
+| 20 | [CryptoHack — Bean Counter & CTR Keystream Reuse](/posts/cryptohack-bean-counter-ctr-nonce-reuse/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#aes` `#xor` |
+| 21 | [CryptoHack — RSA Common Modulus & Fermat Factoring](/posts/cryptohack-rsa-common-modulus-and-fermat/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#rsa` `#modular-arithmetic` |
+| 22 | [CryptoHack — Diffie-Hellman Parameter Injection & Subgroup Validation](/posts/cryptohack-diffie-hellman-parameter-injection/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#diffie-hellman` `#modular-arithmetic` |
+| 23 | [CryptoHack — Elliptic Curves: Point Addition & Scalar Multiplication](/posts/cryptohack-elliptic-curves-point-addition/) | Crypto | Advanced | `#cryptohack` `#crypto` `#modular-arithmetic` `#automation` |
+| 24 | [CryptoHack — Elliptic Curve Scalar Multiplication & ECDH Key Agreement](/posts/cryptohack-ecc-scalar-multiplication-and-ecdh/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#ecc` `#diffie-hellman` |
+| 25 | [CryptoHack — ECDSA Nonce Uniqueness & Deterministic RFC 6979 Signatures](/posts/cryptohack-ecdsa-nonce-uniqueness-and-rfc6979/) | Crypto | Advanced | `#cryptohack` `#crypto` `#ecc` `#modular-arithmetic` |
+| 26 | [CryptoHack — CBC Padding Oracle Mechanics & Why AEAD Is Mandatory](/posts/cryptohack-cbc-padding-oracle-and-aead-defense/) | Crypto | Advanced | `#cryptohack` `#crypto` `#aes` `#padding-oracle` |
+| 27 | [CryptoHack — Lattice Geometry, Gram-Schmidt & LLL Basis Reduction Intro](/posts/cryptohack-lattices-and-lll-math-intro/) | Crypto | Advanced | `#cryptohack` `#crypto` `#lattices` `#modular-arithmetic` |
+| 28 | [CryptoHack — Modern AEAD Deep Dive: AES-GCM, Nonce Discipline & ChaCha20-Poly1305](/posts/cryptohack-aead-gcm-and-chacha20-design/) | Crypto | Intermediate | `#cryptohack` `#crypto` `#aes` `#xor` |
 
 ---
 
 ## Thanks for reading!
 
-Until next time — **Otsumachi!!** 💖☄️✨
+Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 23
 difficulty: "Advanced"
-tags: ["cryptohack", "crypto", "modular-arithmetic", "automation"]
+tags: ["cryptohack", "crypto", "modular-arithmetic", "automation", "rsa", "ecc", "ssh"]
 officialUrl: "https://cryptohack.org/challenges/ecc/"
 comments: true
 readingTime: 5

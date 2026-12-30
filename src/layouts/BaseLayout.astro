@@ -85,7 +85,7 @@ function isActive(href: string) {
       ></script>
     )}
   </head>
-  <body>
+  <body data-community-api={SITE.communityApiUrl}>
     <!-- Persisted Animated Cosmic Starfield & Cursor Canvases (never reset on route change!) -->
     <canvas id="suisei-sky-canvas" aria-hidden="true" transition:persist="sky-canvas"></canvas>
     <div class="suisei-aurora" aria-hidden="true" transition:persist="aurora-layer"></div>
@@ -124,11 +124,40 @@ function isActive(href: string) {
               <kbd class="hdr-kbd" id="search-shortcut-kbd">Ctrl K</kbd>
             </button>
 
-            <button type="button" class="hdr-btn hdr-icon hdr-bell" id="open-subscribe" aria-label="Email Updates / Subscribe" title="Stellar Email Dispatch">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2a6 6 0 0 0-6 6v3.382c0 .406-.162.796-.45 1.082L4.3 14.694A1 1 0 0 0 5 16h14a1 1 0 0 0 .7-1.706l-1.25-1.25a1.53 1.53 0 0 1-.45-1.082V8a6 6 0 0 0-6-6Zm0 20a3 3 0 0 0 2.995-2.824L15 19h-6a3 3 0 0 0 2.824 2.995L12 22Z" />
-              </svg>
-            </button>
+            <div class="notif-wrap">
+              <button
+                type="button"
+                class="hdr-btn hdr-icon hdr-bell"
+                id="open-notif-center"
+                aria-label="Notifications"
+                aria-haspopup="true"
+                title="Notifications & Email Updates"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2a6 6 0 0 0-6 6v3.382c0 .406-.162.796-.45 1.082L4.3 14.694A1 1 0 0 0 5 16h14a1 1 0 0 0 .7-1.706l-1.25-1.25a1.53 1.53 0 0 1-.45-1.082V8a6 6 0 0 0-6-6Zm0 20a3 3 0 0 0 2.995-2.824L15 19h-6a3 3 0 0 0 2.824 2.995L12 22Z" />
+                </svg>
+                <span class="notif-badge" id="notif-badge" hidden>0</span>
+              </button>
+
+              <div class="notif-popover" id="notif-popover" role="region" aria-label="Notifications">
+                <div class="notif-head">
+                  <strong>Notifications</strong>
+                  <div class="notif-head-actions">
+                    <button type="button" class="notif-action-btn" id="notif-mark-all">Mark all read</button>
+                    <button type="button" class="notif-email-btn" id="notif-open-email">✉ Email</button>
+                  </div>
+                </div>
+                <div class="notif-tabs" role="tablist">
+                  <button type="button" class="notif-tab active" data-nf="all">All</button>
+                  <button type="button" class="notif-tab" data-nf="replies">Replies</button>
+                  <button type="button" class="notif-tab" data-nf="comments">Comments</button>
+                  <button type="button" class="notif-tab" data-nf="reactions">Reactions</button>
+                </div>
+                <div class="notif-list" id="notif-list">
+                  <div class="notif-empty">Loading…</div>
+                </div>
+              </div>
+            </div>
 
             <button
               type="button"
@@ -161,6 +190,10 @@ function isActive(href: string) {
             <a href="https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3" target="_blank" rel="noopener noreferrer">HTB ↗</a>
             <span class="foot-sep">·</span>
             <a href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">X ↗</a>
+            <span class="foot-sep">·</span>
+            <button type="button" class="foot-shimeji-btn" id="open-email-footer" title="Email Updates">✉ Email</button>
+            <span class="foot-sep">·</span>
+            <button type="button" class="foot-shimeji-btn" id="toggle-shimeji-btn" title="Toggle mini Suisei Shimeji">☄️ Shimeji</button>
           </div>
         </footer>
       </div>
@@ -218,38 +251,89 @@ function isActive(href: string) {
               <span>☄️ Oshi Notes</span>
             </div>
 
-            <form class="sub-form sub-pill-form" id="sub-email-form" action={SITE.followItAction} method="post" target="_blank" rel="noopener">
+            <form class="sub-form sub-pill-form" id="sub-email-form" novalidate>
               <label for="sub-email" class="sr-only">Email address</label>
               <input id="sub-email" name="email" type="email" placeholder="you@example.com" required />
-              <button type="submit" class="submit-btn">Subscribe ☄️</button>
+              <button type="submit" class="submit-btn" id="sub-submit-btn">Subscribe ☄️</button>
             </form>
 
             <div class="sub-celebrate-box" id="sub-celebrate-box" hidden>
               <img class="sub-celeb-gif" src="/assets/images/advice/suihi.gif" alt="Suisei cheering" loading="lazy" />
               <div class="sub-celeb-copy">
                 <strong>Subscribed! Otsumachi!! 💙☄️</strong>
-                <span>Check the follow.it tab to confirm your email.</span>
+                <span id="sub-celeb-email">You're on the list for new posts.</span>
               </div>
-              <button type="button" class="sub-firework-btn" id="sub-firework-again">🎆 Encore</button>
+              <button type="button" class="sub-firework-btn" id="sub-firework-again" title="More fireworks!">🎆</button>
+            </div>
+
+            <div class="sub-farewell-box" id="sub-farewell-box" hidden>
+              <img class="sub-celeb-gif" src="/assets/wah.gif" alt="Suisei waving goodbye" loading="lazy" />
+              <div class="sub-celeb-copy">
+                <strong>See you under the stars again 💙</strong>
+                <span id="sub-farewell-email">Unsubscribed cleanly. Come back anytime!</span>
+              </div>
             </div>
 
             <div class="sub-foot">
-              <span>via follow.it</span>
-              <a href="https://follow.it/suiikawaii" target="_blank" rel="noopener noreferrer">Manage ↗</a>
+              <span>Direct Email</span>
+              <div class="sub-foot-links">
+                <button type="button" class="sub-unsub-btn" id="sub-unsub-btn">Unsubscribe</button>
+                <span class="foot-sep">·</span>
+                <a href="/rss.xml" target="_blank" rel="noopener noreferrer">RSS ↗</a>
+                <span class="foot-sep">·</span>
+                <a href="https://follow.it/suiikawaii" target="_blank" rel="noopener noreferrer">follow.it ↗</a>
+              </div>
             </div>
           </div>
 
-          <div class="sub-model-col" aria-hidden="true">
+          <div class="sub-model-col" id="sub-model-tap" role="button" tabindex="0" title="Tap Sui-chan!">
             <div class="sub-model-halo"></div>
             <img
               class="sub-suisei-model"
               id="sub-suisei-model"
               src="https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_05.png"
-              alt=""
+              alt="Hoshimachi Suisei"
               loading="lazy"
             />
+            <div class="sub-stage-floor" aria-hidden="true"></div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Persisted Full-Screen 3-Column Holodule Schedule Wall Modal -->
+    <div class="modal-backdrop centered" id="holo-wall-modal" transition:persist="holo-wall-modal" role="dialog" aria-modal="true" aria-label="Full Hololive Schedule Wall">
+      <div class="modal-dialog hw-dialog">
+        <div class="hw-head">
+          <div class="hw-brand">
+            <span class="star-mark">☄️</span>
+            <strong>Hololive Full Schedule</strong>
+            <span class="hw-meta" id="hw-meta">Loading…</span>
+          </div>
+          <div class="hw-head-right">
+            <input type="search" id="hw-search" class="hw-search" placeholder="Filter talent or title…" />
+            <button type="button" class="dialog-close hw-close" id="close-holo-wall" aria-label="Close">&times;</button>
+          </div>
+        </div>
+        <div class="hw-filters">
+          <div class="hw-filter-group">
+            <button type="button" class="branch-pill active" data-hw-branch="all">All</button>
+            <button type="button" class="branch-pill b-jp" data-hw-branch="JP">JP</button>
+            <button type="button" class="branch-pill b-en" data-hw-branch="EN">EN</button>
+            <button type="button" class="branch-pill b-id" data-hw-branch="ID">ID</button>
+            <button type="button" class="branch-pill b-regloss" data-hw-branch="ReGLOSS">ReGLOSS</button>
+            <button type="button" class="branch-pill b-flowglow" data-hw-branch="FLOW GLOW">FLOW GLOW</button>
+            <button type="button" class="branch-pill b-asobi" data-hw-branch="Asobi">Asobi★</button>
+          </div>
+          <div class="hw-filter-group">
+            <button type="button" class="chip active" data-hw-state="all">All</button>
+            <button type="button" class="chip chip-live" data-hw-state="live">● Live</button>
+            <button type="button" class="chip chip-up" data-hw-state="upcoming">⏳ Soon</button>
+            <button type="button" class="chip chip-end" data-hw-state="ended">📼 Ended</button>
+            <button type="button" class="chip chip-mem" data-hw-state="member">👑 Member</button>
+          </div>
+        </div>
+        <div class="hw-grid" id="hw-grid"></div>
       </div>
     </div>
 
@@ -302,6 +386,9 @@ function isActive(href: string) {
           </div>
 
           <div class="dock-controls">
+            <div class="dock-viz" id="dock-viz" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
             <button type="button" class="dock-btn dock-like" id="dock-like-btn" aria-label="Like song" title="Like / Favorite song">♡</button>
             <button type="button" class="dock-btn" id="dock-prev-btn" aria-label="Previous song" title="Previous">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
@@ -414,6 +501,8 @@ function isActive(href: string) {
           document.body.classList.remove('modal-open');
           document.getElementById('search-modal')?.classList.remove('open');
           document.getElementById('subscribe-modal')?.classList.remove('open');
+          document.getElementById('holo-wall-modal')?.classList.remove('open');
+          document.getElementById('notif-popover')?.classList.remove('open');
           document.getElementById('img-lightbox')?.classList.remove('open');
           // Escape closes Theater mode cleanly (leaves floating PiP untouched unless clicked ✕)
           if (document.getElementById('holo-media-shell')?.classList.contains('mode-theater')) {
@@ -452,28 +541,45 @@ function isActive(href: string) {
             searchInput.addEventListener('input', (e) => renderResults(e.target.value));
           }
 
-          // 3. Subscribe Modal bindings + Fireworks & Suisei Celebration on Submit!
-          const openSubBtn = document.getElementById('open-subscribe');
+          // 3. Direct In-Page Email Subscribe / Unsubscribe Modal + Fireworks & Farewell SFX!
+          const openSubFooter = document.getElementById('open-email-footer');
           const closeSubBtn = document.getElementById('close-subscribe');
           const subModal = document.getElementById('subscribe-modal');
           const subDialog = document.getElementById('sub-dialog');
           const subForm = document.getElementById('sub-email-form');
+          const subEmailInput = document.getElementById('sub-email');
+          const subSubmitBtn = document.getElementById('sub-submit-btn');
           const subCeleb = document.getElementById('sub-celebrate-box');
+          const subCelebEmail = document.getElementById('sub-celeb-email');
+          const subFarewell = document.getElementById('sub-farewell-box');
+          const subFarewellEmail = document.getElementById('sub-farewell-email');
+          const subUnsubBtn = document.getElementById('sub-unsub-btn');
           const subModel = document.getElementById('sub-suisei-model');
+          const subModelTap = document.getElementById('sub-model-tap');
           const subAva = document.getElementById('sub-ava-img');
           const subEncore = document.getElementById('sub-firework-again');
+          const SUB_EMAIL_KEY = 'sui-sub-email-v1';
 
-          if (openSubBtn && !openSubBtn.dataset.bound) {
-            openSubBtn.dataset.bound = '1';
-            openSubBtn.addEventListener('click', () => {
-              document.body.classList.add('modal-open');
-              subModal?.classList.add('open');
-              subDialog?.classList.remove('is-celebrating');
-              if (subCeleb) subCeleb.hidden = true;
-              if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_05.png';
-              if (subAva) subAva.src = '/assets/wah.gif';
-              window.suiseiSfx?.play('modal');
-            });
+          function openSubscribeModal() {
+            document.body.classList.add('modal-open');
+            subModal?.classList.add('open');
+            subDialog?.classList.remove('is-celebrating', 'is-farewell');
+            if (subCeleb) subCeleb.hidden = true;
+            if (subFarewell) subFarewell.hidden = true;
+            if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_05.png';
+            if (subAva) subAva.src = '/assets/wah.gif';
+            try {
+              const saved = localStorage.getItem(SUB_EMAIL_KEY);
+              if (saved && subEmailInput && !subEmailInput.value) subEmailInput.value = saved;
+            } catch {}
+            window.suiseiSfx?.play('modal');
+            setTimeout(() => subEmailInput?.focus(), 40);
+          }
+          window.openSubscribeModal = openSubscribeModal;
+
+          if (openSubFooter && !openSubFooter.dataset.bound) {
+            openSubFooter.dataset.bound = '1';
+            openSubFooter.addEventListener('click', openSubscribeModal);
           }
           if (closeSubBtn && !closeSubBtn.dataset.bound) {
             closeSubBtn.dataset.bound = '1';
@@ -485,16 +591,77 @@ function isActive(href: string) {
           }
           if (subForm && !subForm.dataset.bound) {
             subForm.dataset.bound = '1';
-            subForm.addEventListener('submit', () => {
-              subDialog?.classList.add('is-celebrating');
-              if (subCeleb) subCeleb.hidden = false;
-              if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_01.png';
-              if (subAva) subAva.src = '/assets/wink.gif';
-              const rect = subDialog?.getBoundingClientRect();
-              const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-              const cy = rect ? rect.top + rect.height * 0.35 : window.innerHeight * 0.35;
-              window.launchSuiseiFireworks?.(cx, cy, 7);
-              window.suiseiSfx?.play('celebrate');
+            subForm.addEventListener('submit', async (e) => {
+              e.preventDefault();
+              const entered = (subEmailInput?.value || '').trim().toLowerCase();
+              if (!entered || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entered)) {
+                subEmailInput?.focus();
+                subEmailInput?.setAttribute('placeholder', 'Please enter a valid email…');
+                window.suiseiSfx?.play('unpop');
+                return;
+              }
+              if (subSubmitBtn) { subSubmitBtn.disabled = true; subSubmitBtn.textContent = 'Joining…'; }
+              try {
+                const res = await window.suiseiCommunity?.subscribe(entered);
+                try { localStorage.setItem(SUB_EMAIL_KEY, entered); } catch {}
+                subDialog?.classList.remove('is-farewell');
+                subDialog?.classList.add('is-celebrating');
+                if (subFarewell) subFarewell.hidden = true;
+                if (subCeleb) subCeleb.hidden = false;
+                if (subCelebEmail) {
+                  subCelebEmail.textContent = res?.mode === 'local'
+                    ? `${entered} is subscribed!`
+                    : `${entered} is subscribed — welcome email sent!`;
+                }
+                if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_01.png';
+                if (subAva) subAva.src = '/assets/wink.gif';
+                const rect = subDialog?.getBoundingClientRect();
+                const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+                const cy = rect ? rect.top + rect.height * 0.35 : window.innerHeight * 0.35;
+                window.launchSuiseiFireworks?.(cx, cy, 7);
+                window.suiseiSfx?.play('celebrate');
+              } catch (err) {
+                if (subCeleb) subCeleb.hidden = true;
+                if (subFarewell) subFarewell.hidden = false;
+                if (subFarewellEmail) subFarewellEmail.textContent = err?.message || 'Could not subscribe right now.';
+              } finally {
+                if (subSubmitBtn) { subSubmitBtn.disabled = false; subSubmitBtn.textContent = 'Subscribe ☄️'; }
+              }
+            });
+          }
+          if (subUnsubBtn && !subUnsubBtn.dataset.bound) {
+            subUnsubBtn.dataset.bound = '1';
+            subUnsubBtn.addEventListener('click', async () => {
+              let targetEmail = (subEmailInput?.value || '').trim().toLowerCase();
+              if (!targetEmail) {
+                try { targetEmail = localStorage.getItem(SUB_EMAIL_KEY) || ''; } catch {}
+              }
+              if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+                subEmailInput?.focus();
+                if (subEmailInput) subEmailInput.placeholder = 'Enter your email to unsubscribe…';
+                window.suiseiSfx?.play('unpop');
+                return;
+              }
+              try {
+                await window.suiseiCommunity?.unsubscribe(targetEmail);
+                try { localStorage.removeItem(SUB_EMAIL_KEY); } catch {}
+              } catch {}
+              subDialog?.classList.remove('is-celebrating');
+              subDialog?.classList.add('is-farewell');
+              if (subCeleb) subCeleb.hidden = true;
+              if (subFarewell) subFarewell.hidden = false;
+              if (subFarewellEmail) subFarewellEmail.textContent = `Unsubscribed ${targetEmail}. Come back anytime!`;
+              if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_04.png';
+              if (subAva) subAva.src = '/assets/wah.gif';
+              window.launchFarewellStars?.();
+              window.suiseiSfx?.play('farewell');
+            });
+          }
+          if (subModelTap && !subModelTap.dataset.bound) {
+            subModelTap.dataset.bound = '1';
+            subModelTap.addEventListener('click', (e) => {
+              window.burstSparklesAt?.(e.clientX, e.clientY, 18);
+              window.suiseiSfx?.play('model');
             });
           }
           if (subEncore && !subEncore.dataset.bound) {
@@ -638,6 +805,10 @@ function isActive(href: string) {
       })();
     </script>
 
+    <!-- Persisted Live Messenger-Style Notification Toasts -->
+    <div class="sui-toast-stack" id="sui-notif-toast-stack" aria-live="polite" transition:persist="toast-stack"></div>
+
     <script defer src="/assets/js/suisei-effects.js"></script>
+    <script defer src="/assets/js/suisei-community.js"></script>
   </body>
 </html>

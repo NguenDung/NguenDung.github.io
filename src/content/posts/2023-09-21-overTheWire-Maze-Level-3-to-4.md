@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 4
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "elf-internals", "ghidra"]
+tags: ["overthewire", "reverse-engineering", "pwn", "elf-internals", "ghidra", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze4.html"
 comments: true
 readingTime: 3

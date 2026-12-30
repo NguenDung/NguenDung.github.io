@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 8
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli"]
+tags: ["overthewire", "linux", "bash-cli", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit8.html"
 comments: true
 readingTime: 2

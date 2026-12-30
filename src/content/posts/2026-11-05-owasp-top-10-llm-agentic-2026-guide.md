@@ -5,7 +5,7 @@ pubDate: "2026-11-05"
 slug: "owasp-top-10-llm-agentic-2026-guide"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "ai-security", "owasp-llm", "ai-agents", "red-team"]
+tags: ["playbook", "ai-security", "owasp-llm", "ai-agents", "red-team", "ssrf", "sql-injection"]
 featured: true
 comments: true
 readingTime: 13

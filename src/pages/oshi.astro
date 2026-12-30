@@ -1,16 +1,26 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { getInitialFeeds, getSuiseiMusic } from '../lib/feeds';
-import { SUISEI_OUTFITS, VINYL_ALBUMS, SUISEI_MILESTONES, STELLAR_FORTUNES } from '../data/suisei';
+import { getInitialFeeds, getSuiseiMusic, formatVnTime } from '../lib/feeds';
+import {
+  SUISEI_OUTFITS,
+  VINYL_ALBUMS,
+  SUISEI_MILESTONES,
+  STELLAR_FORTUNES,
+  SUISEI_PROFILE,
+  SUISEI_CONCERTS,
+  SUISEI_SOUNDBOARD,
+} from '../data/suisei';
 
-const merchItems = getInitialFeeds().merch;
+const feeds = getInitialFeeds();
+const merchItems = feeds.merch;
+const newsItems = feeds.news;
 const totalTracks = getSuiseiMusic().playlists.reduce((sum, p) => sum + p.tracks.length, 0);
 const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
 ---
 
 <BaseLayout
   title="Hoshiyomi Shrine ☄️"
-  description="Dedicated Hoshimachi Suisei (星街すいせい) shrine: 8 official outfits, spinning vinyl discography, live official merch, Budokan career timeline, and Stellar Fortune Gacha."
+  description="Hoshimachi Suisei (星街すいせい) Wikipedia & live shrine: profile, solo concerts, live updates, soundboard, 8 outfits, vinyl discography, official merch, and Omikuji."
 >
   <!-- Shrine Hero Banner -->
   <section class="shrine-banner holo-card animate-in">
@@ -49,17 +59,104 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
         <a href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer">𝕏 @suisei_hosimati ↗</a>
         <a href="https://open.spotify.com/artist/726WiFmWkohzodUxK3XjHX" target="_blank" rel="noopener noreferrer">🎧 Spotify ↗</a>
         <a href="https://shop.hololivepro.com/en/collections/hoshimachisuisei" target="_blank" rel="noopener noreferrer">🛍️ Official Shop ↗</a>
+        <a href="https://hololive.hololivepro.com/en/talents/hoshimachi-suisei/" target="_blank" rel="noopener noreferrer">✦ Official Profile ↗</a>
       </div>
     </div>
   </section>
 
-  <!-- 1. Interactive 8-Outfit Official Standing Gallery -->
-  <section class="section-block animate-in" style="--delay: 40ms;">
+  <!-- 1. Suisei Wikipedia: Idol Profile & Dossier -->
+  <section class="section-block animate-in" style="--delay: 25ms;">
+    <div class="section-header">
+      <h2>Idol Profile</h2>
+    </div>
+    <div class="wiki-dossier-grid holo-card">
+      {SUISEI_PROFILE.map((row) => (
+        <div class="wiki-row">
+          <span class="wiki-k">{row.k}</span>
+          <span class="wiki-v">{row.v}</span>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- 2. Live Updates & Solo Live Concerts -->
+  <section class="section-block animate-in" style="--delay: 45ms;">
+    <div class="section-header">
+      <h2>Live Updates &amp; Concerts</h2>
+      <a class="section-more" href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer">𝕏 @suisei_hosimati ↗</a>
+    </div>
+
+    <div class="wiki-two-col">
+      <!-- Auto-Updated Official News & Releases Feed -->
+      <div class="wiki-panel holo-card">
+        <div class="wiki-panel-head">
+          <h3>Latest Updates</h3>
+          <span class="wiki-live-pill">● Auto-Synced</span>
+        </div>
+        <div class="wiki-news-list">
+          {newsItems.length > 0 ? newsItems.map((n) => (
+            <a class="wiki-news-item" href={n.url} target="_blank" rel="noopener noreferrer">
+              <div class="wn-top">
+                <span class:list={['wn-badge', n.kind === 'Concert' ? 'gold' : n.kind === 'Release' ? 'pink' : 'cyan']}>{n.kind}</span>
+                <span class="wn-meta">{n.source}{n.date ? ` · ${formatVnTime(n.date)}` : ''}</span>
+              </div>
+              <div class="wn-title">{n.title}</div>
+            </a>
+          )) : (
+            <div class="agenda-empty">Syncing latest Hoshimachi Suisei updates…</div>
+          )}
+        </div>
+      </div>
+
+      <!-- Major Solo Live Concerts Archive -->
+      <div class="wiki-panel holo-card">
+        <div class="wiki-panel-head">
+          <h3>Solo Live Concerts</h3>
+        </div>
+        <div class="concert-list">
+          {SUISEI_CONCERTS.map((c) => (
+            <div class="concert-item" style={`--c-accent: ${c.accent};`}>
+              <div class="ci-head">
+                <strong class="ci-name">{c.name}</strong>
+                <span class="ci-year">{c.year}</span>
+              </div>
+              <div class="ci-venue">{c.venue}</div>
+              <p class="ci-note">{c.note}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Hoshiyomi Soundboard -->
+  <section class="section-block animate-in" style="--delay: 60ms;">
+    <div class="section-header">
+      <h2>Soundboard</h2>
+    </div>
+    <div class="soundboard-grid" id="shrine-soundboard">
+      {SUISEI_SOUNDBOARD.map((b) => (
+        <button
+          type="button"
+          class="sb-btn holo-card"
+          data-sfx={b.sfx}
+          data-fw={b.fireworks ? '1' : '0'}
+          data-meteor={b.meteor ? '1' : '0'}
+          data-penlight={b.penlight ? '1' : '0'}
+        >
+          {b.label}
+        </button>
+      ))}
+    </div>
+  </section>
+
+  <!-- 4. Interactive 8-Outfit Official Standing Gallery -->
+  <section class="section-block animate-in" style="--delay: 75ms;">
     <div class="section-header">
       <h2>Wardrobe</h2>
     </div>
     <div class="wardrobe-showcase holo-card">
-      <div class="wardrobe-stage">
+      <div class="wardrobe-stage" id="shrine-model-tap" role="button" tabindex="0" title="Tap Sui-chan!">
         <div class="model-halo" aria-hidden="true"></div>
         <img
           id="shrine-outfit-img"
@@ -93,8 +190,8 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
     </div>
   </section>
 
-  <!-- 2. Spinning Vinyl Discography -->
-  <section class="section-block animate-in" style="--delay: 70ms;">
+  <!-- 5. Spinning Vinyl Discography -->
+  <section class="section-block animate-in" style="--delay: 95ms;">
     <div class="section-header">
       <h2>Discography</h2>
     </div>
@@ -123,8 +220,8 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
     </div>
   </section>
 
-  <!-- 3. Stellar Fortune Omikuji Gacha -->
-  <section class="section-block animate-in" style="--delay: 95ms;">
+  <!-- 6. Stellar Fortune Omikuji Gacha -->
+  <section class="section-block animate-in" style="--delay: 110ms;">
     <div class="section-header">
       <h2>Omikuji</h2>
     </div>
@@ -137,7 +234,7 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
       </div>
       <div class="omikuji-actions">
         <button type="button" class="omikuji-draw-btn" id="omikuji-draw-btn">
-          ✨ Draw Stellar Fortune
+          ✨ Draw Fortune
         </button>
         <button
           type="button"
@@ -152,11 +249,11 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
     </div>
   </section>
 
-  <!-- 4. Official Suisei Merch & Goods -->
+  <!-- 7. Live Official Suisei Merch (Expanded with Price & Availability) -->
   {merchItems.length > 0 && (
-    <section class="section-block animate-in" style="--delay: 120ms;">
+    <section class="section-block animate-in" style="--delay: 125ms;">
       <div class="section-header">
-        <h2>Merch</h2>
+        <h2>Merch ({merchItems.length})</h2>
         <div class="section-links">
           <a class="section-more" href="https://shop.hololivepro.com/en/collections/hoshimachisuisei" target="_blank" rel="noopener noreferrer">
             Hololive Shop ↗
@@ -173,11 +270,12 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
             <div class="merch-thumb-wrap">
               <img src={item.image} alt={item.title} loading="lazy" />
               <span class:list={['merch-badge', item.isSolo && 'is-solo']}>{item.badge}</span>
+              {item.available === false && <span class="merch-stock sold">Sold Out</span>}
             </div>
             <div class="merch-body">
               <div class="merch-title">{item.title}</div>
               <div class="merch-foot">
-                <span>hololive Official Shop</span>
+                <span class="merch-price">{item.price || 'Official Shop'}</span>
                 <span class="merch-go">View ↗</span>
               </div>
             </div>
@@ -187,7 +285,7 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
     </section>
   )}
 
-  <!-- 5. Constellation Career Timeline (2018 -> 2025 Budokan) -->
+  <!-- 8. Constellation Career Timeline -->
   <section class="section-block animate-in" style="--delay: 145ms;">
     <div class="section-header">
       <h2>Timeline</h2>
@@ -238,6 +336,23 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
             if (eraEl) eraEl.textContent = o.era;
             window.burstSparklesAt?.(e.clientX, e.clientY, 18);
             window.suiseiSfx?.play('outfit');
+          });
+        });
+
+        document.getElementById('shrine-model-tap')?.addEventListener('click', (e) => {
+          window.burstSparklesAt?.(e.clientX, e.clientY, 22);
+          window.suiseiSfx?.play('model');
+        });
+
+        // Soundboard buttons
+        document.querySelectorAll('#shrine-soundboard .sb-btn').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            const sfx = btn.getAttribute('data-sfx') || 'chime';
+            window.suiseiSfx?.play(sfx);
+            if (btn.getAttribute('data-fw') === '1') window.launchSuiseiFireworks?.(e.clientX, e.clientY, 5);
+            else if (btn.getAttribute('data-meteor') === '1') window.triggerCometShower?.();
+            else if (btn.getAttribute('data-penlight') === '1') window.togglePenlightMode?.();
+            else window.burstSparklesAt?.(e.clientX, e.clientY, 18);
           });
         });
 
@@ -299,9 +414,6 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
           if (vid) window.suiseiDeck?.playById?.(vid, `${song} — Hoshimachi Suisei`);
           window.burstSparklesAt?.(e.clientX, e.clientY, 16);
         });
-
-        document.getElementById('shrine-penlight-btn')?.addEventListener('click', () => window.togglePenlightMode?.());
-        document.getElementById('shrine-meteor-btn')?.addEventListener('click', () => window.triggerCometShower?.());
       }
 
       if (!window.__suiShrineBound) {

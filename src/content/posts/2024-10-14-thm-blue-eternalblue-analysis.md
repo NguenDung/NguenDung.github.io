@@ -7,7 +7,7 @@ category: "Linux"
 series: "tryhackme"
 seriesOrder: 12
 difficulty: "Intermediate"
-tags: ["tryhackme", "networking", "blue-team", "recon"]
+tags: ["tryhackme", "networking", "blue-team", "recon", "linux", "nmap"]
 officialUrl: "https://tryhackme.com/room/blue"
 comments: true
 readingTime: 5

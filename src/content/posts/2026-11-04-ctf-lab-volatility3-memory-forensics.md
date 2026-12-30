@@ -7,7 +7,7 @@ category: "Forensics"
 series: "ctf-labs"
 seriesOrder: 4
 difficulty: "Intermediate"
-tags: ["ctf-labs", "forensics", "disk-memory", "recon"]
+tags: ["ctf-labs", "forensics", "disk-memory", "recon", "volatility", "threat-hunting"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

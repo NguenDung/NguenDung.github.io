@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "picoctf"
 seriesOrder: 66
 difficulty: "Beginner"
-tags: ["picoctf", "reverse-engineering", "encoding"]
+tags: ["picoctf", "reverse-engineering", "encoding", "ctf"]
 comments: true
 readingTime: 4
 ---

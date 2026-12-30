@@ -8,7 +8,7 @@ series: "maze"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "elf-internals", "anti-debugging"]
+tags: ["overthewire", "reverse-engineering", "pwn", "elf-internals", "anti-debugging", "gdb", "buffer-overflow"]
 comments: true
 readingTime: 3
 ---

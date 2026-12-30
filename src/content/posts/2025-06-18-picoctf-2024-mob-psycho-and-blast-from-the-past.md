@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 74
 difficulty: "Intermediate"
-tags: ["picoctf", "forensics", "steganography", "encoding"]
+tags: ["picoctf", "forensics", "steganography", "encoding", "mobile-security"]
 comments: true
 readingTime: 4
 ---

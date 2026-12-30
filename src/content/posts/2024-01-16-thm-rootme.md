@@ -7,7 +7,7 @@ category: "Web"
 series: "tryhackme"
 seriesOrder: 7
 difficulty: "Beginner"
-tags: ["tryhackme", "web", "file-upload", "suid", "priv-esc"]
+tags: ["tryhackme", "web", "file-upload", "suid", "priv-esc", "nmap", "ssh"]
 officialUrl: "https://tryhackme.com/room/rrootme"
 comments: true
 readingTime: 4

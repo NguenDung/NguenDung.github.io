@@ -7,7 +7,7 @@ category: "Linux"
 series: "hackthebox"
 seriesOrder: 1
 difficulty: "Beginner"
-tags: ["hackthebox", "networking", "recon", "linux"]
+tags: ["hackthebox", "networking", "recon", "linux", "nmap", "ssh"]
 officialUrl: "https://app.hackthebox.com/starting-point"
 comments: true
 readingTime: 4

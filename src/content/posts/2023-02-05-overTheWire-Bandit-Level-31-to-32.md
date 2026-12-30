@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 32
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "git", "networking", "priv-esc"]
+tags: ["overthewire", "linux", "bash-cli", "git", "networking", "priv-esc", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit32.html"
 comments: true
 readingTime: 2

@@ -7,7 +7,7 @@ category: "Crypto"
 series: "picoctf"
 seriesOrder: 34
 difficulty: "Intermediate"
-tags: ["picoctf", "crypto", "xor", "sockets", "automation"]
+tags: ["picoctf", "crypto", "xor", "sockets", "automation", "pwntools", "aes"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

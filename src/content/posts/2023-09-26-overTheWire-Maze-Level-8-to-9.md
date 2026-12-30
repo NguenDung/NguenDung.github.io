@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 9
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "ctf"]
+tags: ["overthewire", "reverse-engineering", "ctf", "ssh", "shellcode"]
 officialUrl: "https://overthewire.org/wargames/maze/maze9.html"
 comments: true
 readingTime: 2

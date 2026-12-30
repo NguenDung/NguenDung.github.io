@@ -8,7 +8,7 @@ series: "manpage"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "linux", "elf-internals", "race-condition"]
+tags: ["overthewire", "pwn", "linux", "elf-internals", "race-condition", "ssh"]
 comments: true
 readingTime: 3
 ---

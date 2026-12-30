@@ -7,7 +7,7 @@ category: "Linux"
 series: "tryhackme"
 seriesOrder: 10
 difficulty: "Intermediate"
-tags: ["tryhackme", "linux", "suid", "priv-esc", "networking"]
+tags: ["tryhackme", "linux", "suid", "priv-esc", "networking", "nmap", "ssh"]
 officialUrl: "https://tryhackme.com/room/kenobi"
 comments: true
 readingTime: 5

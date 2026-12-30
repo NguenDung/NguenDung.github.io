@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "ctf-labs"
 seriesOrder: 8
 difficulty: "Beginner"
-tags: ["ctf-labs", "reverse-engineering", "ghidra", "elf-internals"]
+tags: ["ctf-labs", "reverse-engineering", "ghidra", "elf-internals", "gdb"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

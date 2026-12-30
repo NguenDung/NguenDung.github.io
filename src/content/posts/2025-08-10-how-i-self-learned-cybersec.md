@@ -5,7 +5,7 @@ pubDate: "2026-04-12"
 slug: "how-i-self-learned-cybersec"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "red-team", "ctf", "linux", "web"]
+tags: ["playbook", "red-team", "ctf", "linux", "web", "burp-suite", "wireshark"]
 comments: true
 readingTime: 10
 ---

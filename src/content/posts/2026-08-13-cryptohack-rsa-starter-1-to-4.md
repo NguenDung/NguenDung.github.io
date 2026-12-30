@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 13
 difficulty: "Beginner"
-tags: ["cryptohack", "crypto", "rsa", "modular-arithmetic"]
+tags: ["cryptohack", "crypto", "rsa", "modular-arithmetic", "ssh"]
 officialUrl: "https://cryptohack.org/"
 comments: true
 readingTime: 3

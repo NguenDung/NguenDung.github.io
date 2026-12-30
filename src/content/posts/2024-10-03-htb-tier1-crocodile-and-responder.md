@@ -7,7 +7,7 @@ category: "Web"
 series: "hackthebox"
 seriesOrder: 4
 difficulty: "Beginner"
-tags: ["hackthebox", "web", "lfi-rfi", "networking", "blue-team"]
+tags: ["hackthebox", "web", "lfi-rfi", "networking", "blue-team", "active-directory"]
 officialUrl: "https://app.hackthebox.com/starting-point"
 comments: true
 readingTime: 5

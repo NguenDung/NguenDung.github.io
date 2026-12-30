@@ -7,7 +7,7 @@ category: "Crypto"
 series: "picoctf"
 seriesOrder: 16
 difficulty: "Beginner"
-tags: ["picoctf", "crypto", "encoding", "automation", "ctf"]
+tags: ["picoctf", "crypto", "encoding", "automation", "ctf", "rsa"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 4

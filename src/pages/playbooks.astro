@@ -37,7 +37,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
     {playbooks.map((post) => {
       const pb = getPlaybookBadge(post.data.slug, post.data.tags);
       return (
-        <a class="playbook-item holo-card" href={`/posts/${post.data.slug}/`}>
+        <a class="playbook-item holo-card" data-tone={pb.tone} href={`/posts/${post.data.slug}/`}>
           <span class:list={['pb-domain', pb.tone]}>{pb.label}</span>
           <span class="playbook-item-title">{post.data.title}</span>
           <p class="playbook-item-desc">{post.data.description}</p>

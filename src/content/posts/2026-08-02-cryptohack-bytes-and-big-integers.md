@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 2
 difficulty: "Beginner"
-tags: ["cryptohack", "crypto", "encoding", "rsa"]
+tags: ["cryptohack", "crypto", "encoding", "rsa", "diffie-hellman"]
 officialUrl: "https://cryptohack.org/"
 comments: true
 readingTime: 3

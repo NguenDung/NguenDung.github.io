@@ -8,7 +8,7 @@ series: "bandit"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "ssh", "networking", "git"]
+tags: ["overthewire", "linux", "bash-cli", "ssh", "networking", "git", "cron"]
 comments: true
 readingTime: 5
 ---

@@ -7,7 +7,7 @@ category: "Web"
 series: "hackthebox"
 seriesOrder: 5
 difficulty: "Intermediate"
-tags: ["hackthebox", "web", "cookies-sessions", "auth-bypass", "priv-esc"]
+tags: ["hackthebox", "web", "cookies-sessions", "auth-bypass", "priv-esc", "idor"]
 officialUrl: "https://app.hackthebox.com/starting-point"
 comments: true
 readingTime: 5

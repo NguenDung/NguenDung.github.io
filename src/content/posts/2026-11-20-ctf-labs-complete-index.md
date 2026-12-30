@@ -1,6 +1,6 @@
 ---
 title: "CTF Field Labs — Complete Tooling & Forensics Index"
-description: "Complete index of 15 practical CTF field labs and cheat sheets covering Wireshark, stego triage, Sleuth Kit, Volatility 3, ELF/x86-64, GDB/pwndbg, Ghidra, Pwntools, JWTs, Git forensics, and crypto audits."
+description: "Complete master index of all 19 CTF Field Labs & tooling guides — organized cleanly with difficulty badges, categories, and direct walkthrough links."
 pubDate: "2026-07-28"
 slug: "ctf-labs-complete-index"
 category: "Linux"
@@ -8,55 +8,75 @@ series: "ctf-labs"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["ctf-labs", "ctf", "forensics", "reverse-engineering", "crypto", "linux"]
+tags: ["ctf-labs", "ctf", "forensics", "reverse-engineering", "crypto", "linux", "wireshark"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4
 ---
 
-# CTF Field Labs — Complete Tooling & Forensics Index
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **19** CTF Field Labs & tooling guides. Every post below is linked directly and grouped cleanly for fast study and review.
 
-Halloo **SuiiKawaii** dessu!! This is my personal **CTF Field Labs** reference deck — 15 battle-tested command sheets and analytical workflows I pull up during live CTFs and security reviews!! 🗣️🔥🔥
+![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
 
-![Suisei Field Labs](/assets/images/automation/sui.gif)
+---
 
-## What's Inside (15 Practical Field Labs)
+- **Total entries indexed:** **19** write-ups
+- **Track archive page:** [Browse in Series View](/series/ctf-labs/)
+- **Updated:** Synced across the full 400-post 2023–2026 blog archive
 
-- 🧪 **Wireshark & tshark Display Filters Cheat Sheet**
-  [Read post →](/posts/ctf-lab-wireshark-display-filters/) — Practical network forensics field guide: high-signal Wireshark & tshark filters for HTTP, DNS, TLS SNI, TCP stream reconstruction, and object carving.
-- 🧪 **Image & Audio Steganography Triage Checklist**
-  [Read post →](/posts/ctf-lab-steganography-triage-workflow/) — Structured forensics checklist for CTF stego challenges: mapping file, exiftool, strings, binwalk, zsteg, steghide, and spectrogram checks by file type.
-- 🧪 **Disk Image Analysis with The Sleuth Kit**
-  [Read post →](/posts/ctf-lab-sleuthkit-disk-forensics/) — Read-only Linux disk forensics field guide: partitioning with mmls, filesystem listing with fls, inode extraction with icat, and timeline generation with mactime.
-- 🧪 **Memory Dump Forensics with Volatility 3**
-  [Read post →](/posts/ctf-lab-volatility3-memory-forensics/) — Hands-on Volatility 3 memory analysis reference: inspecting OS info, process trees, command lines, network sockets, and dumping process memory in CTFs.
-- 🧪 **ELF Internals, Sections, PLT & GOT Explained**
-  [Read post →](/posts/ctf-lab-elf-headers-and-dynamic-linking/) — Binary analysis reference explaining ELF headers, segments vs sections, lazy dynamic linking through PLT/GOT, and checksec mitigations.
-- 🧪 **x86-64 Calling Convention & Stack Frame Anatomy**
-  [Read post →](/posts/ctf-lab-x86-64-calling-convention-and-stack/) — Clear reference for System V AMD64 ABI registers (RDI, RSI, RDX, RCX, R8, R9), prologue/epilogue stack frames, and 16-byte RSP alignment.
-- 🧪 **GDB & pwndbg Essential Commands Reference**
-  [Read post →](/posts/ctf-lab-gdb-pwndbg-quickstart/) — High-speed dynamic debugging cheat sheet for GDB and pwndbg: breakpoints, memory inspection, cyclic patterns, vmmap, and heap visualization.
-- 🧪 **Ghidra Static Analysis & Decompiler Workflow**
-  [Read post →](/posts/ctf-lab-ghidra-static-analysis-workflow/) — Practical reverse engineering workflow in Ghidra: renaming variables, retyping structs, tracing cross-references (XREFs), and fixing decompiled arrays.
-- 🧪 **Python Pwntools & Socket Automation Patterns**
-  [Read post →](/posts/ctf-lab-pwntools-automation-patterns/) — Reusable Python pwntools templates for CTF remote challenges: packing 32/64-bit integers, clean recvuntil parsing, and local vs remote toggling.
-- 🧪 **HTTP Reconnaissance & curl Power Flags**
-  [Read post →](/posts/ctf-lab-http-headers-and-curl-recon/) — Web AppSec field guide to curl power options: inspecting headers, cookies, redirects, custom HTTP verbs, JSON requests, and response timing.
-- 🧪 **JSON Web Token (JWT) Structure & Auditing Notes**
-  [Read post →](/posts/ctf-lab-jwt-anatomy-and-auditing/) — AppSec guide explaining JWT header/payload/signature Base64URL anatomy, decoding tokens safely in Python, and common verification pitfalls to check.
-- 🧪 **Blue Team Log Triage with grep, awk, sort & jq**
-  [Read post →](/posts/ctf-lab-blue-team-log-analysis-awk-jq/) — Defensive log analysis field guide: slicing Apache/Nginx access logs and JSON cloud logs with grep, awk, uniq -c, and jq to spot anomalies rapidly.
-- 🧪 **Complete Git Forensics & Secret Recovery Guide**
-  [Read post →](/posts/ctf-lab-git-repository-forensics/) — Comprehensive Git forensics reference covering commits, branches, tags, stashes, reflogs, and dangling blob objects inside .git/objects.
-- 🧪 **RSA Weakness & Parameter Audit Checklist**
-  [Read post →](/posts/ctf-lab-rsa-audit-checklist/) — Quick decision tree for auditing textbook RSA parameters (N, e, c) in CTF crypto challenges: small e, shared prime gcd, Fermat close primes, and Wiener.
-- 🧪 **Comparing AES Modes: ECB, CBC, CTR & GCM**
-  [Read post →](/posts/ctf-lab-aes-aead-modes-compared/) — Practical cryptography field comparison of AES block & stream modes: nonce reuse risks, padding errors, and why AEAD (AES-GCM / ChaCha20-Poly1305) is the modern standard.
+## Forensics (4)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [CTF Field Lab — Wireshark & tshark Display Filters Cheat Sheet](/posts/ctf-lab-wireshark-display-filters/) | Beginner | `#ctf-labs` `#forensics` `#wireshark` `#networking` |
+| 2 | [CTF Field Lab — Image & Audio Steganography Triage Checklist](/posts/ctf-lab-steganography-triage-workflow/) | Beginner | `#ctf-labs` `#forensics` `#steganography` `#bash-cli` |
+| 3 | [CTF Field Lab — Disk Image Analysis with The Sleuth Kit](/posts/ctf-lab-sleuthkit-disk-forensics/) | Intermediate | `#ctf-labs` `#forensics` `#disk-memory` `#linux` |
+| 4 | [CTF Field Lab — Memory Dump Forensics with Volatility 3](/posts/ctf-lab-volatility3-memory-forensics/) | Intermediate | `#ctf-labs` `#forensics` `#disk-memory` `#recon` |
+
+## Reverse Engineering (4)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [CTF Field Lab — ELF Internals, Sections, PLT & GOT Explained](/posts/ctf-lab-elf-headers-and-dynamic-linking/) | Intermediate | `#ctf-labs` `#reverse-engineering` `#elf-internals` `#pwn` |
+| 2 | [CTF Field Lab — x86-64 Calling Convention & Stack Frame Anatomy](/posts/ctf-lab-x86-64-calling-convention-and-stack/) | Beginner | `#ctf-labs` `#reverse-engineering` `#pwn` `#gdb` |
+| 3 | [CTF Field Lab — Ghidra Static Analysis & Decompiler Workflow](/posts/ctf-lab-ghidra-static-analysis-workflow/) | Beginner | `#ctf-labs` `#reverse-engineering` `#ghidra` `#elf-internals` |
+| 4 | [CTF Field Lab — Automating Binary Triage with Ghidra Headless & Python](/posts/ctf-lab-ghidra-headless-scripting-automation/) | Intermediate | `#ctf-labs` `#ghidra` `#reverse-engineering` `#automation` |
+
+## Pwn (2)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [CTF Field Lab — GDB & pwndbg Essential Commands Reference](/posts/ctf-lab-gdb-pwndbg-quickstart/) | Beginner | `#ctf-labs` `#pwn` `#gdb` `#reverse-engineering` |
+| 2 | [CTF Field Lab — Python Pwntools & Socket Automation Patterns](/posts/ctf-lab-pwntools-automation-patterns/) | Intermediate | `#ctf-labs` `#pwn` `#sockets` `#automation` |
+
+## Web (3)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [CTF Field Lab — HTTP Reconnaissance & curl Power Flags](/posts/ctf-lab-http-headers-and-curl-recon/) | Beginner | `#ctf-labs` `#web` `#http` `#recon` |
+| 2 | [CTF Field Lab — JSON Web Token (JWT) Structure & Auditing Notes](/posts/ctf-lab-jwt-anatomy-and-auditing/) | Intermediate | `#ctf-labs` `#web` `#cookies-sessions` `#encoding` |
+| 3 | [CTF Field Lab — Writing Automated Security Regression Tests in CI](/posts/ctf-lab-automated-security-regression-testing/) | Beginner | `#ctf-labs` `#automation` `#cicd-security` `#api-security` |
+
+## Linux (4)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [CTF Field Lab — Blue Team Log Triage with grep, awk, sort & jq](/posts/ctf-lab-blue-team-log-analysis-awk-jq/) | Beginner | `#ctf-labs` `#linux` `#bash-cli` `#forensics` |
+| 2 | [CTF Field Lab — Complete Git Forensics & Secret Recovery Guide](/posts/ctf-lab-git-repository-forensics/) | Intermediate | `#ctf-labs` `#linux` `#git` `#forensics` |
+| 3 | [CTF Field Lab — Auditing Active Directory Attack Paths with Graph Analysis](/posts/ctf-lab-ad-graph-defense-and-bloodhound-auditing/) | Intermediate | `#ctf-labs` `#active-directory` `#blue-team` `#recon` |
+| 4 | [CTF Field Lab — Rootless Containers, Dropped Capabilities & Seccomp Profiles](/posts/ctf-lab-rootless-containers-and-seccomp-hardening/) | Intermediate | `#ctf-labs` `#docker` `#seccomp` `#cloud-security` |
+
+## Crypto (2)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [CTF Field Lab — RSA Weakness & Parameter Audit Checklist](/posts/ctf-lab-rsa-audit-checklist/) | Intermediate | `#ctf-labs` `#crypto` `#rsa` `#modular-arithmetic` |
+| 2 | [CTF Field Lab — Comparing AES Modes: ECB, CBC, CTR & GCM](/posts/ctf-lab-aes-aead-modes-compared/) | Intermediate | `#ctf-labs` `#crypto` `#aes` `#xor` |
 
 ---
 
 ## Thanks for reading!
 
-Until next time — **Otsumachi!!** 💖☄️✨
+Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

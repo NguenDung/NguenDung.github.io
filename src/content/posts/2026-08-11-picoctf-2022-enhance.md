@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 12
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "bash-cli", "recon", "automation"]
+tags: ["picoctf", "forensics", "bash-cli", "recon", "automation", "xss"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

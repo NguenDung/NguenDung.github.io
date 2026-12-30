@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 5
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "ghidra", "gdb", "crypto"]
+tags: ["overthewire", "reverse-engineering", "ghidra", "gdb", "crypto", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze5.html"
 comments: true
 readingTime: 1

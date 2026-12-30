@@ -7,7 +7,7 @@ category: "Pwn"
 series: "ctf-labs"
 seriesOrder: 7
 difficulty: "Beginner"
-tags: ["ctf-labs", "pwn", "gdb", "reverse-engineering"]
+tags: ["ctf-labs", "pwn", "gdb", "reverse-engineering", "x86-64", "heap", "mitigations"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

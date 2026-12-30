@@ -137,6 +137,70 @@ async function fetchSuiseiRssMap() {
   return { map, list };
 }
 
+async function fetchSuiseiStreamsTab() {
+  const streams = [];
+  const seen = new Set();
+  try {
+    const res = await fetch(`https://www.youtube.com/channel/${SUISEI_CHANNEL_ID}/streams`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return streams;
+    const html = await res.text();
+    const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+    if (!m) return streams;
+    const data = JSON.parse(m[1]);
+
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (n.lockupViewModel && n.lockupViewModel.contentId) {
+        const lm = n.lockupViewModel;
+        const vid = String(lm.contentId);
+        if (vid.length !== 11 || seen.has(vid)) return;
+        const title = String(lm.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
+        if (!title) return;
+        const isFreeChat = /フリーチャット|free\s*chat/i.test(title);
+        const rows = lm.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+        const parts = rows
+          .flatMap((row) => (row.metadataParts || []).map((p) => p.text?.content || ''))
+          .filter(Boolean);
+        const metaText = parts.join(' · ');
+        const isLive = /\bwatching\b/i.test(metaText);
+        const isUpcoming = /\bwaiting\b|Scheduled for/i.test(metaText);
+        if (isFreeChat && !isLive) return;
+
+        seen.add(vid);
+        const relLabel =
+          parts.find((p) => /Streamed|Scheduled|watching|waiting|ago/i.test(p)) ||
+          parts[parts.length - 1] ||
+          '';
+        const isMember = isMembersOnlyTitle(title) || /Members only/i.test(metaText);
+
+        streams.push({
+          vid,
+          title,
+          url: `https://www.youtube.com/watch?v=${vid}`,
+          start: '',
+          relLabel: relLabel.replace(/^Streamed\s+/i, ''),
+          thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          isLive,
+          isMember,
+          status: isLive ? 'live' : isUpcoming ? 'upcoming' : 'ended',
+        });
+      }
+      if (Array.isArray(n)) n.forEach(walk);
+      else Object.values(n).forEach(walk);
+    };
+    walk(data);
+  } catch (e) {
+    console.warn('Suisei /streams tab fetch failed:', e.message);
+  }
+  return streams.slice(0, 24);
+}
+
 async function probeSuiseiLiveRealtime() {
   try {
     const res = await fetch(`https://www.youtube.com/channel/${SUISEI_CHANNEL_ID}/live`, {
@@ -344,7 +408,7 @@ async function fetchHololiveVideos(streamVids = new Set()) {
 
 async function fetchSuiseiMerch() {
   try {
-    const res = await fetch('https://shop.hololivepro.com/en/collections/hoshimachisuisei/products.json?limit=12', {
+    const res = await fetch('https://shop.hololivepro.com/en/collections/hoshimachisuisei/products.json?limit=18', {
       headers: { 'User-Agent': 'SuiiKawaiiBlog/2.2' },
       signal: AbortSignal.timeout(9000),
     });
@@ -353,19 +417,23 @@ async function fetchSuiseiMerch() {
     const products = Array.isArray(data?.products) ? data.products : [];
     return products
       .filter((p) => p?.title && p?.handle && p?.images?.[0]?.src)
-      .slice(0, 8)
+      .slice(0, 14)
       .map((p) => {
         const title = String(p.title).trim();
         let badge = 'Official Goods';
         if (/blu-ray|bd/i.test(title)) badge = 'Blu-ray';
         else if (/anniversary|fes\./i.test(title)) badge = 'Anniversary';
         else if (/live|supernova|concert/i.test(title)) badge = 'Live Goods';
-        else if (/plush|mascot|friends/i.test(title)) badge = 'Plush / Mascot';
+        else if (/plush|mascot|friends/i.test(title)) badge = 'Plush';
         else if (/records|album|cd|vinyl/i.test(title)) badge = 'Music / CD';
         else if (/badge|acrylic|charm/i.test(title)) badge = 'Collector';
 
         const rawImg = String(p.images[0].src);
         const image = rawImg.includes('?') ? `${rawImg}&width=540` : `${rawImg}?width=540`;
+        const v0 = Array.isArray(p.variants) ? p.variants[0] : null;
+        const rawPrice = v0?.price ? Number(v0.price) : 0;
+        const price = rawPrice > 0 ? (rawPrice >= 100 ? `¥${Math.round(rawPrice).toLocaleString()}` : `$${rawPrice.toFixed(2)}`) : '';
+        const available = Array.isArray(p.variants) ? p.variants.some((v) => v?.available !== false) : true;
 
         return {
           id: String(p.id),
@@ -373,15 +441,65 @@ async function fetchSuiseiMerch() {
           url: `https://shop.hololivepro.com/en/products/${p.handle}`,
           image,
           badge,
+          price,
+          available,
           isSolo: /hoshimachi|suisei|supernova/i.test(title),
         };
       })
       .sort((a, b) => (a.isSolo !== b.isSolo ? (a.isSolo ? -1 : 1) : 0))
-      .slice(0, 6);
+      .slice(0, 12);
   } catch (e) {
     console.warn('Suisei merch fetch failed:', e.message);
     return [];
   }
+}
+
+async function fetchSuiseiNews(suiseiRssList = []) {
+  const items = [];
+  const seen = new Set();
+
+  // 1. Official Hololive News mentioning Hoshimachi Suisei / MGO
+  try {
+    const res = await fetch('https://hololive.hololivepro.com/en/wp-json/wp/v2/news?search=Hoshimachi+Suisei&per_page=6', {
+      headers: { 'User-Agent': 'SuiiKawaiiBlog/2.2' },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (res.ok) {
+      const posts = await res.json();
+      if (Array.isArray(posts)) {
+        for (const p of posts) {
+          const title = decodeXml(String(p?.title?.rendered || '').replace(/<[^>]+>/g, '').trim());
+          const url = String(p?.link || '');
+          if (!title || !url || seen.has(url)) continue;
+          seen.add(url);
+          items.push({
+            title,
+            url,
+            date: String(p?.date || ''),
+            source: 'hololive News',
+            kind: /concert|live|tour|budokan|fes/i.test(title) ? 'Concert' : 'News',
+          });
+        }
+      }
+    }
+  } catch {}
+
+  // 2. Recent Suisei YouTube releases / announcements from RSS
+  for (const r of suiseiRssList.slice(0, 6)) {
+    if (r.isFreeChat || seen.has(r.url)) continue;
+    seen.add(r.url);
+    items.push({
+      title: r.title,
+      url: r.url,
+      date: r.published,
+      source: 'YouTube',
+      kind: r.isShort ? 'Short' : /official|mv|music video|album|live/i.test(r.title) ? 'Release' : 'Stream',
+    });
+  }
+
+  return items
+    .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
+    .slice(0, 10);
 }
 
 async function fetchCtfs() {
@@ -565,8 +683,9 @@ async function fetchAllOfficialAlbumsAndSingles() {
 
 async function main() {
   const onlyFeeds = process.argv.includes('--feeds-only');
-  const [suiseiRss, realtimeProbe, ctfs, merch] = await Promise.all([
+  const [suiseiRss, suiseiTabStreams, realtimeProbe, ctfs, merch] = await Promise.all([
     fetchSuiseiRssMap(),
+    fetchSuiseiStreamsTab(),
     probeSuiseiLiveRealtime(),
     fetchCtfs(),
     fetchSuiseiMerch(),
@@ -577,10 +696,31 @@ async function main() {
     realtimeProbe
   );
 
-  // Add Suisei's recent non-short uploads/archives from RSS to Suisei's own box (so her Watch Room always has fresh VODs!)
+  // Merge Holodule + YouTube /streams tab (up to 24 real streams!) + recent RSS fallback
   const suiseiSeen = new Set(suiseiStreams.map((s) => s.vid));
   const suiseiRecent = [...suiseiStreams];
+
+  for (const item of suiseiTabStreams) {
+    if (suiseiSeen.has(item.vid)) {
+      const hit = suiseiRecent.find((s) => s.vid === item.vid);
+      if (hit) {
+        if (!hit.relLabel && item.relLabel) hit.relLabel = item.relLabel;
+        if (item.title && hit.title === '星街すいせい Stream / Live') hit.title = item.title;
+        if (item.isMember) hit.isMember = true;
+      }
+      continue;
+    }
+    const rssHit = suiseiRss.map.get(item.vid);
+    suiseiSeen.add(item.vid);
+    suiseiRecent.push({
+      ...item,
+      start: rssHit?.published || item.start || '',
+    });
+    if (suiseiRecent.length >= 24) break;
+  }
+
   for (const item of suiseiRss.list) {
+    if (suiseiRecent.length >= 24) break;
     if (suiseiSeen.has(item.vid) || item.isShort || item.isFreeChat) continue;
     suiseiSeen.add(item.vid);
     suiseiRecent.push({
@@ -592,15 +732,15 @@ async function main() {
       isLive: false,
       status: 'ended',
     });
-    if (suiseiRecent.length >= 6) break;
   }
 
   const streamVidSet = new Set([
     ...suiseiRecent.map((s) => s.vid),
     ...hololiveStreams.map((s) => s.vid),
   ]);
-  const [videos] = await Promise.all([
+  const [videos, news] = await Promise.all([
     fetchHololiveVideos(streamVidSet),
+    fetchSuiseiNews(suiseiRss.list),
     enrichStreamsWithOembed(suiseiRecent),
     enrichStreamsWithOembed(hololiveStreams),
   ]);
@@ -608,6 +748,15 @@ async function main() {
   const memberCount = hololiveStreams.filter((s) => s.isMember).length + suiseiRecent.filter((s) => s.isMember).length;
 
   fs.mkdirSync('public', { recursive: true });
+  let prevFeeds = {};
+  try {
+    prevFeeds = JSON.parse(fs.readFileSync('public/feeds.json', 'utf8'));
+  } catch {}
+
+  const finalMerch = merch.length > 0 ? merch : (Array.isArray(prevFeeds.merch) ? prevFeeds.merch : []);
+  const finalNews = news.length > 0 ? news : (Array.isArray(prevFeeds.news) ? prevFeeds.news : []);
+  const finalCtfs = ctfs.length > 0 ? ctfs : (Array.isArray(prevFeeds.ctfs) ? prevFeeds.ctfs : []);
+
   const feedsPayload = {
     updatedAt: new Date().toISOString(),
     suisei: {
@@ -616,8 +765,9 @@ async function main() {
     },
     hololive: hololiveStreams,
     videos,
-    ctfs,
-    merch,
+    ctfs: finalCtfs,
+    merch: finalMerch,
+    news: finalNews,
   };
   fs.writeFileSync('public/feeds.json', JSON.stringify(feedsPayload, null, 2), 'utf8');
 

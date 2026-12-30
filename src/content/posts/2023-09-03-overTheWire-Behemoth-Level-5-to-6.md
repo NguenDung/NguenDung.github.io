@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 6
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "networking", "sockets", "ltrace-strace"]
+tags: ["overthewire", "pwn", "networking", "sockets", "ltrace-strace", "gdb", "nmap"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth6.html"
 comments: true
 readingTime: 2

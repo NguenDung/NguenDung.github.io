@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "ctf-labs"
 seriesOrder: 6
 difficulty: "Beginner"
-tags: ["ctf-labs", "reverse-engineering", "pwn", "gdb", "elf-internals"]
+tags: ["ctf-labs", "reverse-engineering", "pwn", "gdb", "elf-internals", "x86-64"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

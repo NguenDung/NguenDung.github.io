@@ -7,7 +7,7 @@ category: "Crypto"
 series: "krypton"
 seriesOrder: 1
 difficulty: "Beginner"
-tags: ["overthewire", "crypto", "encoding"]
+tags: ["overthewire", "crypto", "encoding", "ssh"]
 officialUrl: "https://overthewire.org/wargames/krypton/krypton0.html"
 comments: true
 readingTime: 1

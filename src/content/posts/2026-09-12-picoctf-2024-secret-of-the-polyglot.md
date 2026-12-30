@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 1
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "polyglot", "ctf"]
+tags: ["picoctf", "forensics", "polyglot", "ctf", "ssh", "steganography"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "formulaone"
 seriesOrder: 6
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "networking", "sockets", "rop", "mitigations"]
+tags: ["overthewire", "pwn", "networking", "sockets", "rop", "mitigations", "ssh"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone6.html"
 comments: true
 readingTime: 2

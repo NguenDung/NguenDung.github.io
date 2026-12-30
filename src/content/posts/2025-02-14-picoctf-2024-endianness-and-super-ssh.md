@@ -7,7 +7,7 @@ category: "Linux"
 series: "picoctf"
 seriesOrder: 73
 difficulty: "Beginner"
-tags: ["picoctf", "encoding", "ssh", "bash-cli", "linux"]
+tags: ["picoctf", "encoding", "ssh", "bash-cli", "linux", "x86-64"]
 comments: true
 readingTime: 3
 ---

@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 25
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "networking"]
+tags: ["overthewire", "linux", "bash-cli", "networking", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit25.html"
 comments: true
 readingTime: 2

@@ -5,7 +5,7 @@ pubDate: "2023-02-14"
 slug: "wsl-linux-starter"
 category: "Playbooks"
 difficulty: "Beginner"
-tags: ["playbook", "linux", "lab-setup", "bash-cli"]
+tags: ["playbook", "linux", "lab-setup", "bash-cli", "burp-suite", "wireshark", "nmap"]
 comments: true
 readingTime: 6
 ---

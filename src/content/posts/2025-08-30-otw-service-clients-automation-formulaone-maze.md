@@ -5,7 +5,7 @@ pubDate: "2025-11-04"
 slug: "otw-service-clients-automation-formulaone-maze"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "automation", "sockets", "networking", "pwn"]
+tags: ["playbook", "automation", "sockets", "networking", "pwn", "wireshark", "pwntools"]
 featured: true
 comments: true
 readingTime: 7

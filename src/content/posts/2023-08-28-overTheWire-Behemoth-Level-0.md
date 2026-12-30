@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 0
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "linux", "ssh"]
+tags: ["overthewire", "pwn", "linux", "ssh", "suid"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth0.html"
 comments: true
 readingTime: 2

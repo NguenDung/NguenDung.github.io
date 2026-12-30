@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 24
 difficulty: "Intermediate"
-tags: ["picoctf", "forensics", "encoding", "recon"]
+tags: ["picoctf", "forensics", "encoding", "recon", "docker"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

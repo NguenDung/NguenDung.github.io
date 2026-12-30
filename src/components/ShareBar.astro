@@ -2,134 +2,91 @@
 interface Props {
   title: string;
   url: string;
+  slug?: string;
 }
-const { title, url } = Astro.props;
+const { title, url, slug } = Astro.props;
 const qTitle = encodeURIComponent(title);
 const qUrl = encodeURIComponent(url);
-const postKey = new URL(url).pathname;
+const postSlug = slug || new URL(url).pathname.replace(/^\/posts\/|\/+$/g, '');
 
-const REACTIONS = [
+const FB_REACTIONS = [
+  { key: 'like', emoji: '👍', label: 'Like' },
+  { key: 'love', emoji: '❤️', label: 'Love' },
   { key: 'stellar', emoji: '☄️', label: 'Stellar' },
   { key: 'fire', emoji: '🔥', label: 'Fire' },
-  { key: 'brain', emoji: '🧠', label: 'Helpful' },
-  { key: 'otsumachi', emoji: '💙', label: 'Otsumachi' },
+  { key: 'haha', emoji: '😆', label: 'Haha' },
+  { key: 'wow', emoji: '😮', label: 'Wow' },
 ];
 ---
 
-<section class="engage-card" data-post-key={postKey}>
-  <div class="react-row">
-    <div class="react-head">
-      <span class="react-title">Reactions</span>
+<section class="fb-engage-card" data-post-slug={postSlug} data-post-title={title}>
+  <!-- Facebook-Style Live Reaction & Comment Counter Row -->
+  <div class="fb-stats-row">
+    <div class="fb-react-summary" id="fb-react-summary">
+      <span class="fb-react-empty">Be the first to react ☄️</span>
     </div>
-    <div class="react-buttons">
-      {REACTIONS.map((r) => (
-        <button type="button" class="react-pill" data-react-key={r.key} aria-pressed="false">
-          <span class="react-emoji">{r.emoji}</span>
-          <span class="react-label">{r.label}</span>
-          <span class="react-cnt" data-react-cnt={r.key}>0</span>
-        </button>
-      ))}
-    </div>
+    <a class="fb-cmt-stat" href="#comments">
+      <span id="fb-cmt-stat-cnt">0</span> comments
+    </a>
   </div>
 
-  <div class="share-bar">
-    <span class="share-label">Share</span>
+  <!-- Facebook-Style 3-Button Social Action Bar (Like + Hover Reaction Dock · Comment · Share Popover) -->
+  <div class="fb-action-bar">
+    <div class="fb-react-wrap" id="fb-react-wrap">
+      <div class="fb-react-dock" role="menu" aria-label="Choose a reaction">
+        {FB_REACTIONS.map((r) => (
+          <button
+            type="button"
+            class="fb-dock-btn"
+            data-fb-react={r.key}
+            title={r.label}
+            aria-label={r.label}
+          >
+            <span class="fb-dock-em">{r.emoji}</span>
+            <span class="fb-dock-tip">{r.label}</span>
+          </button>
+        ))}
+      </div>
 
-    <button type="button" class="share-pill share-copy-btn" data-copy-url={url}>
-      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v12h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 14H8V7h11v12z"/></svg>
-      <span class="copy-txt">Copy</span>
+      <button type="button" class="fb-act-btn" id="fb-react-main-btn" aria-pressed="false">
+        <span class="fb-act-ic" id="fb-react-main-ic">👍</span>
+        <span id="fb-react-main-lbl">Like</span>
+      </button>
+    </div>
+
+    <button type="button" class="fb-act-btn" id="fb-focus-cmt-btn">
+      <span class="fb-act-ic">💬</span>
+      <span>Comment</span>
     </button>
 
-    <a class="share-pill" href={`https://twitter.com/intent/tweet?url=${qUrl}&text=${qTitle}&via=suii_kawaii`} target="_blank" rel="noopener noreferrer">
-      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M3 3h4.6l5 6.7L18.4 3H21l-7.6 9.6L21 21h-4.6l-5.4-7.1L5.6 21H3l8-10.1L3 3z"/></svg>
-      <span>X</span>
-    </a>
+    <div class="fb-share-wrap">
+      <button type="button" class="fb-act-btn" id="fb-share-toggle" aria-haspopup="true">
+        <span class="fb-act-ic">↗</span>
+        <span>Share</span>
+      </button>
 
-    <a class="share-pill" href={`https://www.facebook.com/sharer/sharer.php?u=${qUrl}`} target="_blank" rel="noopener noreferrer">
-      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M13 22v-8h3l.5-4H13V7.5c0-1.1.3-1.8 1.9-1.8H17V2.1C16.5 2 15.3 2 14 2c-3 0-5 1.8-5 5.1V10H6v4h3v8h4z"/></svg>
-      <span>Facebook</span>
-    </a>
-
-    <a class="share-pill" href={`https://www.threads.net/intent/post?text=${qTitle}%20${qUrl}`} target="_blank" rel="noopener noreferrer">
-      <span>@ Threads</span>
-    </a>
-
-    <a class="share-pill" href={`https://www.reddit.com/submit?url=${qUrl}&title=${qTitle}`} target="_blank" rel="noopener noreferrer">
-      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M22 12.3c0-1-1-1.9-2.1-1.9-.6 0-1.1.2-1.5.6-1.5-.9-3.5-1.4-5.7-1.5l.7-3.4 2.4.5a1.5 1.5 0 1 0 .2-1l-3.2-.7a.6.6 0 0 0-.7.5l-.8 3.9c-2.2 0-4.1.6-5.6 1.5a2 2 0 0 0-1.6-.6C2.9 10.4 2 11.3 2 12.3c0 .8.4 1.4 1 1.8-.1.3-.1.5-.1.8 0 3 4 5.4 9 5.4s9-2.4 9-5.4c0-.3 0-.6-.1-.8.6-.4 1-.9 1-1.8zM8.7 14.8c-.8 0-1.4-.6-1.4-1.3s.6-1.3 1.4-1.3 1.4.6 1.4 1.3-.6 1.3-1.4 1.3zm6.7 2.1c-1 .7-2.6 1.1-3.9 1.1s-2.9-.4-3.9-1.1a.5.5 0 1 1 .6-.8c.8.6 2.1.9 3.3.9s2.5-.3 3.3-.9a.5.5 0 1 1 .6.8zm.9-2.1c-.8 0-1.4-.6-1.4-1.3s.6-1.3 1.4-1.3 1.4.6 1.4 1.3-.6 1.3-1.4 1.3z"/></svg>
-      <span>Reddit</span>
-    </a>
+      <div class="fb-share-pop" id="fb-share-pop" role="menu">
+        <button type="button" class="fb-share-item share-copy-btn" data-copy-url={url}>
+          <span>🔗</span>
+          <span class="copy-txt">Copy link</span>
+        </button>
+        <a class="fb-share-item" href={`https://www.facebook.com/sharer/sharer.php?u=${qUrl}`} target="_blank" rel="noopener noreferrer">
+          <span>f</span>
+          <span>Facebook</span>
+        </a>
+        <a class="fb-share-item" href={`https://twitter.com/intent/tweet?url=${qUrl}&text=${qTitle}&via=suii_kawaii`} target="_blank" rel="noopener noreferrer">
+          <span>𝕏</span>
+          <span>Post on X</span>
+        </a>
+        <a class="fb-share-item" href={`https://www.threads.net/intent/post?text=${qTitle}%20${qUrl}`} target="_blank" rel="noopener noreferrer">
+          <span>@</span>
+          <span>Threads</span>
+        </a>
+        <a class="fb-share-item" href={`https://www.reddit.com/submit?url=${qUrl}&title=${qTitle}`} target="_blank" rel="noopener noreferrer">
+          <span>r/</span>
+          <span>Reddit</span>
+        </a>
+      </div>
+    </div>
   </div>
 </section>
-
-<script is:inline>
-  (() => {
-    function initEngageBar() {
-      const card = document.querySelector('.engage-card');
-      if (!card || card.dataset.bound) return;
-      card.dataset.bound = '1';
-
-      const postKey = card.getAttribute('data-post-key') || location.pathname;
-      const storeKey = `sui-react:${postKey}`;
-      let saved = {};
-      try {
-        const raw = JSON.parse(localStorage.getItem(storeKey) || '{}');
-        // Normalize any legacy counts > 1 to a clean toggle state (1 or 0)
-        for (const [k, v] of Object.entries(raw)) {
-          if (v) saved[k] = 1;
-        }
-      } catch {}
-
-      card.querySelectorAll('.react-pill').forEach((btn) => {
-        const k = btn.getAttribute('data-react-key');
-        const cntEl = btn.querySelector('.react-cnt');
-
-        const syncBtn = () => {
-          const active = Boolean(saved[k]);
-          btn.classList.toggle('reacted', active);
-          btn.setAttribute('aria-pressed', String(active));
-          if (cntEl) cntEl.textContent = active ? '1' : '0';
-        };
-        syncBtn();
-
-        btn.addEventListener('click', (e) => {
-          if (saved[k]) {
-            delete saved[k];
-            window.suiseiSfx?.play('unpop');
-          } else {
-            saved[k] = 1;
-            window.burstSparklesAt?.(e.clientX, e.clientY, 14);
-            window.suiseiSfx?.play('pop');
-          }
-          try { localStorage.setItem(storeKey, JSON.stringify(saved)); } catch {}
-          syncBtn();
-          btn.classList.remove('pop');
-          void btn.offsetWidth;
-          btn.classList.add('pop');
-        });
-      });
-
-      card.querySelectorAll('.share-copy-btn').forEach((btn) => {
-        btn.addEventListener('click', async (e) => {
-          const u = btn.getAttribute('data-copy-url') || location.href;
-          const txt = btn.querySelector('.copy-txt');
-          try {
-            await navigator.clipboard.writeText(u);
-            btn.classList.add('copied');
-            if (txt) txt.textContent = 'Copied';
-            window.burstSparklesAt?.(e.clientX, e.clientY, 12);
-            setTimeout(() => {
-              btn.classList.remove('copied');
-              if (txt) txt.textContent = 'Copy';
-            }, 1500);
-          } catch {}
-        });
-      });
-    }
-
-    if (!window.__suiEngageBound) {
-      window.__suiEngageBound = true;
-      document.addEventListener('astro:page-load', initEngageBar);
-    }
-    initEngageBar();
-  })();
-</script>

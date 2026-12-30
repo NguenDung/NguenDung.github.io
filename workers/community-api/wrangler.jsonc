@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "suiikawaii-community-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-30",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "SITE_URL": "https://nguendung.github.io",
+    "OWNER_NAME": "SuiiKawaii",
+    "OWNER_EMAIL": "tiendungnguyen29112005@gmail.com",
+    "FROM_EMAIL": "SuiiKawaii Blog <onboarding@resend.dev>"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "suiikawaii-community",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ]
+}

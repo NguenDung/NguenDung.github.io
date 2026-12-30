@@ -8,7 +8,7 @@ series: "leviathan"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "priv-esc", "suid", "ltrace-strace"]
+tags: ["overthewire", "linux", "priv-esc", "suid", "ltrace-strace", "threat-hunting", "ssh"]
 comments: true
 readingTime: 3
 ---

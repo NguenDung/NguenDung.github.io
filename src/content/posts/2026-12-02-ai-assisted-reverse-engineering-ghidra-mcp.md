@@ -5,7 +5,7 @@ pubDate: "2026-12-02"
 slug: "ai-assisted-reverse-engineering-ghidra-mcp"
 category: "Playbooks"
 difficulty: "Advanced"
-tags: ["playbook", "ai-security", "reverse-engineering", "ghidra", "mcp", "ai-agents"]
+tags: ["playbook", "ai-security", "reverse-engineering", "ghidra", "mcp", "ai-agents", "gdb"]
 featured: false
 comments: true
 readingTime: 12

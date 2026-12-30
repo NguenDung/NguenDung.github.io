@@ -8,7 +8,7 @@ series: "behemoth"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "buffer-overflow", "format-string", "priv-esc"]
+tags: ["overthewire", "pwn", "buffer-overflow", "format-string", "priv-esc", "gdb", "suid"]
 comments: true
 readingTime: 3
 ---

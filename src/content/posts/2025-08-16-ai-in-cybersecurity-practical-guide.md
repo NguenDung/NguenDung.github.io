@@ -5,7 +5,7 @@ pubDate: "2026-09-18"
 slug: "ai-in-cybersecurity-practical-guide"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "ai-security", "red-team", "automation"]
+tags: ["playbook", "ai-security", "red-team", "automation", "yara", "sigma", "threat-hunting"]
 comments: true
 readingTime: 11
 ---

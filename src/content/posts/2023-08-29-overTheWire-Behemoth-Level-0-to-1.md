@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 1
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "reverse-engineering", "ltrace-strace", "suid"]
+tags: ["overthewire", "pwn", "reverse-engineering", "ltrace-strace", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth1.html"
 comments: true
 readingTime: 2

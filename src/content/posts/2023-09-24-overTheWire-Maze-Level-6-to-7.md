@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 7
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "elf-internals"]
+tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "elf-internals", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze7.html"
 comments: true
 readingTime: 2

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "manpage"
 seriesOrder: 4
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "linux", "race-condition", "elf-internals"]
+tags: ["overthewire", "pwn", "linux", "race-condition", "elf-internals", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/manpage/manpage4.html"
 comments: true
 readingTime: 2

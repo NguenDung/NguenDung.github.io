@@ -8,7 +8,7 @@ series: "formulaone"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "networking", "sockets", "automation"]
+tags: ["overthewire", "pwn", "networking", "sockets", "automation", "gdb", "rop"]
 comments: true
 readingTime: 3
 ---

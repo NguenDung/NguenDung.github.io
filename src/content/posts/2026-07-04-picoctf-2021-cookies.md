@@ -7,7 +7,7 @@ category: "Web"
 series: "picoctf"
 seriesOrder: 60
 difficulty: "Beginner"
-tags: ["picoctf", "web", "cookies-sessions", "automation"]
+tags: ["picoctf", "web", "cookies-sessions", "automation", "csrf"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

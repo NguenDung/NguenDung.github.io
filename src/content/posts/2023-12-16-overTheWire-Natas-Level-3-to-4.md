@@ -7,7 +7,7 @@ category: "Web"
 series: "natas"
 seriesOrder: 4
 difficulty: "Intermediate"
-tags: ["overthewire", "web", "http", "auth-bypass"]
+tags: ["overthewire", "web", "http", "auth-bypass", "burp-suite"]
 officialUrl: "https://overthewire.org/wargames/natas/natas4.html"
 comments: true
 readingTime: 1

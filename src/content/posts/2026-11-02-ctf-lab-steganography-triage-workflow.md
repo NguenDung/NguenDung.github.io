@@ -7,7 +7,7 @@ category: "Forensics"
 series: "ctf-labs"
 seriesOrder: 2
 difficulty: "Beginner"
-tags: ["ctf-labs", "forensics", "steganography", "bash-cli"]
+tags: ["ctf-labs", "forensics", "steganography", "bash-cli", "threat-hunting", "polyglot"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

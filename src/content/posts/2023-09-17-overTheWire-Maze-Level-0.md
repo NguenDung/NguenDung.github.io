@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 0
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "race-condition", "linux"]
+tags: ["overthewire", "reverse-engineering", "race-condition", "linux", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze0.html"
 comments: true
 readingTime: 2

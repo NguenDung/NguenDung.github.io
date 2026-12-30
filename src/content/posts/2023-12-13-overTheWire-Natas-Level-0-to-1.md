@@ -51,7 +51,7 @@ Your goal is still to view the HTML source — the password for **natas2** is hi
    <!--The password for natas2 is TguMNxKo1DSa1tujBLuZJnDUlCcUAPlI -->
 ````
 
-!\[view-source]\(/assets/images/natas/level-0-to-1/succes.jpg)
+![view-source](/assets/images/natas/level-0-to-1/succes.jpg)
 
 4. **Copy the password** exactly.
 5. **Proceed to Level 2** at [http://natas2.natas.labs.overthewire.org](http://natas2.natas.labs.overthewire.org) using:

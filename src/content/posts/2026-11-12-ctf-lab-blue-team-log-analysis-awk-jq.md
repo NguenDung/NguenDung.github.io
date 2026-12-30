@@ -7,7 +7,7 @@ category: "Linux"
 series: "ctf-labs"
 seriesOrder: 12
 difficulty: "Beginner"
-tags: ["ctf-labs", "linux", "bash-cli", "forensics", "automation"]
+tags: ["ctf-labs", "linux", "bash-cli", "forensics", "automation", "threat-hunting"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

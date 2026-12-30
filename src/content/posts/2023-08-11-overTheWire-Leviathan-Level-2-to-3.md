@@ -7,7 +7,7 @@ category: "Linux"
 series: "leviathan"
 seriesOrder: 3
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "priv-esc", "suid", "command-injection", "ltrace-strace"]
+tags: ["overthewire", "linux", "priv-esc", "suid", "command-injection", "ltrace-strace", "ssh"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan3.html"
 comments: true
 readingTime: 2

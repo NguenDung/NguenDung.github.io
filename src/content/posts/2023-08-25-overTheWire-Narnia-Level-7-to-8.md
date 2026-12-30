@@ -7,7 +7,7 @@ category: "Pwn"
 series: "narnia"
 seriesOrder: 8
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "format-string", "got-overwrite", "gdb"]
+tags: ["overthewire", "pwn", "format-string", "got-overwrite", "gdb", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/narnia/narnia8.html"
 comments: true
 readingTime: 3

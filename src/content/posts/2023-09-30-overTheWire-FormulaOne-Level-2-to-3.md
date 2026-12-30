@@ -7,7 +7,7 @@ category: "Pwn"
 series: "formulaone"
 seriesOrder: 3
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "networking", "sockets", "format-string", "automation"]
+tags: ["overthewire", "pwn", "networking", "sockets", "format-string", "automation", "pwntools"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone3.html"
 comments: true
 readingTime: 2

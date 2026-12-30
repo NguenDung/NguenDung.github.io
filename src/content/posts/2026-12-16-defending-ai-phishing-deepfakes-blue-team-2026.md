@@ -5,7 +5,7 @@ pubDate: "2026-12-16"
 slug: "defending-ai-phishing-deepfakes-blue-team-2026"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "ai-security", "blue-team", "automation", "recon"]
+tags: ["playbook", "ai-security", "blue-team", "automation", "recon", "sigma", "threat-hunting"]
 featured: false
 comments: true
 readingTime: 11

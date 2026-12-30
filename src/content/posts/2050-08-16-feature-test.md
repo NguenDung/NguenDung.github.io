@@ -5,7 +5,7 @@ pubDate: "2050-08-16"
 slug: "feature-test"
 category: "Linux"
 difficulty: "Beginner"
-tags: ["meta", "pinned"]
+tags: ["meta", "pinned", "lab-setup"]
 pinned: true
 comments: true
 readingTime: 1

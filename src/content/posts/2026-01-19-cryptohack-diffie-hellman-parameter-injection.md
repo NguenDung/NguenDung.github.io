@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 22
 difficulty: "Intermediate"
-tags: ["cryptohack", "crypto", "diffie-hellman", "modular-arithmetic"]
+tags: ["cryptohack", "crypto", "diffie-hellman", "modular-arithmetic", "aes"]
 officialUrl: "https://cryptohack.org/challenges/diffie-hellman/"
 comments: true
 readingTime: 5

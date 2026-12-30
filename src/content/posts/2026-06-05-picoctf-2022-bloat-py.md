@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "picoctf"
 seriesOrder: 49
 difficulty: "Beginner"
-tags: ["picoctf", "reverse-engineering", "xor", "automation"]
+tags: ["picoctf", "reverse-engineering", "xor", "automation", "docker"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

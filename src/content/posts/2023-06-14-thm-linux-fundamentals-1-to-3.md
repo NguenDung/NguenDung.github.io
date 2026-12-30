@@ -7,7 +7,7 @@ category: "Linux"
 series: "tryhackme"
 seriesOrder: 1
 difficulty: "Beginner"
-tags: ["tryhackme", "linux", "bash-cli", "permissions", "ssh"]
+tags: ["tryhackme", "linux", "bash-cli", "permissions", "ssh", "cron"]
 officialUrl: "https://tryhackme.com/room/linuxfundamentalspart1"
 comments: true
 readingTime: 4

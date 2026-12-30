@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 9
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "bash-cli", "encoding", "ctf"]
+tags: ["picoctf", "forensics", "bash-cli", "encoding", "ctf", "phishing", "ssh"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

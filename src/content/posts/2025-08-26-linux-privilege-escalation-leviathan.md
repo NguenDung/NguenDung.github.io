@@ -5,7 +5,7 @@ pubDate: "2024-07-22"
 slug: "linux-privilege-escalation-leviathan"
 category: "Playbooks"
 difficulty: "Advanced"
-tags: ["playbook", "priv-esc", "suid", "linux", "ltrace-strace"]
+tags: ["playbook", "priv-esc", "suid", "linux", "ltrace-strace", "sysmon", "threat-hunting"]
 featured: true
 comments: true
 readingTime: 9
@@ -409,7 +409,7 @@ Leviathan trains the exact instincts you need:
 * **Look for scheduling** hooks (cron/timers) and **misplaced secrets**.
 * **Prefer clean misconfig** over brittle exploit chains.
 
-**My series hub:** \[OverTheWire — Leviathan Overview]\(/posts/overthewire/leviathan-overview/)
+**My series hub:** [OverTheWire — Leviathan Complete Walkthrough Index](/posts/overTheWire-Leviathan-Full-Levels-Tutorial/)
 
 ---
 

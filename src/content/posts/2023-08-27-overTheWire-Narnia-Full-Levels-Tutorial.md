@@ -8,7 +8,7 @@ series: "narnia"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "buffer-overflow", "shellcode", "format-string"]
+tags: ["overthewire", "pwn", "buffer-overflow", "shellcode", "format-string", "gdb", "command-injection"]
 comments: true
 readingTime: 3
 ---

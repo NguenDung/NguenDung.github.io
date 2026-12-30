@@ -7,7 +7,7 @@ category: "Linux"
 series: "leviathan"
 seriesOrder: 6
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "priv-esc", "suid", "race-condition"]
+tags: ["overthewire", "linux", "priv-esc", "suid", "race-condition", "ssh"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan6.html"
 comments: true
 readingTime: 2

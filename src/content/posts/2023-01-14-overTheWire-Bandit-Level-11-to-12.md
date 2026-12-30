@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 12
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "encoding"]
+tags: ["overthewire", "linux", "bash-cli", "encoding", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit12.html"
 comments: true
 readingTime: 2

@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 11
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "linux", "bash-cli", "networking"]
+tags: ["picoctf", "forensics", "linux", "bash-cli", "networking", "disk-memory"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

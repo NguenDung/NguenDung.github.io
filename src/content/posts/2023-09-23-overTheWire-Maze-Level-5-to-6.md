@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 6
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "shellcode"]
+tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "shellcode", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze6.html"
 comments: true
 readingTime: 3

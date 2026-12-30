@@ -7,7 +7,7 @@ category: "Pwn"
 series: "formulaone"
 seriesOrder: 5
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "networking", "sockets", "memory-corruption", "gdb"]
+tags: ["overthewire", "pwn", "networking", "sockets", "memory-corruption", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone5.html"
 comments: true
 readingTime: 2

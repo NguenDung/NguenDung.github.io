@@ -7,7 +7,7 @@ category: "Crypto"
 series: "cryptohack"
 seriesOrder: 11
 difficulty: "Intermediate"
-tags: ["cryptohack", "crypto", "aes", "automation"]
+tags: ["cryptohack", "crypto", "aes", "automation", "xor"]
 officialUrl: "https://cryptohack.org/"
 comments: true
 readingTime: 3

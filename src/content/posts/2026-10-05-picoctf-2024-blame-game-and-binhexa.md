@@ -7,7 +7,7 @@ category: "Linux"
 series: "picoctf"
 seriesOrder: 19
 difficulty: "Beginner"
-tags: ["picoctf", "linux", "git", "networking", "encoding", "automation"]
+tags: ["picoctf", "linux", "git", "networking", "encoding", "automation", "ssh"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 4

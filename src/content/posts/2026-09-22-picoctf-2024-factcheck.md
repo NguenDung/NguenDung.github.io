@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "picoctf"
 seriesOrder: 18
 difficulty: "Intermediate"
-tags: ["picoctf", "reverse-engineering", "gdb", "ghidra", "elf-internals"]
+tags: ["picoctf", "reverse-engineering", "gdb", "ghidra", "elf-internals", "x86-64", "threat-hunting"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 4

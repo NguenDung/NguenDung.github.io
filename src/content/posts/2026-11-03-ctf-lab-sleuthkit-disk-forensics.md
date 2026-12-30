@@ -7,7 +7,7 @@ category: "Forensics"
 series: "ctf-labs"
 seriesOrder: 3
 difficulty: "Intermediate"
-tags: ["ctf-labs", "forensics", "disk-memory", "linux"]
+tags: ["ctf-labs", "forensics", "disk-memory", "linux", "ssh"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

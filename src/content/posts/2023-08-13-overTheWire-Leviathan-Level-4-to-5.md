@@ -7,7 +7,7 @@ category: "Linux"
 series: "leviathan"
 seriesOrder: 5
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "encoding", "reverse-engineering"]
+tags: ["overthewire", "linux", "encoding", "reverse-engineering", "ssh"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan5.html"
 comments: true
 readingTime: 2

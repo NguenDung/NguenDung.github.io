@@ -5,7 +5,7 @@ pubDate: "2026-11-18"
 slug: "local-private-ai-ollama-rag-cybersec"
 category: "Playbooks"
 difficulty: "Beginner"
-tags: ["playbook", "ai-security", "local-ai", "lab-setup", "automation"]
+tags: ["playbook", "ai-security", "local-ai", "lab-setup", "automation", "yara", "sigma"]
 featured: false
 comments: true
 readingTime: 11

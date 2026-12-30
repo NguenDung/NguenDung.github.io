@@ -7,7 +7,7 @@ category: "Pwn"
 series: "manpage"
 seriesOrder: 2
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "linux", "race-condition", "suid"]
+tags: ["overthewire", "pwn", "linux", "race-condition", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/manpage/manpage2.html"
 comments: true
 readingTime: 2

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 8
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "buffer-overflow", "shellcode", "gdb"]
+tags: ["overthewire", "pwn", "buffer-overflow", "shellcode", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth8.html"
 comments: true
 readingTime: 2

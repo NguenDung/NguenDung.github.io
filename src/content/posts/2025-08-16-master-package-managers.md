@@ -5,7 +5,7 @@ pubDate: "2023-07-12"
 slug: "master-package-managers"
 category: "Playbooks"
 difficulty: "Beginner"
-tags: ["playbook", "linux", "bash-cli", "lab-setup"]
+tags: ["playbook", "linux", "bash-cli", "lab-setup", "wireshark", "nmap", "x86-64"]
 comments: true
 readingTime: 6
 ---

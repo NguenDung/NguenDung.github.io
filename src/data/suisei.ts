@@ -123,6 +123,59 @@ export const SUISEI_MILESTONES: SuiseiMilestone[] = [
   },
 ];
 
+export const SUISEI_PROFILE = [
+  { k: 'Japanese Name', v: '星街すいせい (Hoshimachi Suisei)' },
+  { k: 'Agency / Gen', v: 'hololive production · Generation 0' },
+  { k: 'Debut Date', v: 'March 22, 2018 (Independent → INNK → hololive)' },
+  { k: 'Birthday / Height', v: 'March 22 · 160 cm' },
+  { k: 'Fan Name / Mark', v: '星詠み (Hoshiyomi / Stargazers) · ☄️' },
+  { k: 'Catchphrase', v: '“Sui-chan wa~ kyou mo kawaii!!” (すいちゃんはー？今日もかわいいー！)' },
+  { k: 'Major Units', v: 'Midnight Grand Orchestra · miComet · Startend · Shiraken' },
+  { k: 'Signature Milestones', v: 'First VTuber on THE FIRST TAKE · 100M+ MV (“Bibbidiba”) · Nippon Budokan Solo Live' },
+];
+
+export const SUISEI_CONCERTS = [
+  {
+    year: '2025.02',
+    name: 'SuperNova',
+    venue: 'Nippon Budokan (Tokyo)',
+    note: 'Lifelong dream solo live headlining Nippon Budokan alongside 3rd Album “SHINSEI MOKUROKU”.',
+    accent: '#fde047',
+  },
+  {
+    year: '2024.11–12',
+    name: 'Spectra of Nova',
+    venue: 'Saitama · Osaka · Fukuoka Arena Tour',
+    note: 'First nationwide solo live arena tour across Japan with live band arrangements.',
+    accent: '#38bdf8',
+  },
+  {
+    year: '2023.01',
+    name: 'Shout in Crisis',
+    venue: 'Tokyo Garden Theater',
+    note: '2nd Solo Live showcasing “Specter” with full rock band & emotional acoustic sets.',
+    accent: '#f472b6',
+  },
+  {
+    year: '2021.10',
+    name: 'STELLAR into the GALAXY',
+    venue: 'Toyosu PIT (Tokyo)',
+    note: '1st Solo Live celebrating “Still Still Stellar” — iconic live debut of “Stellar Stellar”.',
+    accent: '#a78bfa',
+  },
+];
+
+export const SUISEI_SOUNDBOARD = [
+  { label: '🍯 Hi Honey~!', sfx: 'hiHoney', burst: true },
+  { label: '💙 Ne~ne~', sfx: 'neNe', burst: true },
+  { label: '☄️ Suisuisuisui~', sfx: 'suisui', burst: true },
+  { label: '😂 Suisei Laugh', sfx: 'laugh', burst: true },
+  { label: '🙏 TSKR', sfx: 'tskr', burst: true },
+  { label: '✨ Star Intro', sfx: 'appearing', burst: true },
+  { label: '🎆 Budokan Fireworks', sfx: 'celebrate', fireworks: true },
+  { label: '🌠 Meteor Shower', sfx: 'meteor', meteor: true },
+];
+
 export const STELLAR_FORTUNES: StellarFortune[] = [
   {
     rarity: 'SSR',

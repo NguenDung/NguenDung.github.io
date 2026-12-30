@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 3
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "priv-esc", "suid", "ltrace-strace"]
+tags: ["overthewire", "pwn", "priv-esc", "suid", "ltrace-strace", "ssh"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth3.html"
 comments: true
 readingTime: 2

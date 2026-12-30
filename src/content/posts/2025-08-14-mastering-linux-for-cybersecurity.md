@@ -5,7 +5,7 @@ pubDate: "2023-08-19"
 slug: "mastering-linux-for-cybersecurity"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "linux", "bash-cli", "permissions", "networking"]
+tags: ["playbook", "linux", "bash-cli", "permissions", "networking", "nmap", "threat-hunting"]
 comments: true
 readingTime: 10
 ---
@@ -206,7 +206,7 @@ Learning Linux commands in isolation is fine, but using them in challenges makes
 * Starts with logging in via SSH and progresses to more advanced file searching, decoding, and scripting.
 * Perfect for building the hacker mindset.
 
-📌 You can check my complete **OverTheWire Bandit walkthrough index** [here](/posts/overthewire/bandit-overview/).
+📌 You can check my complete **OverTheWire Bandit walkthrough index** [here](/posts/overTheWire-Bandit-Full-Levels-Tutorial/).
 
 <p class="back-to-top"><a href="#table-of-contents">↑ Back to top</a></p>
 

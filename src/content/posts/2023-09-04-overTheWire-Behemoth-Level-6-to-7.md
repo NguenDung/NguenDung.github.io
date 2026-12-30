@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 7
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "shellcode", "reverse-engineering", "gdb"]
+tags: ["overthewire", "pwn", "shellcode", "reverse-engineering", "gdb", "xor", "suid"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth7.html"
 comments: true
 readingTime: 3

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "manpage"
 seriesOrder: 1
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "linux", "buffer-overflow", "gdb"]
+tags: ["overthewire", "pwn", "linux", "buffer-overflow", "gdb", "ssh", "shellcode"]
 officialUrl: "https://overthewire.org/wargames/manpage/manpage1.html"
 comments: true
 readingTime: 2

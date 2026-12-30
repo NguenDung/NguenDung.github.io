@@ -7,7 +7,7 @@ category: "Web"
 series: "ctf-labs"
 seriesOrder: 11
 difficulty: "Intermediate"
-tags: ["ctf-labs", "web", "cookies-sessions", "encoding", "auth-bypass"]
+tags: ["ctf-labs", "web", "cookies-sessions", "encoding", "auth-bypass", "jwt", "rsa"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

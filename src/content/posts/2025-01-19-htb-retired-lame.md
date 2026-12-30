@@ -7,7 +7,7 @@ category: "Linux"
 series: "hackthebox"
 seriesOrder: 6
 difficulty: "Intermediate"
-tags: ["hackthebox", "linux", "networking", "recon", "blue-team"]
+tags: ["hackthebox", "linux", "networking", "recon", "blue-team", "nmap", "command-injection"]
 officialUrl: "https://app.hackthebox.com/machines/Lame"
 comments: true
 readingTime: 4

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "formulaone"
 seriesOrder: 4
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "networking", "sockets", "mitigations", "automation"]
+tags: ["overthewire", "pwn", "networking", "sockets", "mitigations", "automation", "pwntools"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone4.html"
 comments: true
 readingTime: 2

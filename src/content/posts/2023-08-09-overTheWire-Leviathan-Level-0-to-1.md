@@ -7,7 +7,7 @@ category: "Linux"
 series: "leviathan"
 seriesOrder: 1
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "recon", "bash-cli"]
+tags: ["overthewire", "linux", "recon", "bash-cli", "ssh"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan1.html"
 comments: true
 readingTime: 2

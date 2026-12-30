@@ -5,7 +5,7 @@ pubDate: "2025-04-26"
 slug: "otw-reverse-engineering-playbook-utumno-maze"
 category: "Playbooks"
 difficulty: "Advanced"
-tags: ["playbook", "reverse-engineering", "gdb", "ghidra", "elf-internals"]
+tags: ["playbook", "reverse-engineering", "gdb", "ghidra", "elf-internals", "x86-64", "xor"]
 featured: true
 comments: true
 readingTime: 8

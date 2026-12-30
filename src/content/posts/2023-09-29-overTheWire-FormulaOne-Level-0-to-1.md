@@ -7,7 +7,7 @@ category: "Pwn"
 series: "formulaone"
 seriesOrder: 1
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "suid", "sockets", "automation"]
+tags: ["overthewire", "pwn", "suid", "sockets", "automation", "ssh"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone1.html"
 comments: true
 readingTime: 2

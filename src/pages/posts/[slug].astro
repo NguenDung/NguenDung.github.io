@@ -3,7 +3,7 @@ import { render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import SeriesNav from '../../components/SeriesNav.astro';
 import ShareBar from '../../components/ShareBar.astro';
-import Giscus from '../../components/Giscus.astro';
+import Comments from '../../components/Comments.astro';
 import { SERIES_MAP, SITE } from '../../data/site';
 import { getPublishedPosts, getSeriesPosts, formatDate, type PostEntry } from '../../lib/posts';
 
@@ -116,9 +116,9 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
       />
     )}
 
-    <ShareBar title={post.data.title} url={fullUrl} />
+    <ShareBar title={post.data.title} url={fullUrl} slug={post.data.slug} />
 
-    {post.data.comments && <Giscus />}
+    {post.data.comments && <Comments slug={post.data.slug} title={post.data.title} />}
   </article>
 
   <script is:inline>

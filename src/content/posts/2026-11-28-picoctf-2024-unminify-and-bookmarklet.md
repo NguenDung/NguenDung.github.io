@@ -7,7 +7,7 @@ category: "Web"
 series: "picoctf"
 seriesOrder: 6
 difficulty: "Beginner"
-tags: ["picoctf", "web", "http", "recon", "ctf"]
+tags: ["picoctf", "web", "http", "recon", "ctf", "xss"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

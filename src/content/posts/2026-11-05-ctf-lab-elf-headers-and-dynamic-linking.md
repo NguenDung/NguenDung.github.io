@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "ctf-labs"
 seriesOrder: 5
 difficulty: "Intermediate"
-tags: ["ctf-labs", "reverse-engineering", "elf-internals", "pwn", "mitigations"]
+tags: ["ctf-labs", "reverse-engineering", "elf-internals", "pwn", "mitigations", "ghidra", "gdb"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

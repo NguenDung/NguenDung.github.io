@@ -8,7 +8,7 @@ series: "utumno"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "gdb"]
+tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "gdb", "buffer-overflow", "format-string"]
 comments: true
 readingTime: 3
 ---

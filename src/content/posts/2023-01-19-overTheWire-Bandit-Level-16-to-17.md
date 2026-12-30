@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 17
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "ssh", "permissions", "networking"]
+tags: ["overthewire", "linux", "bash-cli", "ssh", "permissions", "networking", "nmap"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit17.html"
 comments: true
 readingTime: 3

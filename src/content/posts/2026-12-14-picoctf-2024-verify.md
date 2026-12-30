@@ -7,7 +7,7 @@ category: "Linux"
 series: "picoctf"
 seriesOrder: 8
 difficulty: "Beginner"
-tags: ["picoctf", "linux", "bash-cli", "prng-hashing", "forensics", "automation"]
+tags: ["picoctf", "linux", "bash-cli", "prng-hashing", "forensics", "automation", "aes"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
 readingTime: 3

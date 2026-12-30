@@ -7,7 +7,7 @@ category: "Forensics"
 series: "ctf-labs"
 seriesOrder: 1
 difficulty: "Beginner"
-tags: ["ctf-labs", "forensics", "wireshark", "networking"]
+tags: ["ctf-labs", "forensics", "wireshark", "networking", "threat-hunting"]
 officialUrl: "https://ctftime.org/"
 comments: true
 readingTime: 4

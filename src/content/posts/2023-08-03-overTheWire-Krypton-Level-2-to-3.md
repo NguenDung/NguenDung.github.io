@@ -7,7 +7,7 @@ category: "Crypto"
 series: "krypton"
 seriesOrder: 3
 difficulty: "Beginner"
-tags: ["overthewire", "crypto", "classical-cipher"]
+tags: ["overthewire", "crypto", "classical-cipher", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/krypton/krypton2.html"
 comments: true
 readingTime: 2

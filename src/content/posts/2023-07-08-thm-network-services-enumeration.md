@@ -7,7 +7,7 @@ category: "Linux"
 series: "tryhackme"
 seriesOrder: 2
 difficulty: "Beginner"
-tags: ["tryhackme", "networking", "recon", "linux"]
+tags: ["tryhackme", "networking", "recon", "linux", "nmap", "ssh"]
 officialUrl: "https://tryhackme.com/room/networkservices"
 comments: true
 readingTime: 4

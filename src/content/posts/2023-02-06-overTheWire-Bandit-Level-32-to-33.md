@@ -7,7 +7,7 @@ category: "Linux"
 series: "bandit"
 seriesOrder: 33
 difficulty: "Beginner"
-tags: ["overthewire", "linux", "bash-cli", "permissions", "priv-esc"]
+tags: ["overthewire", "linux", "bash-cli", "permissions", "priv-esc", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit33.html"
 comments: true
 readingTime: 2

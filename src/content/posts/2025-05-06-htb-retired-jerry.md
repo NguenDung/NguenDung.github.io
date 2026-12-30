@@ -7,7 +7,7 @@ category: "Web"
 series: "hackthebox"
 seriesOrder: 8
 difficulty: "Intermediate"
-tags: ["hackthebox", "web", "auth-bypass", "recon", "blue-team"]
+tags: ["hackthebox", "web", "auth-bypass", "recon", "blue-team", "nmap"]
 officialUrl: "https://app.hackthebox.com/machines/Jerry"
 comments: true
 readingTime: 4

@@ -7,7 +7,7 @@ category: "Forensics"
 series: "picoctf"
 seriesOrder: 70
 difficulty: "Beginner"
-tags: ["picoctf", "forensics", "linux", "bash-cli", "encoding"]
+tags: ["picoctf", "forensics", "linux", "bash-cli", "encoding", "threat-hunting"]
 comments: true
 readingTime: 4
 ---

@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "maze"
 seriesOrder: 3
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "anti-debugging", "gdb", "elf-internals"]
+tags: ["overthewire", "reverse-engineering", "anti-debugging", "gdb", "elf-internals", "xor", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze3.html"
 comments: true
 readingTime: 2

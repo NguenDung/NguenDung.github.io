@@ -49,13 +49,16 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
       <div class="particle-container" id="welcome-particles" aria-hidden="true"></div>
       <div class="welcome-card">
         <div class="welcome-visual-col">
-          <div class="welcome-stage-halo" aria-hidden="true"></div>
-          <img
-            src="https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_02.png"
-            alt="Hoshimachi Suisei"
-            class="welcome-suisei-model"
-            loading="eager"
-          />
+          <div class="welcome-stage-wrap" id="welcome-suisei-tap" role="button" tabindex="0" title="Tap Sui-chan!">
+            <div class="welcome-stage-halo" aria-hidden="true"></div>
+            <img
+              src="https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_02.png"
+              alt="Hoshimachi Suisei"
+              class="welcome-suisei-model"
+              loading="eager"
+            />
+            <div class="welcome-stage-ring" aria-hidden="true"></div>
+          </div>
           <div class="welcome-mini-badge">
             <img src="/assets/wink.gif" alt="SuiiKawaii" class="welcome-mini-ava" />
             <span>星街すいせい ☄️</span>
@@ -79,11 +82,11 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           <div class="welcome-link-group">
             <span class="wlg-label">Socials</span>
             <ul class="welcome-links wl-socials">
-              <li><a href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">𝕏 X</a></li>
-              <li><a href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">◎ Instagram</a></li>
-              <li><a href="https://www.threads.com/@suii_kawaii" target="_blank" rel="noopener noreferrer">@ Threads</a></li>
-              <li><a href="https://www.facebook.com/SuiiKawaii" target="_blank" rel="noopener noreferrer">f Facebook</a></li>
-              <li><a href="https://www.tiktok.com/@suii_kawaii?lang=en" target="_blank" rel="noopener noreferrer">♪ TikTok</a></li>
+              <li><a href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">𝕏</a></li>
+              <li><a href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+              <li><a href="https://www.threads.com/@suii_kawaii" target="_blank" rel="noopener noreferrer">Threads</a></li>
+              <li><a href="https://www.facebook.com/SuiiKawaii" target="_blank" rel="noopener noreferrer">Facebook</a></li>
+              <li><a href="https://www.tiktok.com/@suii_kawaii?lang=en" target="_blank" rel="noopener noreferrer">TikTok</a></li>
             </ul>
           </div>
 
@@ -98,15 +101,16 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
     </div>
   </Fragment>
 
-  <!-- ==================== HERO: BUDOKAN CONCERT SPECIAL-SITE STAGE ==================== -->
+  <!-- ==================== HERO: LUMINOUS BUDOKAN CONCERT SPECIAL-SITE STAGE ==================== -->
   <section class="suisei-hero-stage holo-card animate-in" id="suisei-stage">
-    <div class="hero-prism-bg" aria-hidden="true"></div>
+    <div class="hero-crystal-mesh" aria-hidden="true"></div>
     <div class="hero-spotlight beam-1" aria-hidden="true"></div>
     <div class="hero-spotlight beam-2" aria-hidden="true"></div>
     <div class="hero-watermark" aria-hidden="true">
-      <span class="wm-en">HOSHIMACHI SUISEI</span>
+      <span class="wm-en">STILL STILL STELLAR</span>
       <span class="wm-jp">星街すいせい · HOLOLIVE GEN 0</span>
     </div>
+    <div class="hero-vert-jp" aria-hidden="true">星街すいせい ✦ HOSHIYOMI ARCHIVE</div>
     <span class="reticle tl" aria-hidden="true"></span>
     <span class="reticle tr" aria-hidden="true"></span>
     <span class="reticle bl" aria-hidden="true"></span>
@@ -114,40 +118,51 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
 
     <div class="hero-grid">
       <div class="hero-left">
-        <div class="hero-profile-row">
-          <div class="author-avatar-orbit">
-            <div class="orbit-ring" aria-hidden="true"><span class="orbit-star">✦</span></div>
-            <img class="author-avatar" src={SITE.avatar} alt={SITE.title} width="80" height="80" />
-            <span class="online-dot" title="Online"></span>
+        <div class="hero-eyebrow-row">
+          <div class="author-avatar-mini">
+            <img src={SITE.avatar} alt={SITE.title} width="42" height="42" />
+            <span class="online-dot-sm" title="Online"></span>
           </div>
-          <div class="hero-identity">
-            <h1 class="hero-headline">Part time CTF Player learn every day!!</h1>
-            <p class="author-sub">🌠 I Love Hoshimachi Suisei!! — CTF write-ups &amp; security notes.</p>
+          <span class="hero-eyebrow-pill">
+            <span class="eyebrow-star">✦</span> HOSHIYOMI · CYBERSECURITY &amp; CTF
+          </span>
+        </div>
+
+        <h1 class="hero-display">
+          Part-time CTF Player,<br />
+          <span class="hero-accent-line">Full-time Hoshiyomi</span> <span class="hero-comet-ic" aria-hidden="true">☄️</span>
+        </h1>
+        <p class="author-sub">🌠 I Love Hoshimachi Suisei!! — CTF write-ups, playbooks &amp; live Hololive hub.</p>
+
+        <!-- Unified Frosted Telemetry Strip (Zero clunky dark boxes!) -->
+        <div class="hero-metrics-bar">
+          <div class="hm-item">
+            <span class="hm-val">{allPosts.length}</span>
+            <span class="hm-lbl">Posts</span>
+          </div>
+          <span class="hm-div" aria-hidden="true"></span>
+          <div class="hm-item">
+            <span class="hm-val pink">{totalTracks}</span>
+            <span class="hm-lbl">Suisei Tracks</span>
+          </div>
+          <span class="hm-div" aria-hidden="true"></span>
+          <div class="hm-item">
+            <span class="hm-val cyan" id="suisei-debut-days">{debutDays.toLocaleString()}d</span>
+            <span class="hm-lbl">Since Debut</span>
+          </div>
+          <span class="hm-div" aria-hidden="true"></span>
+          <div class="hm-item">
+            <span class="hm-val gold">星街すいせい</span>
+            <span class="hm-lbl">Oshi</span>
           </div>
         </div>
 
-        <!-- Hoshiyomi × Cyber Dossier Strip -->
-        <div class="oshi-dossier">
-          <div class="dossier-cell">
-            <span class="dossier-k">OSHI</span>
-            <span class="dossier-v gold">星街すいせい</span>
-          </div>
-          <div class="dossier-cell">
-            <span class="dossier-k">DEBUT DAYS</span>
-            <span class="dossier-v cyan" id="suisei-debut-days">{debutDays.toLocaleString()}d</span>
-          </div>
-          <div class="dossier-cell">
-            <span class="dossier-k">TRACKS</span>
-            <span class="dossier-v pink">{totalTracks} Official</span>
-          </div>
-          <div class="dossier-cell">
-            <span class="dossier-k">ARCHIVE</span>
-            <span class="dossier-v">{allPosts.length} Posts</span>
-          </div>
-        </div>
-
-        <!-- Focused Concert Stage Interactions -->
+        <!-- Elevated Interactive Action Row -->
         <div class="toy-dock" aria-label="Interactive Suisei concert stage effects">
+          <a class="hero-cta-primary" href="/oshi/">
+            <span>✦ Suisei Shrine</span>
+            <span aria-hidden="true">→</span>
+          </a>
           <button type="button" class="toy-btn toy-cheer" id="toy-cheer-btn" title="Send cheers & sparkles to Sui-chan!">
             <span>💙</span>
             <span>Cheer</span>
@@ -159,7 +174,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           </button>
           <button type="button" class="toy-btn toy-meteor" id="toy-meteor-btn" title="Launch Meteor Shower">
             <span>☄️</span>
-            <span>Meteor Shower</span>
+            <span>Meteor</span>
           </button>
         </div>
 
@@ -168,6 +183,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           <a class="hp-pill hp-gh" href="https://github.com/NguenDung" target="_blank" rel="noopener noreferrer"><span class="hp-dot"></span>GitHub</a>
           <a class="hp-pill hp-thm" href="https://tryhackme.com/p/LiliaKawaii" target="_blank" rel="noopener noreferrer"><span class="hp-dot"></span>TryHackMe</a>
           <a class="hp-pill hp-htb" href="https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3" target="_blank" rel="noopener noreferrer"><span class="hp-dot"></span>HTB</a>
+          <span class="hp-sep" aria-hidden="true"></span>
           <a class="hp-pill" href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">𝕏</a>
           <a class="hp-pill" href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">IG</a>
           <a class="hp-pill" href="https://www.threads.com/@suii_kawaii" target="_blank" rel="noopener noreferrer">@</a>
@@ -176,35 +192,29 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
         </div>
       </div>
 
-      <!-- Dramatic Full-Body Official Suisei Concert Model Showcase -->
+      <!-- Dramatic Centerpiece Full-Body Official Suisei Concert Stage -->
       <div class="hero-model-wrap" id="suisei-model-trigger" role="button" tabindex="0" aria-label="Interact with Hoshimachi Suisei model" title="Click Sui-chan for sparkles & quotes!">
         <div class="model-halo" aria-hidden="true"></div>
         <div class="model-orbit-ring" aria-hidden="true"></div>
-        <div class="model-bubble" id="suisei-speech">Sui-chan wa~ kyou mo kawaii!! ☄️</div>
+        <div class="model-stage-floor" aria-hidden="true"></div>
+        <span class="model-shard s1" aria-hidden="true">✦</span>
+        <span class="model-shard s2" aria-hidden="true">✧</span>
+        <span class="model-shard s3" aria-hidden="true">☄️</span>
         <img
           id="suisei-standing-img"
           class="suisei-standing-img"
           src={SUISEI_OUTFITS[0].url}
           alt="Hoshimachi Suisei Official Standing Visual"
-          width="260"
-          height="390"
+          width="300"
+          height="420"
           loading="eager"
         />
-        <div class="model-pedestal">
+        <div class="model-bubble" id="suisei-speech">Sui-chan wa~ kyou mo kawaii!! ☄️</div>
+        <div class="wardrobe-stepper" id="wardrobe-stepper" aria-label="Switch Suisei outfit">
+          <button type="button" class="ws-nav" id="outfit-prev" aria-label="Previous outfit">‹</button>
           <span class="pedestal-tag" id="suisei-outfit-tag">✦ Idol Original</span>
-        </div>
-        <div class="wardrobe-dots" id="wardrobe-dots" aria-label="Select Suisei outfit">
-          {SUISEI_OUTFITS.map((o, i) => (
-            <button
-              type="button"
-              class:list={['w-dot', i === 0 && 'active']}
-              data-outfit-idx={i}
-              title={o.name}
-              aria-label={`Switch to ${o.name}`}
-            >
-              {i + 1}
-            </button>
-          ))}
+          <span class="ws-cnt" id="outfit-counter">1/{SUISEI_OUTFITS.length}</span>
+          <button type="button" class="ws-nav" id="outfit-next" aria-label="Next outfit">›</button>
         </div>
       </div>
     </div>
@@ -226,24 +236,28 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
     <span class="act-line" aria-hidden="true"></span>
   </div>
 
-  <!-- 1A. PLAYBOOKS -->
+  <!-- 1A. PLAYBOOKS (BENTO SPOTLIGHT SHOWCASE) -->
   <section class="section-block animate-in" style="--delay: 40ms;">
     <div class="section-header">
       <h2>Playbooks</h2>
       <a class="section-more" href="/playbooks/">All {playbooksCount} →</a>
     </div>
     <div class="playbook-list">
-      {featuredPosts.map((post) => {
+      {featuredPosts.map((post, idx) => {
         const pb = getPlaybookBadge(post.data.slug, post.data.tags);
+        const isSpot = idx === 0;
         return (
-          <a class="playbook-item holo-card" href={`/posts/${post.data.slug}/`}>
+          <a class:list={['playbook-item holo-card', isSpot && 'is-spotlight']} data-tone={pb.tone} href={`/posts/${post.data.slug}/`}>
             <div class="pb-top-row">
-              <span class:list={['pb-domain', pb.tone]}>{pb.label}</span>
-              <span class="pb-read">{post.data.readingTime} min</span>
+              <span class:list={['pb-domain', pb.tone]}>{isSpot ? `✦ FEATURED · ${pb.label}` : pb.label}</span>
+              <span class="pb-read">{post.data.readingTime} min read</span>
             </div>
             <span class="playbook-item-title">{post.data.title}</span>
             <p class="playbook-item-desc">{post.data.description}</p>
-            <span class="playbook-item-meta">{formatDate(post.data.pubDate)} · {post.data.tags.slice(0, 3).map((t) => `#${t}`).join(' ')}</span>
+            <div class="pb-foot-row">
+              <span class="playbook-item-meta">{formatDate(post.data.pubDate)} · {post.data.tags.slice(0, 3).map((t) => `#${t}`).join(' ')}</span>
+              <span class="pb-arrow" aria-hidden="true">{isSpot ? 'Read Playbook →' : '→'}</span>
+            </div>
           </a>
         );
       })}
@@ -272,7 +286,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             <span class="st-count">{s.levelCount} {s.platform === 'OverTheWire' ? 'lvls' : s.platform === 'CTF Labs' ? 'labs' : 'challs'}</span>
           </div>
           <div class="st-badges">
-            <span class="st-cat">{s.platform === s.name ? s.category : `${s.platform} · ${s.category}`}</span>
+            <span class="st-cat">{s.name.toLowerCase().includes(s.platform.toLowerCase()) || s.platform === 'CTF Labs' ? s.category : `${s.platform} · ${s.category}`}</span>
             <span class:list={['st-diff', `diff-${s.difficulty.toLowerCase()}`]}>{s.difficulty}</span>
           </div>
         </a>
@@ -329,22 +343,26 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             data-search={`${post.data.title} ${post.data.series ?? ''} ${yearStr} ${post.data.tags.join(' ')}`.toLowerCase()}
             style={idx >= 12 ? 'display:none;' : ''}
           >
-            <div class="post-row-head">
-              {isPinned ? (
-                <span class="pin-badge">📌 PINNED · 2050</span>
-              ) : (
-                <span class="row-cat-dot" style={`background:${catColor};`} title={post.data.category} aria-hidden="true"></span>
-              )}
-              <a href={`/posts/${post.data.slug}/`} class="post-link">
-                {post.data.title}
-              </a>
+            <div class="post-row-main">
+              <div class="post-row-head">
+                {isPinned ? (
+                  <span class="pin-badge">📌 PINNED · 2050</span>
+                ) : (
+                  <span class="row-cat-dot" style={`background:${catColor};color:${catColor};`} title={post.data.category} aria-hidden="true"></span>
+                )}
+                <a href={`/posts/${post.data.slug}/`} class="post-link">
+                  {post.data.title}
+                </a>
+              </div>
+              <div class="post-meta">
+                {post.data.tags.map((tag) => (
+                  <a class="tag" href={`/tag/${tag}/`}>#{tag}</a>
+                ))}
+              </div>
             </div>
-            <div class="post-meta">
-              {post.data.tags.map((tag) => (
-                <a class="tag" href={`/tag/${tag}/`}>#{tag}</a>
-              ))}
+            <div class="post-row-aside">
               <span class="post-date-chip">{formatDate(post.data.pubDate)}</span>
-              <span>· {post.data.readingTime} min</span>
+              <span class="post-read-chip">{post.data.readingTime}m</span>
             </div>
           </div>
         );
@@ -553,6 +571,10 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             window.suiseiSfx?.play('enter');
             closeWelcome();
           });
+          document.getElementById('welcome-suisei-tap')?.addEventListener('click', (e) => {
+            window.burstSparklesAt?.(e.clientX, e.clientY, 20);
+            window.suiseiSfx?.play('model');
+          });
           closeBtn?.addEventListener('click', closeWelcome);
           overlay?.addEventListener('click', closeWelcome);
         }
@@ -563,10 +585,12 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           const modelImg = document.getElementById('suisei-standing-img');
           const outfitLabel = document.getElementById('toy-outfit-label');
           const outfitTag = document.getElementById('suisei-outfit-tag');
+          const outfitCounter = document.getElementById('outfit-counter');
           const speech = document.getElementById('suisei-speech');
           const cheerCountEl = document.getElementById('toy-cheer-count');
           const modelWrap = document.getElementById('suisei-model-trigger');
-          const dots = Array.from(document.querySelectorAll('#wardrobe-dots .w-dot'));
+          const prevOutfitBtn = document.getElementById('outfit-prev');
+          const nextOutfitBtn = document.getElementById('outfit-next');
 
           const daysEl = document.getElementById('suisei-debut-days');
           if (daysEl) {
@@ -588,7 +612,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             try { localStorage.setItem('sui-outfit', String(outfitIdx)); } catch {}
             if (outfitLabel) outfitLabel.textContent = `Outfit ${outfitIdx + 1}/${SUISEI_OUTFITS.length}`;
             if (outfitTag) outfitTag.textContent = `✦ ${o.name}`;
-            dots.forEach((d, i) => d.classList.toggle('active', i === outfitIdx));
+            if (outfitCounter) outfitCounter.textContent = `${outfitIdx + 1}/${SUISEI_OUTFITS.length}`;
             if (modelImg) {
               if (animate) {
                 modelImg.classList.add('swapping');
@@ -626,21 +650,20 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           if (cheerCountEl) cheerCountEl.textContent = String(cheers);
           applyOutfit(outfitIdx, false);
 
-          document.getElementById('toy-outfit-btn')?.addEventListener('click', (e) => {
-            applyOutfit(outfitIdx + 1, true);
-            sayQuote(`Changed to ${SUISEI_OUTFITS[outfitIdx].name}! How do I look? ✨`);
+          prevOutfitBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            applyOutfit(outfitIdx - 1, true);
+            sayQuote(`${SUISEI_OUTFITS[outfitIdx].name} equipped!! ✨`);
             celebrateModel(e);
+            window.suiseiSfx?.play('outfit');
           });
 
-          dots.forEach((dot) => {
-            dot.addEventListener('click', (e) => {
-              e.stopPropagation();
-              const idx = Number(dot.getAttribute('data-outfit-idx') || 0);
-              applyOutfit(idx, true);
-              sayQuote(`${SUISEI_OUTFITS[outfitIdx].name} equipped!! ✨`);
-              celebrateModel(e);
-              window.suiseiSfx?.play('outfit');
-            });
+          nextOutfitBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            applyOutfit(outfitIdx + 1, true);
+            sayQuote(`${SUISEI_OUTFITS[outfitIdx].name} equipped!! ✨`);
+            celebrateModel(e);
+            window.suiseiSfx?.play('outfit');
           });
 
           document.getElementById('toy-cheer-btn')?.addEventListener('click', (e) => {
@@ -674,10 +697,10 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           });
 
           modelWrap?.addEventListener('click', (e) => {
-            if (e.target.closest('#wardrobe-dots')) return;
+            if (e.target.closest('#wardrobe-stepper')) return;
             sayQuote();
             celebrateModel(e);
-            window.suiseiSfx?.play('cheer');
+            window.suiseiSfx?.play('model');
           });
 
           // Platform filter for Wargame & CTF Tracks

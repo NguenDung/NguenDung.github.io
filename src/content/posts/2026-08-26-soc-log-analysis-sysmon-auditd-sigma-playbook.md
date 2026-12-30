@@ -5,7 +5,7 @@ pubDate: "2026-08-26"
 slug: "soc-log-analysis-sysmon-auditd-sigma-playbook"
 category: "Playbooks"
 difficulty: "Intermediate"
-tags: ["playbook", "blue-team", "sysmon", "linux", "automation"]
+tags: ["playbook", "blue-team", "sysmon", "linux", "automation", "sigma", "threat-hunting"]
 featured: false
 comments: true
 readingTime: 11

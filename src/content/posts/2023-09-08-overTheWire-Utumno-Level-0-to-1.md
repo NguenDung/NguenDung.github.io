@@ -7,7 +7,7 @@ category: "Reverse Engineering"
 series: "utumno"
 seriesOrder: 1
 difficulty: "Advanced"
-tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "elf-internals"]
+tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "elf-internals", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno1.html"
 comments: true
 readingTime: 3

@@ -7,7 +7,7 @@ category: "Pwn"
 series: "behemoth"
 seriesOrder: 4
 difficulty: "Intermediate"
-tags: ["overthewire", "pwn", "format-string", "got-overwrite", "shellcode"]
+tags: ["overthewire", "pwn", "format-string", "got-overwrite", "shellcode", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth4.html"
 comments: true
 readingTime: 3

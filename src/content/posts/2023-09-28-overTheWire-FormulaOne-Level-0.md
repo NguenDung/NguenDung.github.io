@@ -7,7 +7,7 @@ category: "Pwn"
 series: "formulaone"
 seriesOrder: 0
 difficulty: "Advanced"
-tags: ["overthewire", "pwn", "networking", "ssh", "recon"]
+tags: ["overthewire", "pwn", "networking", "ssh", "recon", "buffer-overflow"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone0.html"
 comments: true
 readingTime: 4
