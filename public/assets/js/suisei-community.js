@@ -243,7 +243,17 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeNotifHref(postSlug, commentId) {
+    const cleanSlug = String(postSlug || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const cleanCid = String(commentId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const hash = cleanCid ? `#comment-${cleanCid}` : '#comments';
+    if (cleanSlug === 'about') return `/about/${hash}`;
+    if (!cleanSlug) return '/';
+    return `/posts/${encodeURIComponent(cleanSlug)}/${hash}`;
   }
 
   function formatBody(text) {
@@ -270,9 +280,13 @@
   function sanitizeClientMedia(raw) {
     const s = String(raw || '').trim();
     if (!s) return { url: '', kind: '' };
-    if (s.startsWith('/assets/') && !s.includes('..')) return { url: s, kind: /\.gif$/i.test(s) ? 'gif' : 'image' };
-    if (/^https:\/\/[^\s"'<>]+$/i.test(s)) return { url: s, kind: /\.gif(\?|$)/i.test(s) ? 'gif' : 'image' };
-    if (/^data:image\/(webp|jpeg|jpg|png|gif);base64,/i.test(s)) {
+    if (s.startsWith('/assets/') && !s.includes('..') && !/[\s"'<>\\]/.test(s) && s.length < 300) {
+      return { url: s, kind: /\.gif$/i.test(s) ? 'gif' : 'image' };
+    }
+    if (/^https:\/\/[^\s"'<>]+$/i.test(s) && s.length < 600) {
+      return { url: s, kind: /\.gif(\?|$)/i.test(s) ? 'gif' : 'image' };
+    }
+    if (/^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 260000) {
       return { url: s, kind: s.startsWith('data:image/gif') ? 'gif' : 'image' };
     }
     return { url: '', kind: '' };
@@ -332,9 +346,7 @@
       like: 'reacted to a comment on',
       reaction: `${notif.preview || 'reacted'} on`,
     };
-    const href = notif.postSlug === 'about'
-      ? `/about/${notif.commentId ? '#comment-' + notif.commentId : '#comments'}`
-      : `/posts/${notif.postSlug}/${notif.commentId ? '#comment-' + notif.commentId : '#comments'}`;
+    const href = safeNotifHref(notif.postSlug, notif.commentId);
 
     const toast = document.createElement('a');
     toast.className = 'sui-toast';
@@ -686,11 +698,9 @@
     list.innerHTML = filtered
       .map((n) => {
         const unread = !readSet.has(n.id);
-        const href = n.postSlug === 'about'
-          ? `/about/${n.commentId ? '#comment-' + n.commentId : '#comments'}`
-          : `/posts/${n.postSlug}/${n.commentId ? '#comment-' + n.commentId : '#comments'}`;
+        const href = safeNotifHref(n.postSlug, n.commentId);
         return `
-          <a class="notif-item ${unread ? 'is-unread' : ''}" href="${href}" data-notif-id="${esc(n.id)}">
+          <a class="notif-item ${unread ? 'is-unread' : ''}" href="${esc(href)}" data-notif-id="${esc(n.id)}">
             <span class="ni-badge ${esc(n.type)}">${iconMap[n.type] || '🔔'}</span>
             <div class="ni-copy">
               <div class="ni-text"><strong>${esc(n.actorName)}</strong> ${verbMap[n.type] || 'updated'} <span class="ni-post">${esc(n.postTitle)}</span></div>
@@ -1263,7 +1273,7 @@
                   ${c.isAdmin ? '<span class="cmt-author-badge">✦ Author</span>' : ''}
                 </div>
                 ${c.body || mentionHtml ? `<div class="cmt-text">${mentionHtml}${formatBody(c.body)}</div>` : ''}
-                ${safeMedia.url ? `<div class="cmt-media-wrap"><img class="cmt-media-img ${safeMedia.kind === 'gif' ? 'is-gif' : ''}" src="${esc(safeMedia.url)}" alt="Comment attachment" loading="lazy" /></div>` : ''}
+                ${safeMedia.url ? `<div class="cmt-media-wrap"><img class="cmt-media-img ${safeMedia.kind === 'gif' ? 'is-gif' : ''}" src="${esc(safeMedia.url)}" alt="Comment attachment" loading="lazy" referrerpolicy="no-referrer" /></div>` : ''}
                 ${renderBubbleReacts(c)}
               </div>
 

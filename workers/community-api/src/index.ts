@@ -2,7 +2,7 @@ export interface Env {
   DB: D1Database;
   SITE_URL: string;
   OWNER_NAME: string;
-  OWNER_EMAIL: string;
+  OWNER_EMAIL?: string;
   FROM_EMAIL: string;
   RESEND_API_KEY?: string;
   ADMIN_SECRET?: string;
@@ -26,7 +26,22 @@ const REACTION_LABELS: Record<string, string> = {
   wow: '😮 Wow',
 };
 
-function corsHeaders(req: Request): HeadersInit {
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+};
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') || '';
   const allow = ALLOWED_ORIGINS.has(origin) ? origin : 'https://nguendung.github.io';
   return {
@@ -38,10 +53,16 @@ function corsHeaders(req: Request): HeadersInit {
   };
 }
 
-function json(req: Request, data: unknown, status = 200): Response {
+function json(req: Request, data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders(req) },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...SECURITY_HEADERS,
+      ...corsHeaders(req),
+      ...extraHeaders,
+    },
   });
 }
 
@@ -64,27 +85,176 @@ function cleanStr(v: unknown, max: number): string {
   return String(v ?? '').trim().slice(0, max);
 }
 
+function isValidSlug(s: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,140}$/.test(s);
+}
+
+function isValidId(s: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,80}$/.test(s);
+}
+
 function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160 && !/[\r\n]/.test(email);
+}
+
+function sanitizeSubject(s: string): string {
+  return s.replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 180);
 }
 
 function sanitizeMediaUrl(raw: unknown): { url: string; kind: '' | 'gif' | 'image' } {
   const s = String(raw ?? '').trim();
   if (!s) return { url: '', kind: '' };
-  if (s.startsWith('/assets/') && !s.includes('..') && s.length < 300) {
+  if (s.startsWith('/assets/') && !s.includes('..') && !/[\s"'<>\\]/.test(s) && s.length < 300) {
     return { url: s, kind: /\.gif$/i.test(s) ? 'gif' : 'image' };
   }
   if (/^https:\/\/[^\s"'<>]+$/i.test(s) && s.length < 600) {
     return { url: s, kind: /\.gif(\?|$)/i.test(s) ? 'gif' : 'image' };
   }
-  if (/^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 260000) {
+  if (/^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 260000) {
     return { url: s, kind: s.startsWith('data:image/gif') ? 'gif' : 'image' };
   }
   return { url: '', kind: '' };
 }
 
 function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function readStreamCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string> {
+  if (!body) return '';
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new HttpError(413, 'Payload too large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+async function readJsonLimited(req: Request, maxBytes: number): Promise<Record<string, unknown>> {
+  const lenHeader = Number(req.headers.get('Content-Length') || '0');
+  if (Number.isFinite(lenHeader) && lenHeader > maxBytes) {
+    throw new HttpError(413, 'Payload too large');
+  }
+  const raw = await readStreamCapped(req.body, maxBytes);
+  try {
+    const parsed = JSON.parse(raw || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new HttpError(400, 'Invalid JSON body');
+    }
+    return parsed as Record<string, unknown>;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, 'Malformed JSON body');
+  }
+}
+
+async function readUpstreamTextCapped(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const take = Math.min(value.byteLength, maxBytes - total);
+      if (take <= 0) {
+        await reader.cancel();
+        break;
+      }
+      chunks.push(take === value.byteLength ? value : value.subarray(0, take));
+      total += take;
+      if (total >= maxBytes) {
+        await reader.cancel();
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+async function hashIpBucket(req: Request, bucket: string): Promise<string> {
+  const ip = req.headers.get('CF-Connecting-IP') || req.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${bucket}:${ip}`));
+  const hex = Array.from(new Uint8Array(digest))
+    .slice(0, 16)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `${bucket}:${hex}`;
+}
+
+async function enforceRateLimit(
+  env: Env,
+  req: Request,
+  ctx: ExecutionContext,
+  bucket: string,
+  maxRequests: number,
+  windowSec: number
+): Promise<Response | null> {
+  try {
+    const key = await hashIpBucket(req, bucket);
+    const now = Math.floor(Date.now() / 1000);
+    const row = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE bucket_key = ?')
+      .bind(key)
+      .first<{ count: number; reset_at: number }>();
+
+    if (!row || row.reset_at <= now) {
+      await env.DB.prepare(
+        'INSERT INTO rate_limits (bucket_key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(bucket_key) DO UPDATE SET count = 1, reset_at = excluded.reset_at'
+      )
+        .bind(key, now + windowSec)
+        .run();
+      if (Math.random() < 0.05) {
+        ctx.waitUntil(env.DB.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').bind(now).run().catch(() => {}));
+      }
+      return null;
+    }
+
+    if (row.count >= maxRequests) {
+      const retryAfter = Math.max(1, row.reset_at - now);
+      return json(req, { error: 'Too many requests — please wait a moment.' }, 429, {
+        'Retry-After': String(retryAfter),
+      });
+    }
+
+    await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?').bind(key).run();
+    return null;
+  } catch (err) {
+    console.warn('Rate limit skipped (run schema.sql migration):', err);
+    return null;
+  }
 }
 
 async function sendEmail(env: Env, to: string, subject: string, html: string): Promise<void> {
@@ -99,9 +269,10 @@ async function sendEmail(env: Env, to: string, subject: string, html: string): P
       body: JSON.stringify({
         from: env.FROM_EMAIL || 'SuiiKawaii Blog <onboarding@resend.dev>',
         to: [to],
-        subject,
+        subject: sanitizeSubject(subject),
         html,
       }),
+      signal: AbortSignal.timeout(5000),
     });
   } catch (err) {
     console.error('Resend email failed:', err);
@@ -111,7 +282,15 @@ async function sendEmail(env: Env, to: string, subject: string, html: string): P
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (req.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders(req) });
+      return new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, ...corsHeaders(req) } });
+    }
+
+    // Strict browser Origin enforcement on state-changing requests (blocks cross-site CSRF writes)
+    if (req.method === 'POST' || req.method === 'DELETE') {
+      const origin = req.headers.get('Origin') || '';
+      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+        return json(req, { error: 'Forbidden origin' }, 403);
+      }
     }
 
     const url = new URL(req.url);
@@ -123,10 +302,13 @@ export default {
         return json(req, { ok: true, service: 'suiikawaii-community-api' });
       }
 
-      // 1b. GET /api/gifs/search?q=... (Live Tenor GIF search proxy for Facebook-style GIF picker!)
+      // 1b. GET /api/gifs/search?q=... (Hardened, rate-limited & bounded Tenor GIF proxy)
       if (req.method === 'GET' && pathname === '/api/gifs/search') {
-        const q = cleanStr(url.searchParams.get('q'), 64) || 'hoshimachi suisei';
-        const slugQ = encodeURIComponent(q.toLowerCase().replace(/\s+/g, '-'));
+        const limited = await enforceRateLimit(env, req, ctx, 'gifs', 40, 300);
+        if (limited) return limited;
+
+        const safeQ = cleanStr(url.searchParams.get('q'), 48).replace(/[^a-zA-Z0-9\s-]/g, '').trim() || 'hoshimachi suisei';
+        const slugQ = encodeURIComponent(safeQ.toLowerCase().replace(/\s+/g, '-'));
         const gifs: Array<{ url: string; label: string }> = [];
         try {
           const tenorRes = await fetch(`https://tenor.com/search/${slugQ}-gifs`, {
@@ -134,34 +316,29 @@ export default {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
               'Accept-Language': 'en-US,en;q=0.9',
             },
+            signal: AbortSignal.timeout(4000),
           });
           if (tenorRes.ok) {
-            const html = await tenorRes.text();
+            const html = await readUpstreamTextCapped(tenorRes, 256 * 1024);
             const seen = new Set<string>();
-            for (const m of html.matchAll(/https:\/\/media\.tenor\.com\/[A-Za-z0-9_-]+\/[^"'\s<>\\]+\.gif/g)) {
+            for (const m of html.matchAll(/https:\/\/media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.gif/g)) {
               const u = m[0];
               if (seen.has(u)) continue;
               seen.add(u);
-              const name = u.split('/').pop()?.replace(/\.gif$/i, '').replace(/[-_]+/g, ' ').slice(0, 26) || q;
+              const name = u.split('/').pop()?.replace(/\.gif$/i, '').replace(/[-_]+/g, ' ').slice(0, 26) || safeQ;
               gifs.push({ url: u, label: name });
               if (gifs.length >= 24) break;
             }
           }
         } catch {}
-        return new Response(JSON.stringify({ gifs }), {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'public, max-age=300',
-            ...corsHeaders(req),
-          },
-        });
+        return json(req, { gifs }, 200, { 'Cache-Control': 'public, max-age=300' });
       }
 
       // 2. GET /api/posts/:slug/engagement
       const engMatch = pathname.match(/^\/api\/posts\/([^/]+)\/engagement$/);
       if (req.method === 'GET' && engMatch) {
         const slug = decodeURIComponent(engMatch[1]);
+        if (!isValidSlug(slug)) return json(req, { error: 'Invalid post slug' }, 400);
         const clientId = cleanStr(url.searchParams.get('clientId'), 64);
 
         const [reactRows, myReactRow, commentRows, allCmtReactRows] = await Promise.all([
@@ -176,7 +353,7 @@ export default {
                 .first<{ reaction_key: string }>()
             : Promise.resolve(null),
           env.DB.prepare(
-            'SELECT id, post_slug, post_title, parent_id, reply_to_name, author_name, client_id, is_admin, body, media_url, media_kind, likes, created_at FROM comments WHERE post_slug = ? ORDER BY created_at ASC LIMIT 250'
+            'SELECT id, post_slug, post_title, parent_id, reply_to_name, author_name, is_admin, body, media_url, media_kind, likes, created_at FROM comments WHERE post_slug = ? ORDER BY created_at ASC LIMIT 250'
           )
             .bind(slug)
             .all<Record<string, unknown>>(),
@@ -229,11 +406,16 @@ export default {
         return json(req, { reactions, myReaction, comments });
       }
 
-      // 3. POST /api/posts/:slug/react (Facebook 1-reaction-per-user switch or toggle off!)
+      // 3. POST /api/posts/:slug/react (Facebook 1-reaction-per-user switch or toggle off)
       const reactMatch = pathname.match(/^\/api\/posts\/([^/]+)\/react$/);
       if (req.method === 'POST' && reactMatch) {
+        const limited = await enforceRateLimit(env, req, ctx, 'react', 30, 300);
+        if (limited) return limited;
+
         const slug = decodeURIComponent(reactMatch[1]);
-        const body = (await req.json()) as Record<string, unknown>;
+        if (!isValidSlug(slug)) return json(req, { error: 'Invalid post slug' }, 400);
+
+        const body = await readJsonLimited(req, 16 * 1024);
         const key = cleanStr(body.key, 24);
         const clientId = cleanStr(body.clientId, 64);
         const actorName = cleanStr(body.actorName, 40) || 'A reader';
@@ -253,13 +435,11 @@ export default {
         const nowIso = new Date().toISOString();
 
         if (existing && existing.reaction_key === key) {
-          // Clicking the same reaction takes it back cleanly
           await env.DB.prepare('DELETE FROM post_reactions WHERE post_slug = ? AND client_id = ?')
             .bind(slug, clientId)
             .run();
           myReaction = null;
         } else if (existing) {
-          // Switching from one Facebook reaction to another
           await env.DB.prepare(
             'UPDATE post_reactions SET reaction_key = ?, created_at = ? WHERE post_slug = ? AND client_id = ?'
           )
@@ -305,11 +485,16 @@ export default {
         return json(req, { reactions, myReaction });
       }
 
-      // 4. POST /api/posts/:slug/comments (Rich Guest Comment / Reply with Emoji, GIF, or Image!)
+      // 4. POST /api/posts/:slug/comments (Rich Guest Comment / Reply with Emoji, GIF, or Image)
       const cmtMatch = pathname.match(/^\/api\/posts\/([^/]+)\/comments$/);
       if (req.method === 'POST' && cmtMatch) {
+        const limited = await enforceRateLimit(env, req, ctx, 'comment', 8, 300);
+        if (limited) return limited;
+
         const slug = decodeURIComponent(cmtMatch[1]);
-        const payload = (await req.json()) as Record<string, unknown>;
+        if (!isValidSlug(slug)) return json(req, { error: 'Invalid post slug' }, 400);
+
+        const payload = await readJsonLimited(req, 320 * 1024);
         const admin = isAdminRequest(req, env);
         const authorName = admin ? env.OWNER_NAME || 'SuiiKawaii' : cleanStr(payload.authorName, 48);
         const authorEmail = cleanStr(payload.authorEmail, 160);
@@ -330,6 +515,9 @@ export default {
         if (authorEmail && !isValidEmail(authorEmail)) {
           return json(req, { error: 'Invalid email address' }, 400);
         }
+        if (parentId && !isValidId(parentId)) {
+          return json(req, { error: 'Invalid parentId' }, 400);
+        }
 
         let parentRow: Record<string, unknown> | null = null;
         let targetRow: Record<string, unknown> | null = null;
@@ -341,7 +529,7 @@ export default {
             .first();
           if (!parentRow) return json(req, { error: 'Parent comment not found' }, 404);
           targetRow = parentRow;
-          if (replyToId && replyToId !== parentId) {
+          if (replyToId && replyToId !== parentId && isValidId(replyToId)) {
             const sub = await env.DB.prepare(
               'SELECT id, author_name, author_email, client_id FROM comments WHERE id = ? AND post_slug = ?'
             )
@@ -391,7 +579,11 @@ export default {
           .bind(crypto.randomUUID(), notifType, authorName, targetClientId, slug, postTitle, id, preview, nowIso)
           .run();
 
-        const postUrl = `${(env.SITE_URL || 'https://nguendung.github.io').replace(/\/$/, '')}/posts/${encodeURIComponent(slug)}/#comment-${id}`;
+        const baseSite = (env.SITE_URL || 'https://nguendung.github.io').replace(/\/$/, '');
+        const postUrl =
+          slug === 'about'
+            ? `${baseSite}/about/#comment-${id}`
+            : `${baseSite}/posts/${encodeURIComponent(slug)}/#comment-${id}`;
 
         if (!admin && env.OWNER_EMAIL) {
           ctx.waitUntil(
@@ -403,7 +595,7 @@ export default {
                 <h2 style="margin:0 0 8px;color:#fde047;">☄️ New ${notifType === 'reply' ? 'Reply' : 'Comment'} on SuiiKawaii</h2>
                 <p><strong>${escapeHtml(authorName)}</strong> ${targetRow ? `replied to ${escapeHtml(String(targetRow.author_name))}` : 'commented'} on <strong>${escapeHtml(postTitle)}</strong>:</p>
                 <blockquote style="margin:12px 0;padding:10px 14px;border-left:3px solid #38bdf8;background:#0d1c42;color:#fff;">${escapeHtml(text || preview)}</blockquote>
-                <a href="${postUrl}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#38bdf8;color:#050b20;font-weight:700;text-decoration:none;">View &amp; Reply →</a>
+                <a href="${escapeHtml(postUrl)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#38bdf8;color:#050b20;font-weight:700;text-decoration:none;">View &amp; Reply →</a>
               </div>`
             )
           );
@@ -420,7 +612,7 @@ export default {
                 <h2 style="margin:0 0 8px;color:#38bdf8;">💬 New Reply on SuiiKawaii</h2>
                 <p>Hi <strong>${escapeHtml(String(targetRow.author_name))}</strong>, <strong>${escapeHtml(authorName)}</strong>${admin ? ' (Author ✦)' : ''} replied to your comment on <strong>${escapeHtml(postTitle)}</strong>:</p>
                 <blockquote style="margin:12px 0;padding:10px 14px;border-left:3px solid #fde047;background:#0d1c42;color:#fff;">${escapeHtml(text || preview)}</blockquote>
-                <a href="${postUrl}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#fde047;color:#050b20;font-weight:700;text-decoration:none;">Open Thread →</a>
+                <a href="${escapeHtml(postUrl)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#fde047;color:#050b20;font-weight:700;text-decoration:none;">Open Thread →</a>
               </div>`
             )
           );
@@ -453,8 +645,13 @@ export default {
       // 5. POST /api/comments/:id/like (Facebook-Style Comment Reaction: 👍 ❤️ ☄️ 😆 😮)
       const likeMatch = pathname.match(/^\/api\/comments\/([^/]+)\/like$/);
       if (req.method === 'POST' && likeMatch) {
+        const limited = await enforceRateLimit(env, req, ctx, 'like', 30, 300);
+        if (limited) return limited;
+
         const commentId = decodeURIComponent(likeMatch[1]);
-        const payload = (await req.json()) as Record<string, unknown>;
+        if (!isValidId(commentId)) return json(req, { error: 'Invalid commentId' }, 400);
+
+        const payload = await readJsonLimited(req, 16 * 1024);
         const clientId = cleanStr(payload.clientId, 64);
         const actorName = cleanStr(payload.actorName, 40) || 'Someone';
         const reqKey = cleanStr(payload.reactionKey, 16) || 'like';
@@ -529,11 +726,16 @@ export default {
         return json(req, { myReaction, likes: Number(updated?.likes || 0), reactions });
       }
 
-      // 6. DELETE /api/comments/:id (Admin Moderation)
+      // 6. DELETE /api/comments/:id (Admin Moderation w/ brute-force rate limit)
       const delMatch = pathname.match(/^\/api\/comments\/([^/]+)$/);
       if (req.method === 'DELETE' && delMatch) {
-        if (!isAdminRequest(req, env)) return json(req, { error: 'Unauthorized' }, 401);
+        if (!isAdminRequest(req, env)) {
+          const limited = await enforceRateLimit(env, req, ctx, 'admin-fail', 5, 900);
+          if (limited) return limited;
+          return json(req, { error: 'Unauthorized' }, 401);
+        }
         const commentId = decodeURIComponent(delMatch[1]);
+        if (!isValidId(commentId)) return json(req, { error: 'Invalid commentId' }, 400);
         await env.DB.prepare('DELETE FROM comments WHERE id = ? OR parent_id = ?').bind(commentId, commentId).run();
         return json(req, { ok: true });
       }
@@ -562,11 +764,18 @@ export default {
         return json(req, { notifications: items });
       }
 
-      // 8. POST /api/subscribe & POST /api/unsubscribe
+      // 8. POST /api/subscribe & POST /api/unsubscribe (Rate-limited + anti-email-bombing)
       if (req.method === 'POST' && pathname === '/api/subscribe') {
-        const payload = (await req.json()) as Record<string, unknown>;
+        const limited = await enforceRateLimit(env, req, ctx, 'subscribe', 5, 900);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 16 * 1024);
         const email = cleanStr(payload.email, 160).toLowerCase();
         if (!isValidEmail(email)) return json(req, { error: 'Please enter a valid email address' }, 400);
+
+        const existing = await env.DB.prepare('SELECT status FROM subscribers WHERE email = ?')
+          .bind(email)
+          .first<{ status: string }>();
 
         const nowIso = new Date().toISOString();
         const token = crypto.randomUUID();
@@ -578,23 +787,29 @@ export default {
           .bind(email, token, nowIso, nowIso)
           .run();
 
-        ctx.waitUntil(
-          sendEmail(
-            env,
-            email,
-            '☄️ Welcome to SuiiKawaii Starlight Updates!',
-            `<div style="font-family:sans-serif;max-width:560px;padding:20px;background:#071028;color:#e8f1ff;border-radius:12px;">
-              <h2 style="margin:0 0 8px;color:#fde047;">☄️ You’re subscribed to SuiiKawaii!!</h2>
-              <p>Thanks for joining! You’ll get notified whenever new CTF write-ups, security playbooks, and Hoshimachi Suisei shrine updates drop.</p>
-              <p style="color:#94a3b8;font-size:13px;">Until next time — Otsumachi!! 💙✨</p>
-            </div>`
-          )
-        );
+        // Only send welcome email on first-time or re-activated signup (prevents inbox bombing!)
+        if (existing?.status !== 'active') {
+          ctx.waitUntil(
+            sendEmail(
+              env,
+              email,
+              '☄️ Welcome to SuiiKawaii Starlight Updates!',
+              `<div style="font-family:sans-serif;max-width:560px;padding:20px;background:#071028;color:#e8f1ff;border-radius:12px;">
+                <h2 style="margin:0 0 8px;color:#fde047;">☄️ You’re subscribed to SuiiKawaii!!</h2>
+                <p>Thanks for joining! You’ll get notified whenever new CTF write-ups, security playbooks, and Hoshimachi Suisei shrine updates drop.</p>
+                <p style="color:#94a3b8;font-size:13px;">Until next time — Otsumachi!! 💙✨</p>
+              </div>`
+            )
+          );
+        }
         return json(req, { ok: true, status: 'active', email });
       }
 
       if (req.method === 'POST' && pathname === '/api/unsubscribe') {
-        const payload = (await req.json()) as Record<string, unknown>;
+        const limited = await enforceRateLimit(env, req, ctx, 'unsubscribe', 5, 900);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 16 * 1024);
         const email = cleanStr(payload.email, 160).toLowerCase();
         if (!isValidEmail(email)) return json(req, { error: 'Please enter a valid email address' }, 400);
 
@@ -607,6 +822,9 @@ export default {
 
       return json(req, { error: 'Not found' }, 404);
     } catch (err) {
+      if (err instanceof HttpError) {
+        return json(req, { error: err.message }, err.status);
+      }
       console.error('Community API error:', err);
       return json(req, { error: 'Internal server error' }, 500);
     }

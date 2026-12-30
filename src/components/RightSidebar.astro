@@ -7,6 +7,17 @@ const playlists = music.playlists;
 const firstPl = playlists[0];
 const firstTrack = firstPl?.tracks?.[0];
 const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
+
+// Neutralizes </script> breakout (GHSA-j687-52p2-xcff) when embedding scraped JSON in HTML
+function safeJsonForHtml(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
 ---
 
 <!-- transition:persist keeps Suisei Live Room, Hololive Calendar & Music Deck alive across ALL pages! -->
@@ -222,12 +233,18 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
   </section>
 </aside>
 
-<script is:inline define:vars={{ initialFeeds, playlists }}>
+<script type="application/json" id="suisei-sidebar-boot" set:html={sidebarBootJson}></script>
+<script is:inline>
   (() => {
     if (window.__suiseiSidebarInit) return;
     window.__suiseiSidebarInit = true;
 
-    let feeds = initialFeeds;
+    let bootData = { initialFeeds: {}, playlists: [] };
+    try {
+      bootData = JSON.parse(document.getElementById('suisei-sidebar-boot')?.textContent || '{}');
+    } catch {}
+    let feeds = bootData.initialFeeds || {};
+    const playlists = Array.isArray(bootData.playlists) ? bootData.playlists : [];
     let holoMode = 'streams'; // 'streams' | 'videos'
     let branchFilter = 'all'; // 'all' | 'JP' | 'EN' | 'ID' | 'ReGLOSS' | 'FLOW GLOW' | 'Asobi'
     let streamFilter = 'all'; // 'all' | 'live' | 'upcoming' | 'ended' | 'member'
@@ -260,7 +277,26 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
     const videoFilterRow = document.getElementById('holo-video-filters');
 
     function esc(s) {
-      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeYtId(id) {
+      const s = String(id ?? '').trim();
+      return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : '';
+    }
+
+    function safeHttpsUrl(raw, fallback = 'https://www.youtube.com/') {
+      const s = String(raw ?? '').trim();
+      try {
+        const u = new URL(s);
+        if (u.protocol === 'https:') return u.href;
+      } catch {}
+      return fallback;
     }
 
     function branchClass(b) {
@@ -349,21 +385,24 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
         if (!cSlot.querySelector('.media-chat-bar')) {
           const host = location.hostname || 'nguendung.github.io';
           const isLocal = host === '127.0.0.1' || host === 'localhost' || location.protocol !== 'https:';
-          const popoutUrl = `https://www.youtube.com/live_chat?v=${encodeURIComponent(mediaState.vid)}&is_popout=1`;
+          const safeVid = safeYtId(mediaState.vid);
+          if (!safeVid) return;
+          const popoutUrl = `https://www.youtube.com/live_chat?v=${safeVid}&is_popout=1`;
           const isEnded = mediaState.status === 'ended';
-          const barHtml = `<div class="media-chat-bar"><span>💬 Live Chat</span><button type="button" class="chat-popout-btn" data-popout="${popoutUrl}">Popout ↗</button></div>`;
+          const barHtml = `<div class="media-chat-bar"><span>💬 Live Chat</span><button type="button" class="chat-popout-btn" data-popout="${esc(popoutUrl)}">Popout ↗</button></div>`;
           if (isLocal || isEnded) {
             const msg = isLocal
               ? 'YouTube blocks embedded chat on local HTTP/IP preview (works live on nguendung.github.io).'
               : 'Embedded chat replay is restricted for ended VODs.';
-            cSlot.innerHTML = `${barHtml}<div class="media-chat-fallback"><p>${msg}</p><button type="button" class="chat-popout-cta" data-popout="${popoutUrl}">💬 Open Live Chat Window ↗</button></div>`;
+            cSlot.innerHTML = `${barHtml}<div class="media-chat-fallback"><p>${msg}</p><button type="button" class="chat-popout-cta" data-popout="${esc(popoutUrl)}">💬 Open Live Chat Window ↗</button></div>`;
           } else {
             const domain = encodeURIComponent(host);
-            cSlot.innerHTML = `${barHtml}<iframe src="https://www.youtube.com/live_chat?v=${encodeURIComponent(mediaState.vid)}&embed_domain=${domain}&dark_theme=1" title="YouTube Live Chat"></iframe>`;
+            cSlot.innerHTML = `${barHtml}<iframe src="https://www.youtube.com/live_chat?v=${safeVid}&embed_domain=${domain}&dark_theme=1" title="YouTube Live Chat" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
           }
           cSlot.querySelectorAll('[data-popout]').forEach((btn) => {
             btn.addEventListener('click', () => {
-              window.open(btn.getAttribute('data-popout'), 'yt-live-chat', 'width=410,height=660,noopener');
+              const targetUrl = safeHttpsUrl(btn.getAttribute('data-popout'), '');
+              if (targetUrl) window.open(targetUrl, 'yt-live-chat', 'width=410,height=660,noopener,noreferrer');
             });
           });
         }
@@ -474,7 +513,8 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       const titleEl = document.getElementById('media-title');
       const pillEl = document.getElementById('media-status-pill');
       const ytLink = document.getElementById('media-yt-link');
-      if (!vid || !shell || !vSlot || !cSlot) return;
+      const cleanVid = safeYtId(vid);
+      if (!cleanVid || !shell || !vSlot || !cSlot) return;
 
       // Reset inline Suisei sidebar iframe so audio never double-plays
       if (suiseiInlinePlaying) {
@@ -500,7 +540,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
       shell.classList.add('open', `kind-${kind}`);
 
       if (titleEl) titleEl.textContent = title || 'Hololive Media';
-      if (ytLink) ytLink.href = url || `https://www.youtube.com/watch?v=${vid}`;
+      if (ytLink) ytLink.href = safeHttpsUrl(url, `https://www.youtube.com/watch?v=${cleanVid}`);
       if (pillEl) {
         if (isMember) {
           pillEl.textContent = '👑 MEMBER';
@@ -523,7 +563,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
         }
       }
 
-      vSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0" title="${esc(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+      vSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${cleanVid}?autoplay=1&rel=0" title="${esc(title)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
       cSlot.innerHTML = '';
 
       setMediaMode(startMode);
@@ -576,14 +616,15 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
     }
 
     function mountSuiseiInlinePlayer(st) {
-      if (!suiseiStage || !st) return;
+      const cleanVid = safeYtId(st?.vid);
+      if (!suiseiStage || !st || !cleanVid) return;
       // Global Audio Arbiter: pause music & close theater before starting inline stream!
       if (typeof pauseDeckIfPlaying === 'function') pauseDeckIfPlaying();
       if (typeof unmountSpotify === 'function') unmountSpotify();
       if (mediaState.open) closeHoloMedia();
       suiseiInlinePlaying = true;
-      selectedSuiseiVid = st.vid;
-      suiseiStage.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(st.vid)}?autoplay=1&rel=0" title="${esc(st.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+      selectedSuiseiVid = cleanVid;
+      suiseiStage.innerHTML = `<iframe src="https://www.youtube.com/embed/${cleanVid}?autoplay=1&rel=0" title="${esc(st.title)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
     }
 
     function renderSuiseiFacade(st) {
@@ -598,7 +639,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
             : '▶ Watch Latest Stream';
       suiseiStage.innerHTML = `
         <button type="button" class="suisei-live-facade" id="suisei-live-play-btn" aria-label="${esc(ctaText)}">
-          <img src="${esc(st.thumb)}" alt="${esc(st.title)}" loading="lazy" />
+          <img src="${esc(safeHttpsUrl(st.thumb, ''))}" alt="${esc(st.title)}" loading="lazy" />
           <div class="suisei-live-vignette"></div>
           <span class="suisei-watch-pill ${stState}">${ctaText}</span>
         </button>`;
@@ -608,7 +649,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
     function renderSuiseiRoom(preservePlaying = false) {
       const list = getSuiseiStreams();
       if (suiseiFreeChatEl && feeds?.suisei?.freeChatUrl) {
-        suiseiFreeChatEl.href = feeds.suisei.freeChatUrl;
+        suiseiFreeChatEl.href = safeHttpsUrl(feeds.suisei.freeChatUrl, 'https://www.youtube.com/@HoshimachiSuisei');
       }
 
       if (!list.length) {
@@ -652,7 +693,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
           ${active.isMember ? '<span class="member-badge">👑 Member</span>' : ''}
           <span class="status-badge ${stState}">${stState === 'live' ? 'On Air' : stState === 'upcoming' ? 'Scheduled ' + esc(timeStr) : 'Archive'}</span>
           <span class="stream-cd ${stState}">${esc(rel)}</span>
-          <a href="${esc(active.url)}" target="_blank" rel="noopener noreferrer" style="margin-left:auto;">YouTube ↗</a>
+          <a href="${esc(safeHttpsUrl(active.url, 'https://www.youtube.com/@HoshimachiSuisei'))}" target="_blank" rel="noopener noreferrer" style="margin-left:auto;">YouTube ↗</a>
         `;
       }
 
@@ -670,8 +711,8 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
                   ? (fmtTime(st.start) || st.relLabel || 'Soon')
                   : (st.start ? fmtPublishedAgo(st.start) : (st.relLabel || 'VOD'));
               return `
-                <button type="button" class="suisei-mini-item" data-suisei-vid="${esc(st.vid)}">
-                  <img class="mini-thumb" src="${esc(st.thumb)}" alt="" loading="lazy" width="46" height="26" />
+                <button type="button" class="suisei-mini-item" data-suisei-vid="${esc(safeYtId(st.vid))}">
+                  <img class="mini-thumb" src="${esc(safeHttpsUrl(st.thumb, ''))}" alt="" loading="lazy" width="46" height="26" />
                   <span class="mini-dot ${sState}"></span>
                   <span class="mini-title">${esc(st.title)}</span>
                   <span class="mini-time">${esc(timeLabel)}</span>
@@ -756,10 +797,10 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
           const mKind = v.kind === 'Short' ? 'short' : 'video';
           html += `
             <div class="stream-row${v.isMember ? ' is-member' : ''}" role="button" tabindex="0"
-                 data-m-vid="${esc(v.vid)}" data-m-title="${esc(v.title)}" data-m-url="${esc(v.url)}"
+                 data-m-vid="${esc(safeYtId(v.vid))}" data-m-title="${esc(v.title)}" data-m-url="${esc(safeHttpsUrl(v.url))}"
                  data-m-kind="${mKind}" data-m-status="ended" data-m-member="${v.isMember ? '1' : '0'}">
               <div class="stream-thumb">
-                <img src="${esc(v.thumb)}" alt="" loading="lazy" width="78" height="44" />
+                <img src="${esc(safeHttpsUrl(v.thumb, ''))}" alt="" loading="lazy" width="78" height="44" />
                 ${v.isMember ? '<span class="thumb-member-crown" title="Members-Only">👑</span>' : ''}
                 <span class="thumb-pill${v.kind === 'MV' ? ' mv' : v.kind === 'Short' ? ' short' : ''}">${esc(v.kind)}</span>
               </div>
@@ -772,7 +813,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
                   <span class="stream-cd">· ${esc(fmtPublishedAgo(v.published))}</span>
                 </div>
               </div>
-              <a class="row-yt-ext" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
+              <a class="row-yt-ext" href="${esc(safeHttpsUrl(v.url))}" target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
             </div>`;
         }
         html += `</div>`;
@@ -822,10 +863,10 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
           const fullTitle = st.title ? `${st.talent} — ${st.title}` : st.talent;
           html += `
             <div class="stream-row${stState === 'live' ? ' is-live' : ''}${stState === 'ended' ? ' is-ended' : ''}${st.isMember ? ' is-member' : ''}" role="button" tabindex="0"
-                 data-m-vid="${esc(st.vid)}" data-m-title="${esc(fullTitle)}" data-m-url="${esc(st.url)}"
+                 data-m-vid="${esc(safeYtId(st.vid))}" data-m-title="${esc(fullTitle)}" data-m-url="${esc(safeHttpsUrl(st.url))}"
                  data-m-kind="stream" data-m-status="${stState}" data-m-member="${st.isMember ? '1' : '0'}">
               <div class="stream-thumb">
-                <img src="${esc(st.thumb)}" alt="" loading="lazy" width="78" height="44" />
+                <img src="${esc(safeHttpsUrl(st.thumb, ''))}" alt="" loading="lazy" width="78" height="44" />
                 ${st.isMember ? '<span class="thumb-member-crown" title="Members-Only">👑</span>' : ''}
                 <span class="thumb-pill${pillCls}">${esc(pillText)}</span>
               </div>
@@ -839,7 +880,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
                   <span class="stream-cd ${stState}">${esc(rel)}</span>
                 </div>
               </div>
-              <a class="row-yt-ext" href="${esc(st.url)}" target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
+              <a class="row-yt-ext" href="${esc(safeHttpsUrl(st.url))}" target="_blank" rel="noopener noreferrer" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
             </div>`;
         }
         html += `</div>`;
@@ -886,10 +927,10 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
           const fullTitle = st.title ? `${st.talent} — ${st.title}` : st.talent;
           return `
             <div class="hw-card${stState === 'live' ? ' is-live' : ''}${st.isMember ? ' is-member' : ''}" role="button" tabindex="0"
-                 data-m-vid="${esc(st.vid)}" data-m-title="${esc(fullTitle)}" data-m-url="${esc(st.url)}"
+                 data-m-vid="${esc(safeYtId(st.vid))}" data-m-title="${esc(fullTitle)}" data-m-url="${esc(safeHttpsUrl(st.url))}"
                  data-m-kind="stream" data-m-status="${stState}" data-m-member="${st.isMember ? '1' : '0'}">
               <div class="hw-thumb">
-                <img src="${esc(st.thumb)}" alt="" loading="lazy" />
+                <img src="${esc(safeHttpsUrl(st.thumb, ''))}" alt="" loading="lazy" />
                 <span class="thumb-pill ${stState}">${stState === 'live' ? '● LIVE' : stState === 'upcoming' ? esc(fmtTime(st.start)) : 'ENDED'}</span>
                 ${st.isMember ? '<span class="thumb-member-crown">👑</span>' : ''}
               </div>
@@ -1009,7 +1050,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
           const tile = fmtCalTile(ev.start);
           const isNow = ev.status === 'Ongoing' || new Date(ev.start).getTime() <= Date.now();
           out += `
-            <a href="${esc(ev.url)}" target="_blank" rel="noopener noreferrer" class="ctf-row">
+            <a href="${esc(safeHttpsUrl(ev.url, 'https://ctftime.org/'))}" target="_blank" rel="noopener noreferrer" class="ctf-row">
               <div class="cal-tile${isNow ? ' now' : ''}">
                 <span class="cal-mon">${tile.mon}</span>
                 <span class="cal-day">${tile.day}</span>
@@ -1211,7 +1252,7 @@ const totalSongs = playlists.reduce((sum, p) => sum + p.tracks.length, 0);
     function mountSpotify() {
       if (!spView) return;
       if (!spView.querySelector('iframe')) {
-        spView.innerHTML = `<iframe src="${SPOTIFY_SRC}" width="100%" height="360" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" style="border-radius:10px;display:block;"></iframe>`;
+        spView.innerHTML = `<iframe src="${SPOTIFY_SRC}" width="100%" height="360" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" style="border-radius:10px;display:block;"></iframe>`;
       }
     }
 

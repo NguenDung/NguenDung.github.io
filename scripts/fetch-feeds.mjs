@@ -757,17 +757,43 @@ async function main() {
   const finalNews = news.length > 0 ? news : (Array.isArray(prevFeeds.news) ? prevFeeds.news : []);
   const finalCtfs = ctfs.length > 0 ? ctfs : (Array.isArray(prevFeeds.ctfs) ? prevFeeds.ctfs : []);
 
+  const safeHttps = (u, fb = '') => {
+    try {
+      const parsed = new URL(String(u || '').trim());
+      return parsed.protocol === 'https:' ? parsed.href : fb;
+    } catch {
+      return fb;
+    }
+  };
+  const safeVid = (v) => (/^[A-Za-z0-9_-]{11}$/.test(String(v || '').trim()) ? String(v).trim() : '');
+  const scrubStream = (s) => {
+    const vid = safeVid(s.vid);
+    if (!vid) return null;
+    return {
+      ...s,
+      vid,
+      url: safeHttps(s.url, `https://www.youtube.com/watch?v=${vid}`),
+      thumb: safeHttps(s.thumb, `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
+    };
+  };
+
   const feedsPayload = {
     updatedAt: new Date().toISOString(),
     suisei: {
-      freeChatUrl,
-      streams: suiseiRecent,
+      freeChatUrl: safeHttps(freeChatUrl, 'https://www.youtube.com/@HoshimachiSuisei'),
+      streams: suiseiRecent.map(scrubStream).filter(Boolean),
     },
-    hololive: hololiveStreams,
-    videos,
-    ctfs: finalCtfs,
-    merch: finalMerch,
-    news: finalNews,
+    hololive: hololiveStreams.map(scrubStream).filter(Boolean),
+    videos: videos.map(scrubStream).filter(Boolean),
+    ctfs: finalCtfs
+      .map((e) => ({ ...e, url: safeHttps(e.url, 'https://ctftime.org/') }))
+      .filter((e) => e.url),
+    merch: finalMerch
+      .map((m) => ({ ...m, url: safeHttps(m.url, ''), image: safeHttps(m.image, '') }))
+      .filter((m) => m.url && m.image),
+    news: finalNews
+      .map((n) => ({ ...n, url: safeHttps(n.url, '') }))
+      .filter((n) => n.url),
   };
   fs.writeFileSync('public/feeds.json', JSON.stringify(feedsPayload, null, 2), 'utf8');
 

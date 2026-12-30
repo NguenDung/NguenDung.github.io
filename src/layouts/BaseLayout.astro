@@ -47,6 +47,11 @@ function isActive(href: string) {
     <link rel="canonical" href={canonicalURL} />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#050b20" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content={`default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; connect-src 'self' https://api.giphy.com https://api.otakugifs.xyz https://*.goatcounter.com https://*.workers.dev${SITE.communityApiUrl ? ` ${new URL(SITE.communityApiUrl).origin}` : ''}; object-src 'none'; base-uri 'self'; form-action 'self' https://api.follow.it;`}
+    />
 
     <!-- Astro SPA ClientRouter keeps RightSidebar music playing across EVERY page transition! -->
     <ClientRouter />
@@ -81,7 +86,8 @@ function isActive(href: string) {
       <script
         data-goatcounter={`https://${SITE.goatcounterId}.goatcounter.com/count`}
         async
-        src="//gc.zgo.at/count.js"
+        referrerpolicy="no-referrer"
+        src="https://gc.zgo.at/count.js"
       ></script>
     )}
   </head>
@@ -472,6 +478,20 @@ function isActive(href: string) {
           return searchIndex;
         }
 
+        function escHtml(s) {
+          return String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        }
+
+        function safeInternalUrl(u) {
+          const s = String(u || '');
+          return s.startsWith('/') && !s.startsWith('//') ? escHtml(s) : '/';
+        }
+
         function renderResults(q) {
           const searchResults = document.getElementById('cmd-search-results');
           if (!searchIndex || !searchResults) return;
@@ -483,7 +503,7 @@ function isActive(href: string) {
                 return terms.every((t) => hay.includes(t));
               }).slice(0, 24);
           searchResults.innerHTML = matches.length
-            ? matches.map((i) => `<a class="cmd-item" href="${i.url}"><span>${i.title.replace(/</g, '&lt;')}</span><span class="cmd-item-meta">${i.category}${i.series ? ' / ' + i.series : ''} · ${i.date}</span></a>`).join('')
+            ? matches.map((i) => `<a class="cmd-item" href="${safeInternalUrl(i.url)}"><span>${escHtml(i.title)}</span><span class="cmd-item-meta">${escHtml(i.category)}${i.series ? ' / ' + escHtml(i.series) : ''} · ${escHtml(i.date)}</span></a>`).join('')
             : '<div class="cmd-empty">No matching posts found.</div>';
         }
 

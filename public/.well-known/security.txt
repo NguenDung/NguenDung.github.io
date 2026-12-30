@@ -1,0 +1,6 @@
+# RFC 9116 Security Disclosure Policy for SuiiKawaii Blog
+Contact: https://github.com/NguenDung/NguenDung.github.io/security/advisories/new
+Expires: 2028-12-30T00:00:00.000Z
+Preferred-Languages: en, vi
+Canonical: https://nguendung.github.io/.well-known/security.txt
+Policy: https://github.com/NguenDung/NguenDung.github.io
