@@ -145,19 +145,24 @@ function isActive(href: string) {
                 <span class="notif-badge" id="notif-badge" hidden>0</span>
               </button>
 
-              <div class="notif-popover" id="notif-popover" role="region" aria-label="Notifications">
+              <div class="notif-popover fb-notif-panel" id="notif-popover" role="region" aria-label="Notifications">
                 <div class="notif-head">
                   <strong>Notifications</strong>
-                  <div class="notif-head-actions">
-                    <button type="button" class="notif-action-btn" id="notif-mark-all">Mark all read</button>
-                    <button type="button" class="notif-email-btn" id="notif-open-email">✉ Email</button>
+                  <div class="notif-more-wrap">
+                    <button type="button" class="notif-more-btn" id="notif-more-btn" aria-label="Notification options" aria-haspopup="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+                      </svg>
+                    </button>
+                    <div class="notif-more-menu" id="notif-more-menu" role="menu" hidden>
+                      <button type="button" class="notif-menu-item" id="notif-mark-all" role="menuitem">✓ Mark all as read</button>
+                      <button type="button" class="notif-menu-item" id="notif-open-email" role="menuitem">✉ Email updates</button>
+                    </div>
                   </div>
                 </div>
                 <div class="notif-tabs" role="tablist">
                   <button type="button" class="notif-tab active" data-nf="all">All</button>
-                  <button type="button" class="notif-tab" data-nf="replies">Replies</button>
-                  <button type="button" class="notif-tab" data-nf="comments">Comments</button>
-                  <button type="button" class="notif-tab" data-nf="reactions">Reactions</button>
+                  <button type="button" class="notif-tab" data-nf="unread">Unread</button>
                 </div>
                 <div class="notif-list" id="notif-list">
                   <div class="notif-empty">Loading…</div>

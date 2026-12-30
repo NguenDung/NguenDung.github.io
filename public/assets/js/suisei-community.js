@@ -1,7 +1,11 @@
 /**
- * SuiiKawaii Social Community SDK (Facebook-Style Reactions w/ Auto-Close Dock,
- * Infinite Back-and-Forth Threaded Replies w/ @Mentions, Live Searchable Online GIF Picker,
- * Emoji Picker, Image Upload/URL, Messenger-Style Notification Center & Direct Email)
+ * SuiiKawaii Facebook-Style Social Community SDK
+ * - Collapsible threaded replies ("View N replies" / "Hide replies" + incremental pagination + @mentions)
+ * - Long-comment "See more" / "See less" & main feed pagination
+ * - Facebook Sort Dropdown ("Most relevant" / "Newest" / "All comments")
+ * - Sleek Pill Composer (Emoji, Photo upload/URL, 2-Column Infinite Masonry GIPHY Search, Suisei Stickers)
+ * - Facebook-Style Notification Panel (All / Unread, New / Earlier sections, 48px avatars + mini badges)
+ * - Auto-closing 6-reaction hover docks + XSS / protocol injection hardening
  */
 (() => {
   if (window.__suiseiCommunityLoaded) return;
@@ -31,7 +35,7 @@
     '🐧','👾','🤖','📌','✅','❌','👀','🫡','🙏','🩵','💜','💛',
   ];
 
-  const SUISEI_GIFS = [
+  const SUISEI_STICKERS = [
     { url: '/assets/wink.gif', label: 'Suisei Wink' },
     { url: '/assets/wah.gif', label: 'Suisei Wah' },
     { url: '/assets/ringo.gif', label: 'Suisei Ringo' },
@@ -54,109 +58,89 @@
     { url: '/assets/images/picoctf/suisei-6.gif', label: 'Suisei 6' },
   ];
 
-  // Live online GIF mood tabs (Suisei local pack + GIPHY Live Trending & Search + Tenor Worker proxy!)
-  const GIF_MOOD_CHIPS = [
-    { key: 'suisei', label: '☄️ Suisei' },
-    { key: 'trending', label: '🔥 Trending' },
-    { key: 'hololive', label: '🌟 Hololive' },
-    { key: 'laugh', label: '😂 Laugh' },
-    { key: 'dance', label: '💃 Dance' },
-    { key: 'clap', label: '👏 Clap' },
-    { key: 'thumbs up', label: '👍 Good' },
-    { key: 'cat', label: '🐱 Cat' },
-    { key: 'hacker', label: '💻 Hacker' },
-    { key: 'anime happy', label: '✨ Anime' },
-    { key: 'shocked', label: '😮 Shock' },
-    { key: 'cry', label: '😭 Cry' },
-  ];
-
-  // Official GIPHY public web SDK key (200 OK, Access-Control-Allow-Origin: * in Chrome!)
+  // Official GIPHY public web SDK key (200 OK, ACAO: * in Chrome, supports offset pagination & dimensions!)
   const GIPHY_PUB_KEY = 'sXpGFDGZs0Dv1mmNFvYaGUvYwKX0PWIh';
   const OTAKU_REACTIONS = new Set([
     'happy', 'laugh', 'dance', 'clap', 'hug', 'cry', 'wink', 'wave', 'blush',
-    'confused', 'cool', 'celebrate', 'cheers', 'facepalm', 'love', 'mad', 'no', 'pat', 'pout', 'sad', 'shrug', 'shy', 'sleep', 'smile', 'smug', 'surprised', 'thumbsup',
+    'confused', 'cool', 'celebrate', 'cheers', 'facepalm', 'love', 'mad', 'no',
+    'pat', 'pout', 'sad', 'shrug', 'shy', 'sleep', 'smile', 'smug', 'surprised', 'thumbsup',
   ]);
 
-  const gifCache = new Map();
+  const gifPageCache = new Map();
 
-  async function searchOnlineGifs(query) {
+  async function fetchGiphyPage(query, offset = 0, limit = 20) {
     const raw = String(query || '').trim();
     const low = raw.toLowerCase();
+    const cacheKey = `${low || '__trending__'}::${offset}`;
+    if (gifPageCache.has(cacheKey)) return gifPageCache.get(cacheKey);
 
-    if (!low || low === 'suisei') {
-      const base = getApiBase();
-      if (base) {
-        try {
-          const r = await fetch(`${base}/api/gifs/search?q=${encodeURIComponent('hoshimachi suisei')}`);
-          if (r.ok) {
-            const d = await r.json();
-            if (Array.isArray(d.gifs) && d.gifs.length) return [...SUISEI_GIFS.slice(0, 8), ...d.gifs];
-          }
-        } catch {}
-      }
-      return SUISEI_GIFS;
-    }
-
-    if (gifCache.has(low)) return gifCache.get(low);
-
-    const out = [];
+    const items = [];
     const seen = new Set();
-    const pushItem = (url, preview, label) => {
-      if (!url || seen.has(url)) return;
-      seen.add(url);
-      out.push({ url, preview: preview || url, label: label || raw });
+    let hasMore = false;
+
+    const pushItem = (url, preview, label, w = 200, h = 160) => {
+      const safe = sanitizeClientMedia(url);
+      const safePrev = sanitizeClientMedia(preview || url);
+      if (!safe.url || seen.has(safe.url)) return;
+      seen.add(safe.url);
+      items.push({
+        url: safe.url,
+        preview: safePrev.url || safe.url,
+        label: label || raw || 'GIF',
+        w: Number(w) || 200,
+        h: Number(h) || 160,
+      });
     };
 
-    // Include matching local Suisei/hacker GIFs at the top if query matches them
-    for (const g of SUISEI_GIFS) {
-      if (g.label.toLowerCase().includes(low)) pushItem(g.url, g.url, g.label);
-    }
+    // 1. Live GIPHY Trending (when empty) or Live GIPHY Search (with real aspect ratios + pagination)
+    try {
+      const endpoint = !low
+        ? `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_PUB_KEY}&limit=${limit}&offset=${offset}&rating=pg-13`
+        : `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_PUB_KEY}&q=${encodeURIComponent(raw)}&limit=${limit}&offset=${offset}&rating=pg-13&lang=en`;
+      const r = await fetch(endpoint);
+      if (r.ok) {
+        const d = await r.json();
+        for (const it of d?.data || []) {
+          const fw = it?.images?.fixed_width;
+          const full = fw?.url || it?.images?.downsized_medium?.url || it?.images?.original?.url;
+          const preview = fw?.url || it?.images?.fixed_width_small?.url || full;
+          const w = Number(fw?.width || it?.images?.original?.width || 200);
+          const h = Number(fw?.height || it?.images?.original?.height || 160);
+          const title = (it?.title || raw || 'GIF').replace(/\s+GIF$/i, '').trim();
+          if (full) pushItem(full, preview, title, w, h);
+        }
+        const total = Number(d?.pagination?.total_count || 0);
+        hasMore = offset + (d?.data?.length || 0) < Math.min(total, 200);
+      }
+    } catch {}
 
-    // 1. If Cloudflare Worker is active -> query Tenor server-side
+    // 2. Optional Worker Tenor proxy boost if Worker is configured and offset === 0
     const base = getApiBase();
-    if (base && low !== 'trending') {
+    if (base && low && offset === 0 && items.length < 10) {
       try {
         const r = await fetch(`${base}/api/gifs/search?q=${encodeURIComponent(raw)}`);
         if (r.ok) {
           const d = await r.json();
-          for (const g of d.gifs || []) pushItem(g.url, g.url, g.label);
+          for (const g of d.gifs || []) pushItem(g.url, g.url, g.label, 200, 175);
         }
       } catch {}
     }
 
-    // 2. Live GIPHY Search / Trending (works directly in Chrome with ACAO: *!)
-    if (out.length < 12) {
-      try {
-        const endpoint = low === 'trending'
-          ? `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_PUB_KEY}&limit=20&rating=pg-13`
-          : `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_PUB_KEY}&q=${encodeURIComponent(raw)}&limit=20&rating=pg-13&lang=en`;
-        const r = await fetch(endpoint);
-        if (r.ok) {
-          const d = await r.json();
-          for (const item of d?.data || []) {
-            const full = item?.images?.fixed_width?.url || item?.images?.downsized_medium?.url || item?.images?.original?.url;
-            const preview = item?.images?.fixed_width_small?.url || full;
-            const title = (item?.title || raw).replace(/\s+GIF$/i, '').trim() || raw;
-            if (full) pushItem(full, preview, title);
-          }
-        }
-      } catch {}
-    }
-
-    // 3. Fallback to otakugifs.xyz (200 OK, ACAO: *) if GIPHY is ever rate-limited
-    if (!out.length) {
+    // 3. Fallback to otakugifs.xyz if GIPHY is ever unavailable
+    if (!items.length && offset === 0) {
       const cat = OTAKU_REACTIONS.has(low) ? low : 'happy';
       try {
         const r = await fetch(`https://api.otakugifs.xyz/gif?reaction=${encodeURIComponent(cat)}`);
         if (r.ok) {
           const d = await r.json();
-          if (d?.url) pushItem(d.url, d.url, cat);
+          if (d?.url) pushItem(d.url, d.url, cat, 200, 180);
         }
       } catch {}
     }
 
-    if (out.length) gifCache.set(low, out);
-    return out;
+    const result = { items, hasMore };
+    if (items.length) gifPageCache.set(cacheKey, result);
+    return result;
   }
 
   function getApiBase() {
@@ -219,7 +203,7 @@
           postSlug: 'ai-agents-mcp-security-playbook',
           postTitle: 'AI Agents & MCP Security Playbook (2026)',
           commentId: '',
-          preview: 'Drop a comment, emoji, GIF, or photo on any post — no GitHub login needed! ☄️',
+          preview: 'Drop a comment, GIF, sticker, or photo on any write-up — replies collapse cleanly just like Facebook! ☄️',
           createdAt: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
         },
       ],
@@ -264,11 +248,12 @@
 
   function timeAgo(iso) {
     const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-    if (diff < 15) return 'just now';
+    if (diff < 30) return 'just now';
     if (diff < 60) return `${diff}s`;
     if (diff < 3600) return `${Math.floor(diff / 60)}m`;
     if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
-    return `${Math.floor(diff / 86400)}d`;
+    if (diff < 604800) return `${Math.floor(diff / 86400)}d`;
+    return `${Math.floor(diff / 604800)}w`;
   }
 
   function avatarHue(name) {
@@ -339,7 +324,7 @@
     const stack = document.getElementById('sui-notif-toast-stack');
     if (!stack || !notif) return;
 
-    const iconMap = { reply: '↩️', comment: '💬', like: '❤️', reaction: '☄️' };
+    const iconMap = { reply: '💬', comment: '💬', like: '❤️', reaction: '☄️' };
     const actionMap = {
       reply: 'replied on',
       comment: 'commented on',
@@ -447,7 +432,7 @@
           createdAt: new Date().toISOString(),
         };
         db.notifications.unshift(createdNotif);
-        db.notifications = db.notifications.slice(0, 40);
+        db.notifications = db.notifications.slice(0, 50);
       }
       saveLocalDb(db);
       await refreshNotifications(false);
@@ -499,6 +484,7 @@
         parentId: parentId || null,
         replyToName: replyToName || '',
         authorName: finalName,
+        clientId,
         isAdmin,
         body: cleanBody,
         mediaUrl: media.url,
@@ -511,10 +497,10 @@
       db.comments.push(comment);
 
       const preview = cleanBody
-        ? `${replyToName ? '@' + replyToName + ' ' : ''}${cleanBody}`.slice(0, 100)
+        ? `${replyToName ? '@' + replyToName + ' ' : ''}${cleanBody}`.slice(0, 110)
         : media.kind === 'gif'
-          ? `${replyToName ? '@' + replyToName + ' ' : ''}sent a GIF 🎞️`
-          : `${replyToName ? '@' + replyToName + ' ' : ''}shared an image 🖼️`;
+          ? `${replyToName ? '@' + replyToName + ' ' : ''}sent a GIF`
+          : `${replyToName ? '@' + replyToName + ' ' : ''}shared a photo`;
 
       const notif = {
         id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -528,8 +514,8 @@
         createdAt: nowIso,
       };
       db.notifications.unshift(notif);
-      db.notifications = db.notifications.slice(0, 40);
-      if (!saveLocalDb(db)) throw new Error('Browser storage full — try a smaller image or GIF URL');
+      db.notifications = db.notifications.slice(0, 50);
+      if (!saveLocalDb(db)) throw new Error('Browser storage full — try a smaller image or GIF');
       await refreshNotifications(false);
       showNotifToast(notif);
       return comment;
@@ -584,7 +570,7 @@
           createdAt: new Date().toISOString(),
         };
         db.notifications.unshift(notif);
-        db.notifications = db.notifications.slice(0, 40);
+        db.notifications = db.notifications.slice(0, 50);
         showNotifToast(notif);
       }
       saveLocalDb(db);
@@ -658,9 +644,45 @@
     },
   };
 
-  /* ---- Notification Center Rendering ---- */
+  /* ==================== 1. FACEBOOK-AUTHENTIC NOTIFICATION PANEL (All / Unread · New / Earlier) ==================== */
   let cachedNotifs = [];
-  let activeNotifFilter = 'all';
+  let activeNotifFilter = 'all'; // 'all' | 'unread'
+
+  function renderNotifRow(n, readSet) {
+    const unread = !readSet.has(n.id);
+    const href = safeNotifHref(n.postSlug, n.commentId);
+    const isOwner = String(n.actorName || '').toLowerCase() === 'suiikawaii';
+    const hue = avatarHue(n.actorName || 'S');
+    const initials = (n.actorName || '?').trim().slice(0, 2).toUpperCase();
+    const avaHtml = isOwner
+      ? `<img class="ni-ava" src="/assets/ringo.gif" alt="SuiiKawaii" />`
+      : `<span class="ni-ava" style="--ava-h:${hue};">${esc(initials)}</span>`;
+
+    const badgeIcon = n.type === 'reply' ? '💬' : n.type === 'comment' ? '💬' : n.type === 'like' ? '❤️' : '☄️';
+    const verb =
+      n.type === 'reply'
+        ? 'replied to a comment in'
+        : n.type === 'comment'
+          ? 'commented on'
+          : n.type === 'like'
+            ? 'reacted to a comment in'
+            : `${n.preview || 'reacted'} on`;
+    const quotePart = n.type !== 'reaction' && n.preview ? `: “${esc(n.preview)}”` : '';
+
+    return `
+      <a class="notif-item ${unread ? 'is-unread' : ''}" href="${esc(href)}" data-notif-id="${esc(n.id)}" data-notif-cid="${esc(n.commentId || '')}">
+        <span class="ni-ava-wrap">
+          ${avaHtml}
+          <span class="ni-mini-badge ${esc(n.type)}" aria-hidden="true">${badgeIcon}</span>
+        </span>
+        <div class="ni-copy">
+          <div class="ni-text"><strong>${esc(n.actorName)}</strong> ${esc(verb)} <span class="ni-post">${esc(n.postTitle)}</span>${quotePart}</div>
+          <div class="ni-time">${timeAgo(n.createdAt)}</div>
+        </div>
+        ${unread ? '<span class="ni-dot" aria-hidden="true"></span>' : ''}
+      </a>
+    `;
+  }
 
   function renderNotifications() {
     const badge = document.getElementById('notif-badge');
@@ -674,48 +696,58 @@
     }
 
     if (!list) return;
-    const filtered = cachedNotifs.filter((n) => {
-      if (activeNotifFilter === 'all') return true;
-      if (activeNotifFilter === 'replies') return n.type === 'reply' || n.type === 'like';
-      if (activeNotifFilter === 'comments') return n.type === 'comment';
-      if (activeNotifFilter === 'reactions') return n.type === 'reaction';
-      return true;
-    });
+    const filtered = activeNotifFilter === 'unread'
+      ? cachedNotifs.filter((n) => !readSet.has(n.id))
+      : cachedNotifs;
 
     if (!filtered.length) {
-      list.innerHTML = '<div class="notif-empty">No notifications here yet ☄️</div>';
+      list.innerHTML = `<div class="notif-empty">${activeNotifFilter === 'unread' ? 'All caught up — no unread notifications ☄️' : 'No notifications yet ☄️'}</div>`;
       return;
     }
 
-    const iconMap = { reply: '↩️', comment: '💬', like: '❤️', reaction: '☄️' };
-    const verbMap = {
-      reply: 'replied on',
-      comment: 'commented on',
-      like: 'reacted to a comment on',
-      reaction: 'reacted on',
-    };
+    const dayMs = 86400 * 1000;
+    const now = Date.now();
+    const newItems = [];
+    const earlierItems = [];
+    for (const n of filtered) {
+      const age = now - new Date(n.createdAt).getTime();
+      if (!readSet.has(n.id) || age < dayMs) newItems.push(n);
+      else earlierItems.push(n);
+    }
 
-    list.innerHTML = filtered
-      .map((n) => {
-        const unread = !readSet.has(n.id);
-        const href = safeNotifHref(n.postSlug, n.commentId);
-        return `
-          <a class="notif-item ${unread ? 'is-unread' : ''}" href="${esc(href)}" data-notif-id="${esc(n.id)}">
-            <span class="ni-badge ${esc(n.type)}">${iconMap[n.type] || '🔔'}</span>
-            <div class="ni-copy">
-              <div class="ni-text"><strong>${esc(n.actorName)}</strong> ${verbMap[n.type] || 'updated'} <span class="ni-post">${esc(n.postTitle)}</span></div>
-              ${n.preview ? `<div class="ni-prev">${esc(n.preview)}</div>` : ''}
-              <div class="ni-time">${timeAgo(n.createdAt)}${n.isForMe ? ' · For you' : ''}</div>
-            </div>
-            ${unread ? '<span class="ni-dot" aria-hidden="true"></span>' : ''}
-          </a>
-        `;
-      })
-      .join('');
+    let html = '';
+    if (newItems.length) {
+      html += `
+        <div class="notif-sec-head">
+          <span class="notif-sec-title">New</span>
+          ${unreadCount > 0 ? '<button type="button" class="notif-sec-link" data-notif-mark-sec>Mark all read</button>' : ''}
+        </div>
+        ${newItems.map((n) => renderNotifRow(n, readSet)).join('')}
+      `;
+    }
+    if (earlierItems.length) {
+      html += `
+        <div class="notif-sec-head">
+          <span class="notif-sec-title">Earlier</span>
+        </div>
+        ${earlierItems.map((n) => renderNotifRow(n, readSet)).join('')}
+      `;
+    }
+    list.innerHTML = html;
+
+    list.querySelector('[data-notif-mark-sec]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rs = getReadSet();
+      cachedNotifs.forEach((n) => rs.add(n.id));
+      saveReadSet(rs);
+      renderNotifications();
+      window.suiseiSfx?.play('pop');
+    });
 
     list.querySelectorAll('.notif-item').forEach((el) => {
       el.addEventListener('click', () => {
         const id = el.getAttribute('data-notif-id');
+        const cid = el.getAttribute('data-notif-cid');
         if (id) {
           const rs = getReadSet();
           rs.add(id);
@@ -723,6 +755,7 @@
           renderNotifications();
         }
         document.getElementById('notif-popover')?.classList.remove('open');
+        if (cid) window.__suiRevealComment?.(cid);
       });
     });
   }
@@ -739,6 +772,8 @@
   function bindNotificationCenter() {
     const bellBtn = document.getElementById('open-notif-center');
     const pop = document.getElementById('notif-popover');
+    const moreBtn = document.getElementById('notif-more-btn');
+    const moreMenu = document.getElementById('notif-more-menu');
     const markAll = document.getElementById('notif-mark-all');
     const openEmailBtn = document.getElementById('notif-open-email');
 
@@ -748,10 +783,19 @@
         e.stopPropagation();
         const willOpen = !pop?.classList.contains('open');
         pop?.classList.toggle('open', willOpen);
+        if (moreMenu) moreMenu.hidden = true;
         if (willOpen) {
           window.suiseiSfx?.play('tab');
           refreshNotifications(false);
         }
+      });
+    }
+
+    if (moreBtn && !moreBtn.dataset.bound) {
+      moreBtn.dataset.bound = '1';
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (moreMenu) moreMenu.hidden = !moreMenu.hidden;
       });
     }
 
@@ -773,6 +817,7 @@
         cachedNotifs.forEach((n) => rs.add(n.id));
         saveReadSet(rs);
         renderNotifications();
+        if (moreMenu) moreMenu.hidden = true;
         window.suiseiSfx?.play('pop');
       });
     }
@@ -780,6 +825,7 @@
     if (openEmailBtn && !openEmailBtn.dataset.bound) {
       openEmailBtn.dataset.bound = '1';
       openEmailBtn.addEventListener('click', () => {
+        if (moreMenu) moreMenu.hidden = true;
         pop?.classList.remove('open');
         window.openSubscribeModal?.();
       });
@@ -790,6 +836,9 @@
       document.addEventListener('click', (e) => {
         const p = document.getElementById('notif-popover');
         const b = document.getElementById('open-notif-center');
+        const mm = document.getElementById('notif-more-menu');
+        const mb = document.getElementById('notif-more-btn');
+        if (mm && !mm.hidden && !mm.contains(e.target) && !mb?.contains(e.target)) mm.hidden = true;
         if (p?.classList.contains('open') && !p.contains(e.target) && !b?.contains(e.target)) {
           p.classList.remove('open');
         }
@@ -798,26 +847,43 @@
         if (sp?.classList.contains('open') && !sp.contains(e.target) && !sb?.contains(e.target)) {
           sp.classList.remove('open');
         }
-        // Close any open Emoji/GIF/Photo picker when clicking outside its composer shell!
+        const sm = document.getElementById('fb-sort-menu');
+        const sw = document.getElementById('fb-sort-wrap');
+        if (sm && !sm.hidden && !sw?.contains(e.target)) {
+          sm.hidden = true;
+          document.getElementById('fb-sort-trigger')?.setAttribute('aria-expanded', 'false');
+        }
+        document.querySelectorAll('.cmt-more-pop').forEach((mp) => {
+          if (!mp.hidden && !mp.closest('.cmt-more-wrap')?.contains(e.target)) mp.hidden = true;
+        });
         document.querySelectorAll('[data-composer-shell]').forEach((sh) => {
           const pp = sh.querySelector('[data-picker-pop]');
-          if (pp && !pp.hidden && !sh.contains(e.target)) {
-            sh.__closePicker?.();
-          }
+          if (pp && !pp.hidden && !sh.contains(e.target)) sh.__closePicker?.();
         });
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           document.querySelectorAll('[data-composer-shell]').forEach((sh) => sh.__closePicker?.());
           document.getElementById('fb-share-pop')?.classList.remove('open');
+          const sm = document.getElementById('fb-sort-menu');
+          if (sm) sm.hidden = true;
+          const mm = document.getElementById('notif-more-menu');
+          if (mm) mm.hidden = true;
+          document.querySelectorAll('.cmt-more-pop').forEach((mp) => { mp.hidden = true; });
         }
       });
     }
     refreshNotifications(false);
   }
 
-  /* ---- Reusable Rich Composer Shell (Emoji · Online Searchable GIFs · Photo Upload/URL) ---- */
-  function bindComposerShell(shell) {
+  /* ==================== 2. REUSABLE FACEBOOK PILL COMPOSER + 2-COL MASONRY GIF SEARCH ==================== */
+  function autoResizeTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(150, Math.max(40, ta.scrollHeight))}px`;
+  }
+
+  function bindComposerShell(shell, onEnterSubmit) {
     const textarea = shell.querySelector('textarea');
     const previewBox = shell.querySelector('.cmt-media-preview');
     const previewImg = shell.querySelector('.cmp-img');
@@ -830,8 +896,17 @@
     let gifSearchTimer = null;
     let gifReqSeq = 0;
 
+    textarea?.addEventListener('input', () => autoResizeTextarea(textarea));
+    textarea?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        if (typeof onEnterSubmit === 'function') onEnterSubmit();
+      }
+    });
+
     function setMedia(url) {
-      attachedMediaUrl = url || '';
+      const safe = sanitizeClientMedia(url);
+      attachedMediaUrl = safe.url || '';
       if (previewBox && previewImg) {
         if (attachedMediaUrl) {
           previewImg.src = attachedMediaUrl;
@@ -860,29 +935,8 @@
       const end = textarea.selectionEnd ?? textarea.value.length;
       textarea.value = textarea.value.slice(0, start) + str + textarea.value.slice(end);
       textarea.selectionStart = textarea.selectionEnd = start + str.length;
+      autoResizeTextarea(textarea);
       textarea.focus();
-    }
-
-    async function loadGifGrid(query, gridEl) {
-      if (!gridEl) return;
-      const seq = ++gifReqSeq;
-      gridEl.innerHTML = '<div class="gif-loading">Searching GIFs… ☄️</div>';
-      const items = await searchOnlineGifs(query);
-      if (seq !== gifReqSeq || activePicker !== 'gif') return;
-      if (!items.length) {
-        gridEl.innerHTML = '<div class="gif-loading">No GIFs matched — try happy, dance, bonk, hug, laugh, or paste a GIF URL below!</div>';
-        return;
-      }
-      gridEl.innerHTML = items
-        .map((g) => `<button type="button" class="gif-tile" data-gif="${esc(g.url)}" title="${esc(g.label)}"><img src="${esc(g.preview || g.url)}" alt="${esc(g.label)}" loading="lazy" /><span>${esc(g.label)}</span></button>`)
-        .join('');
-      gridEl.querySelectorAll('.gif-tile').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          setMedia(btn.getAttribute('data-gif'));
-          window.suiseiSfx?.play('pop');
-          closePicker();
-        });
-      });
     }
 
     function openPicker(kind) {
@@ -907,79 +961,147 @@
           });
         });
       } else if (kind === 'gif') {
+        // TRUE Facebook Floating 2-Column Infinite Masonry GIF Picker (Images 4 & 5!)
         pickerPop.innerHTML = `
-          <div class="picker-head">
-            <span>Search GIFs · GIPHY &amp; Suisei</span>
-            <button type="button" class="picker-x">&times;</button>
+          <div class="fb-gif-search-wrap">
+            <div class="fb-gif-search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="text" class="fb-gif-search-in" placeholder="Search GIFs" autocomplete="off" />
+              <button type="button" class="fb-gif-clear" aria-label="Clear search" hidden>&times;</button>
+            </div>
           </div>
-          <div class="gif-search-bar">
-            <input type="text" class="gif-search-in" placeholder="Search any GIF… (suisei, cat, dance, hacker, meme…)" autocomplete="off" />
-            <button type="button" class="gif-search-go" aria-label="Search GIFs">🔍</button>
-          </div>
-          <div class="gif-mood-row">
-            ${GIF_MOOD_CHIPS.map((m, i) => `<button type="button" class="gif-mood-chip ${i === 0 ? 'active' : ''}" data-mood="${esc(m.key)}">${esc(m.label)}</button>`).join('')}
-          </div>
-          <div class="gif-grid" data-gif-grid></div>
-          <div class="picker-url-row">
-            <input type="url" class="picker-url-in" placeholder="Or paste any GIF URL (https://…)" />
-            <button type="button" class="picker-url-go">Add</button>
+          <div class="fb-gif-scroll" data-gif-scroll>
+            <div class="fb-gif-masonry">
+              <div class="fb-gif-col" data-gif-col="0"></div>
+              <div class="fb-gif-col" data-gif-col="1"></div>
+            </div>
+            <div class="fb-gif-more-status" data-gif-status>Loading trending GIFs…</div>
           </div>
         `;
-        const gridEl = pickerPop.querySelector('[data-gif-grid]');
-        const searchIn = pickerPop.querySelector('.gif-search-in');
-        const searchGoBtn = pickerPop.querySelector('.gif-search-go');
-        const moodBtns = pickerPop.querySelectorAll('.gif-mood-chip');
+        const searchIn = pickerPop.querySelector('.fb-gif-search-in');
+        const clearBtn = pickerPop.querySelector('.fb-gif-clear');
+        const scrollEl = pickerPop.querySelector('[data-gif-scroll]');
+        const col0 = pickerPop.querySelector('[data-gif-col="0"]');
+        const col1 = pickerPop.querySelector('[data-gif-col="1"]');
+        const statusBox = pickerPop.querySelector('[data-gif-status]');
 
-        loadGifGrid('suisei', gridEl);
+        let colH = [0, 0];
+        let curQuery = '';
+        let curOffset = 0;
+        let hasMore = false;
+        let loadingPage = false;
 
-        const runGifSearch = () => {
+        async function loadGifPage(reset) {
+          if (loadingPage && !reset) return;
+          const seq = ++gifReqSeq;
+          loadingPage = true;
+          if (reset) {
+            curOffset = 0;
+            colH = [0, 0];
+            if (col0) col0.innerHTML = '';
+            if (col1) col1.innerHTML = '';
+            if (scrollEl) scrollEl.scrollTop = 0;
+            if (statusBox) {
+              statusBox.hidden = false;
+              statusBox.textContent = curQuery ? `Searching “${curQuery}”…` : 'Loading trending GIFs…';
+            }
+          } else if (statusBox) {
+            statusBox.hidden = false;
+            statusBox.textContent = 'Loading more…';
+          }
+
+          const { items, hasMore: more } = await fetchGiphyPage(curQuery, curOffset, 20);
+          if (seq !== gifReqSeq || activePicker !== 'gif') return;
+          loadingPage = false;
+          hasMore = more;
+          curOffset += items.length;
+
+          if (!items.length && curOffset === 0) {
+            if (statusBox) {
+              statusBox.hidden = false;
+              statusBox.textContent = 'No GIFs found — try another keyword!';
+            }
+            return;
+          }
+
+          for (const g of items) {
+            const targetCol = colH[0] <= colH[1] ? 0 : 1;
+            const aspectH = Math.max(90, Math.min(280, Math.round((g.h / Math.max(1, g.w)) * 160)));
+            colH[targetCol] += aspectH + 3;
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'fb-gif-tile';
+            btn.title = g.label;
+            btn.setAttribute('data-gif', g.url);
+            btn.innerHTML = `<img src="${esc(g.preview)}" alt="${esc(g.label)}" loading="lazy" referrerpolicy="no-referrer" style="aspect-ratio:${Math.max(1, g.w)}/${Math.max(1, g.h)};" />`;
+            btn.addEventListener('click', () => {
+              setMedia(g.url);
+              window.suiseiSfx?.play('pop');
+              closePicker();
+            });
+            (targetCol === 0 ? col0 : col1)?.appendChild(btn);
+          }
+
+          if (statusBox) statusBox.hidden = true;
+        }
+
+        const triggerSearch = () => {
           if (gifSearchTimer) { clearTimeout(gifSearchTimer); gifSearchTimer = null; }
-          const val = (searchIn?.value || '').trim();
-          moodBtns.forEach((b) => b.classList.toggle('active', !val && b.getAttribute('data-mood') === 'suisei'));
-          loadGifGrid(val || 'suisei', gridEl);
+          curQuery = (searchIn?.value || '').trim();
+          if (clearBtn) clearBtn.hidden = !curQuery;
+          loadGifPage(true);
         };
 
-        moodBtns.forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const m = btn.getAttribute('data-mood') || 'suisei';
-            moodBtns.forEach((b) => b.classList.toggle('active', b === btn));
-            if (searchIn) searchIn.value = m === 'suisei' ? '' : m;
-            loadGifGrid(m, gridEl);
-          });
+        searchIn?.addEventListener('input', () => {
+          if (clearBtn) clearBtn.hidden = !(searchIn.value || '').trim();
+          if (gifSearchTimer) clearTimeout(gifSearchTimer);
+          gifSearchTimer = setTimeout(triggerSearch, 260);
         });
-
         searchIn?.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
-            runGifSearch();
+            triggerSearch();
           }
         });
-        searchGoBtn?.addEventListener('click', runGifSearch);
-        searchIn?.addEventListener('input', () => {
-          if (gifSearchTimer) clearTimeout(gifSearchTimer);
-          gifSearchTimer = setTimeout(runGifSearch, 340);
+        clearBtn?.addEventListener('click', () => {
+          if (searchIn) searchIn.value = '';
+          triggerSearch();
+          searchIn?.focus();
+        });
+        scrollEl?.addEventListener('scroll', () => {
+          if (!hasMore || loadingPage) return;
+          if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 120) {
+            loadGifPage(false);
+          }
         });
 
-        const urlIn = pickerPop.querySelector('.picker-url-in');
-        const attachUrl = () => {
-          const val = sanitizeClientMedia(urlIn?.value);
-          if (val.url) {
-            setMedia(val.url);
+        loadGifPage(true);
+        setTimeout(() => searchIn?.focus(), 20);
+      } else if (kind === 'sticker') {
+        pickerPop.innerHTML = `
+          <div class="picker-head"><span>☄️ Suisei Stickers</span><button type="button" class="picker-x">&times;</button></div>
+          <div class="sticker-grid">
+            ${SUISEI_STICKERS.map((s) => `<button type="button" class="sticker-tile" data-sticker="${esc(s.url)}" title="${esc(s.label)}"><img src="${esc(s.url)}" alt="${esc(s.label)}" loading="lazy" /></button>`).join('')}
+          </div>
+        `;
+        pickerPop.querySelectorAll('.sticker-tile').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            setMedia(btn.getAttribute('data-sticker'));
             window.suiseiSfx?.play('pop');
             closePicker();
-          }
-        };
-        urlIn?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); attachUrl(); } });
-        pickerPop.querySelector('.picker-url-go')?.addEventListener('click', attachUrl);
-        setTimeout(() => searchIn?.focus(), 20);
+          });
+        });
       } else if (kind === 'photo') {
         pickerPop.innerHTML = `
-          <div class="picker-head"><span>Attach Image</span><button type="button" class="picker-x">&times;</button></div>
+          <div class="picker-head"><span>Attach Photo or GIF URL</span><button type="button" class="picker-x">&times;</button></div>
           <div class="photo-pick-body">
             <button type="button" class="photo-upload-btn">📁 Upload from device</button>
             <div class="picker-url-row">
-              <input type="url" class="picker-url-in" placeholder="Or paste image URL (https://…)" />
+              <input type="url" class="picker-url-in" placeholder="Paste https:// image or GIF URL…" />
               <button type="button" class="picker-url-go">Attach</button>
             </div>
           </div>
@@ -994,7 +1116,7 @@
             closePicker();
           }
         };
-        urlIn?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); attachUrl(); } });
+        urlIn?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); attachUrl(); } });
         pickerPop.querySelector('.picker-url-go')?.addEventListener('click', attachUrl);
       }
       pickerPop.querySelector('.picker-x')?.addEventListener('click', closePicker);
@@ -1030,7 +1152,7 @@
     };
   }
 
-  /* ---- Facebook-Style Post Reactions (Auto-Closes Immediately on Pick!) & Share Bar ---- */
+  /* ==================== 3. FACEBOOK-STYLE POST REACTIONS & SHARE BAR ==================== */
   let currentPostReaction = null;
 
   function renderFbReactions(counts, myKey) {
@@ -1095,7 +1217,6 @@
     const mainReactBtn = document.getElementById('fb-react-main-btn');
     let postDockDismissedAt = 0;
 
-    // Cooldown prevents instant pointerleave fired when elevated dock disappears from reopening it!
     reactWrap?.addEventListener('pointerleave', () => {
       if (Date.now() - postDockDismissedAt < 380) return;
       reactWrap.classList.remove('dock-dismissed');
@@ -1113,7 +1234,6 @@
       .catch(() => {});
 
     async function pickReaction(key, evt, clickedEl) {
-      // Immediately close the hover reaction dock and lock briefly against synthetic pointerleave!
       postDockDismissedAt = Date.now();
       reactWrap?.classList.add('dock-dismissed');
       clickedEl?.blur?.();
@@ -1144,7 +1264,7 @@
 
     document.getElementById('fb-focus-cmt-btn')?.addEventListener('click', () => {
       const bodyIn = document.getElementById('cmt-body');
-      document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('cmt-main-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setTimeout(() => bodyIn?.focus(), 220);
     });
 
@@ -1176,7 +1296,37 @@
     });
   }
 
-  /* ---- Rich Social Comments & Infinite Back-and-Forth Threaded Replies ---- */
+  /* ==================== 4. FACEBOOK COMMENTS, COLLAPSIBLE REPLIES & PILL COMPOSER ==================== */
+  function buildPillToolbarHtml() {
+    return `
+      <div class="cmt-media-preview" hidden>
+        <img class="cmp-img" alt="Attachment preview" referrerpolicy="no-referrer" />
+        <button type="button" class="cmp-remove" aria-label="Remove attachment">&times;</button>
+      </div>
+      <div class="cmt-toolbar fb-pill-toolbar">
+        <div class="cmt-tool-btns">
+          <button type="button" class="cmt-tool-btn" data-pick="emoji" title="Emoji" aria-label="Insert emoji">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+          </button>
+          <button type="button" class="cmt-tool-btn" data-pick="photo" title="Photo" aria-label="Attach photo">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          </button>
+          <button type="button" class="cmt-tool-btn cmt-tool-gif" data-pick="gif" title="Search GIFs" aria-label="Search GIFs"><span>GIF</span></button>
+          <button type="button" class="cmt-tool-btn" data-pick="sticker" title="Suisei Stickers" aria-label="Suisei Stickers">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M9 16.5s1 1 2 1 2-1 2-1"/></svg>
+          </button>
+          <input type="file" class="sr-only" data-file-input accept="image/png,image/jpeg,image/webp,image/gif" />
+        </div>
+        <div class="cmt-tool-right">
+          <button type="submit" class="fb-send-btn" title="Send reply (Enter)" aria-label="Send reply">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="cmt-picker-pop" data-picker-pop hidden></div>
+    `;
+  }
+
   function initCommentsWidget() {
     const root = document.getElementById('comments');
     if (!root || root.dataset.bound) return;
@@ -1188,63 +1338,140 @@
     const mainForm = root.querySelector('#cmt-main-form');
     const nameIn = root.querySelector('#cmt-name');
     const emailIn = root.querySelector('#cmt-email');
+    const idInputs = root.querySelector('#cmt-id-inputs');
+    const idChip = root.querySelector('#cmt-id-chip');
+    const idDisplay = root.querySelector('#cmt-id-display');
+    const idEditBtn = root.querySelector('#cmt-id-edit');
+    const composerAva = root.querySelector('#cmt-composer-ava');
     const bodyIn = root.querySelector('#cmt-body');
     const statusEl = root.querySelector('#cmt-status');
     const adminBtn = root.querySelector('#cmt-admin-btn');
+    const sortTrigger = root.querySelector('#fb-sort-trigger');
+    const sortLabel = root.querySelector('#fb-sort-label');
+    const sortMenu = root.querySelector('#fb-sort-menu');
     const mainShell = mainForm?.querySelector('[data-composer-shell]');
-    const mainComposer = mainShell ? bindComposerShell(mainShell) : null;
+
+    const submitMain = () => mainForm?.requestSubmit?.();
+    const mainComposer = mainShell ? bindComposerShell(mainShell, submitMain) : null;
 
     const prof = getProfile();
     if (nameIn && prof.name) nameIn.value = prof.name;
     if (emailIn && prof.email) emailIn.value = prof.email;
 
     let comments = [];
-    let sortMode = 'newest';
+    let sortMode = 'relevant'; // 'relevant' | 'newest' | 'all'
+    let visibleParentLimit = 8;
+    const expandedThreads = new Set();     // parent comment IDs whose replies are expanded
+    const replyVisibleLimits = new Map();  // parentId -> how many replies shown (starts at 4)
+    const expandedTexts = new Set();       // comment IDs with "See more" expanded
+    const openReplyTargets = new Map();    // parentId -> { replyToId, replyToName }
     let lastDismissedCmtReactId = null;
     let cmtDockDismissedAt = 0;
+    let editingIdentity = !prof.name;
 
-    root.querySelectorAll('[data-cmt-sort]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sortMode = btn.getAttribute('data-cmt-sort') || 'newest';
-        root.querySelectorAll('[data-cmt-sort]').forEach((b) => b.classList.toggle('active', b === btn));
-        renderThread();
-      });
-    });
-
-    function syncAdminBtn() {
+    function syncIdentityUI() {
       const unlocked = Boolean(getAdminKey());
+      const curName = unlocked ? 'SuiiKawaii' : (nameIn?.value || '').trim();
       if (adminBtn) {
         adminBtn.classList.toggle('is-on', unlocked);
         adminBtn.textContent = unlocked ? '✦ Author ON' : '🔑 Author';
       }
-      if (unlocked && nameIn && !nameIn.value) nameIn.value = 'SuiiKawaii';
+      if (unlocked && nameIn) nameIn.value = 'SuiiKawaii';
+
+      if (composerAva) {
+        if (unlocked) {
+          composerAva.innerHTML = `<img src="/assets/ringo.gif" alt="SuiiKawaii" />`;
+          composerAva.style.background = '';
+        } else {
+          const initials = (curName || '?').slice(0, 2).toUpperCase();
+          const hue = avatarHue(curName || 'Guest');
+          composerAva.textContent = initials;
+          composerAva.style.background = `linear-gradient(135deg, hsl(${hue}, 78%, 48%), hsl(${(hue + 38) % 360}, 82%, 34%))`;
+        }
+      }
+
+      const showChip = Boolean(curName && !editingIdentity);
+      if (idInputs) idInputs.hidden = showChip;
+      if (idChip) idChip.hidden = !showChip;
+      if (idDisplay) idDisplay.textContent = curName || 'Guest';
     }
-    syncAdminBtn();
+    syncIdentityUI();
+
+    nameIn?.addEventListener('input', syncIdentityUI);
+    idEditBtn?.addEventListener('click', () => {
+      editingIdentity = true;
+      syncIdentityUI();
+      nameIn?.focus();
+    });
+
+    // Facebook Sort Dropdown (Most relevant / Newest / All comments)
+    const SORT_NAMES = { relevant: 'Most relevant', newest: 'Newest', all: 'All comments' };
+    sortTrigger?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!sortMenu) return;
+      const open = sortMenu.hidden;
+      sortMenu.hidden = !open;
+      sortTrigger.setAttribute('aria-expanded', String(open));
+    });
+
+    root.querySelectorAll('[data-cmt-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sortMode = btn.getAttribute('data-cmt-sort') || 'relevant';
+        if (sortLabel) sortLabel.textContent = SORT_NAMES[sortMode] || 'Most relevant';
+        root.querySelectorAll('[data-cmt-sort]').forEach((b) => b.classList.toggle('active', b === btn));
+        if (sortMenu) sortMenu.hidden = true;
+        sortTrigger?.setAttribute('aria-expanded', 'false');
+        renderThread();
+      });
+    });
 
     adminBtn?.addEventListener('click', () => {
       if (getAdminKey()) {
         setAdminKey('');
-        syncAdminBtn();
+        editingIdentity = !(nameIn?.value || '').trim();
+        syncIdentityUI();
         renderThread();
         return;
       }
       const key = prompt('Enter Author Admin Key (or any passphrase in local preview mode):');
       if (key && key.trim()) {
         setAdminKey(key.trim());
-        syncAdminBtn();
+        editingIdentity = false;
+        syncIdentityUI();
         renderThread();
         window.suiseiSfx?.play('pop');
       }
     });
 
-    function renderBubbleReacts(c) {
+    function renderInlineReacts(c) {
       const entries = Object.entries(c.reactions || {})
         .filter(([, v]) => Number(v) > 0)
         .sort((a, b) => Number(b[1]) - Number(a[1]));
       const total = entries.reduce((s, [, v]) => s + Number(v), 0);
       if (!total) return '';
       const emojis = entries.slice(0, 3).map(([k]) => POST_REACTIONS[k]?.emoji || '👍').join('');
-      return `<span class="cmt-bubble-reacts" title="${total} reactions">${emojis} <b>${total}</b></span>`;
+      const tip = entries.map(([k, v]) => `${POST_REACTIONS[k]?.label || k}: ${v}`).join(' · ');
+      return `<span class="cmt-inline-reacts" title="${esc(tip)}">${emojis} <b>${total}</b></span>`;
+    }
+
+    function renderBodyWithSeeMore(c, isReply) {
+      const mentionHtml = isReply && c.replyToName
+        ? `<span class="cmt-mention">${esc(c.replyToName)}</span>`
+        : '';
+      const raw = String(c.body || '');
+      if (!raw && !mentionHtml) return '';
+
+      const lines = raw.split('\n');
+      const isLong = raw.length > 260 || lines.length > 4;
+      const expanded = expandedTexts.has(c.id);
+
+      if (!isLong || expanded) {
+        const lessBtn = isLong ? ` <button type="button" class="cmt-see-more" data-toggle-text="${esc(c.id)}">See less</button>` : '';
+        return `<div class="cmt-text">${mentionHtml}${formatBody(raw)}${lessBtn}</div>`;
+      }
+
+      const clipped = lines.length > 4 ? lines.slice(0, 4).join('\n').slice(0, 260) : raw.slice(0, 260);
+      return `<div class="cmt-text">${mentionHtml}${formatBody(clipped.trimEnd())}… <button type="button" class="cmt-see-more" data-toggle-text="${esc(c.id)}">See more</button></div>`;
     }
 
     function renderCard(c, rootParentId = null) {
@@ -1252,29 +1479,39 @@
       const threadRootId = rootParentId || c.id;
       const hue = avatarHue(c.authorName || 'S');
       const initials = (c.authorName || '?').trim().slice(0, 2).toUpperCase();
-      const isAdminMode = Boolean(getAdminKey());
+      const canDelete = Boolean(getAdminKey()) || (!api.isRemote() && c.clientId === getClientId());
       const avaHtml = c.isAdmin
         ? `<img class="cmt-ava-img" src="/assets/ringo.gif" alt="SuiiKawaii" />`
         : `<span class="cmt-ava" style="--ava-h:${hue};">${esc(initials)}</span>`;
       const myMeta = c.myReaction ? POST_REACTIONS[c.myReaction] : null;
       const safeMedia = sanitizeClientMedia(c.mediaUrl);
-      const mentionHtml = isReply && c.replyToName
-        ? `<span class="cmt-mention">@${esc(c.replyToName)}</span> `
-        : '';
 
       return `
         <div class="cmt-item ${isReply ? 'is-reply' : ''}" id="comment-${esc(c.id)}">
           <div class="cmt-row">
             ${avaHtml}
             <div class="cmt-main">
-              <div class="cmt-bubble">
-                <div class="cmt-meta">
-                  <strong class="cmt-author">${esc(c.authorName)}</strong>
-                  ${c.isAdmin ? '<span class="cmt-author-badge">✦ Author</span>' : ''}
+              <div class="fb-cmt-body-wrap">
+                <div class="fb-cmt-content">
+                  <div class="fb-cmt-top">
+                    <strong class="cmt-author">${esc(c.authorName)}</strong>
+                    ${c.isAdmin ? '<span class="cmt-author-badge">✦ Author</span>' : ''}
+                    <span class="cmt-dot-sep">·</span>
+                    <span class="cmt-time">${timeAgo(c.createdAt)}</span>
+                  </div>
+                  ${renderBodyWithSeeMore(c, isReply)}
+                  ${safeMedia.url ? `<div class="cmt-media-wrap"><img class="cmt-media-img ${safeMedia.kind === 'gif' ? 'is-gif' : ''}" src="${esc(safeMedia.url)}" alt="Comment attachment" loading="lazy" referrerpolicy="no-referrer" /></div>` : ''}
                 </div>
-                ${c.body || mentionHtml ? `<div class="cmt-text">${mentionHtml}${formatBody(c.body)}</div>` : ''}
-                ${safeMedia.url ? `<div class="cmt-media-wrap"><img class="cmt-media-img ${safeMedia.kind === 'gif' ? 'is-gif' : ''}" src="${esc(safeMedia.url)}" alt="Comment attachment" loading="lazy" referrerpolicy="no-referrer" /></div>` : ''}
-                ${renderBubbleReacts(c)}
+
+                <div class="cmt-more-wrap">
+                  <button type="button" class="cmt-more-btn" data-more-btn="${esc(c.id)}" aria-label="Comment options">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+                  </button>
+                  <div class="cmt-more-pop" data-more-pop="${esc(c.id)}" hidden>
+                    <button type="button" class="cmt-more-opt" data-copy-cid="${esc(c.id)}">🔗 Copy link</button>
+                    ${canDelete ? `<button type="button" class="cmt-more-opt danger" data-del-id="${esc(c.id)}">🗑 Delete</button>` : ''}
+                  </div>
+                </div>
               </div>
 
               <div class="cmt-fb-foot">
@@ -1288,39 +1525,92 @@
                     data-like-id="${esc(c.id)}"
                     style="${myMeta ? `color:${myMeta.color}` : ''}"
                   >
-                    ${myMeta ? `${myMeta.emoji} ${myMeta.label}` : 'Like'}
+                    ${myMeta ? `${myMeta.emoji} ${myMeta.label}` : '👍 Like'}
                   </button>
                 </div>
+
                 <button
                   type="button"
                   class="cmt-fb-link cmt-reply-btn"
-                  data-slot-id="${esc(c.id)}"
                   data-root-id="${esc(threadRootId)}"
+                  data-reply-id="${esc(c.id)}"
                   data-reply-to="${esc(c.authorName)}"
                 >Reply</button>
-                <span class="cmt-time">${timeAgo(c.createdAt)}</span>
-                ${isAdminMode ? `<button type="button" class="cmt-fb-link cmt-del-btn" data-del-id="${esc(c.id)}">Delete</button>` : ''}
+
+                <button
+                  type="button"
+                  class="cmt-fb-link cmt-share-btn"
+                  data-copy-cid="${esc(c.id)}"
+                >Share</button>
+
+                ${renderInlineReacts(c)}
               </div>
-              <div class="cmt-reply-slot" id="reply-slot-${esc(c.id)}"></div>
             </div>
           </div>
         </div>
       `;
     }
 
-    function renderThread() {
+    function renderInlineReplyComposer(parentId, target) {
+      const unlocked = Boolean(getAdminKey());
+      const curName = unlocked ? 'SuiiKawaii' : (nameIn?.value || getProfile().name || '').trim();
+      const curEmail = (emailIn?.value || getProfile().email || '').trim();
+      const hue = avatarHue(curName || 'Guest');
+      const avaHtml = unlocked
+        ? `<img src="/assets/ringo.gif" alt="SuiiKawaii" />`
+        : esc((curName || '?').slice(0, 2).toUpperCase());
+
+      return `
+        <form class="fb-inline-reply-form" data-inline-reply-form="${esc(parentId)}">
+          ${target?.replyToName ? `
+            <div class="fb-reply-target-bar">
+              <span>Replying to <strong>@${esc(target.replyToName)}</strong></span>
+              <button type="button" class="fb-reply-target-x" data-close-reply="${esc(parentId)}" title="Cancel reply">&times;</button>
+            </div>
+          ` : ''}
+          ${!curName ? `
+            <div class="fb-id-inputs" style="padding-left:2.2rem;">
+              <input type="text" name="rname" placeholder="Your name" required maxlength="48" />
+              <input type="email" name="remail" placeholder="Email (optional)" value="${esc(curEmail)}" maxlength="160" />
+            </div>
+          ` : ''}
+          <div class="fb-pill-row">
+            <div class="fb-composer-ava" ${unlocked ? '' : `style="background:linear-gradient(135deg,hsl(${hue},78%,48%),hsl(${(hue + 38) % 360},82%,34%));"`}>${avaHtml}</div>
+            <div class="cmt-input-shell fb-pill-shell" data-composer-shell>
+              <textarea name="rbody" rows="1" placeholder="${target?.replyToName ? `Reply to ${esc(target.replyToName)}…` : 'Write a reply…'}" maxlength="2500"></textarea>
+              ${buildPillToolbarHtml()}
+            </div>
+          </div>
+        </form>
+      `;
+    }
+
+    function revealCommentById(cid) {
+      const target = comments.find((c) => c.id === cid);
+      if (!target) return;
+      if (target.parentId) {
+        expandedThreads.add(target.parentId);
+        replyVisibleLimits.set(target.parentId, 999);
+      }
+      visibleParentLimit = Math.max(visibleParentLimit, comments.length);
+      renderThread();
+      setTimeout(() => {
+        const el = document.getElementById(`comment-${cid}`);
+        if (el) {
+          el.classList.add('cmt-highlight');
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => el.classList.remove('cmt-highlight'), 2400);
+        }
+      }, 60);
+    }
+    window.__suiRevealComment = revealCommentById;
+
+    function renderThread(focusParentId = null) {
       syncCommentCountBadge(comments.length);
       if (!listEl) return;
       if (!comments.length) {
-        listEl.innerHTML = '<div class="cmt-empty">No comments yet — drop a comment, emoji, or GIF! ☄️</div>';
+        listEl.innerHTML = '<div class="cmt-empty">No comments yet — be the first to drop a comment, GIF, or sticker! ☄️</div>';
         return;
-      }
-
-      const parents = comments.filter((c) => !c.parentId);
-      if (sortMode === 'top') {
-        parents.sort((a, b) => (b.likes || 0) - (a.likes || 0) || new Date(b.createdAt) - new Date(a.createdAt));
-      } else {
-        parents.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       }
 
       const childrenMap = new Map();
@@ -1330,21 +1620,83 @@
         childrenMap.get(c.parentId).push(c);
       }
 
-      listEl.innerHTML = parents
+      const parents = comments.filter((c) => !c.parentId);
+      if (sortMode === 'relevant') {
+        parents.sort((a, b) => {
+          const sa = (a.likes || 0) * 2 + (childrenMap.get(a.id)?.length || 0) * 3;
+          const sb = (b.likes || 0) * 2 + (childrenMap.get(b.id)?.length || 0) * 3;
+          return sb - sa || new Date(b.createdAt) - new Date(a.createdAt);
+        });
+      } else if (sortMode === 'newest') {
+        parents.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      } else {
+        parents.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      }
+
+      const shownParents = parents.slice(0, visibleParentLimit);
+      const hiddenParentsCount = Math.max(0, parents.length - shownParents.length);
+
+      let html = shownParents
         .map((p) => {
-          const replies = (childrenMap.get(p.id) || []).sort(
+          const allReplies = (childrenMap.get(p.id) || []).sort(
             (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
           );
-          return `
-            <div class="cmt-thread">
-              ${renderCard(p, null)}
-              ${replies.length ? `<div class="cmt-replies">${replies.map((r) => renderCard(r, p.id)).join('')}</div>` : ''}
-            </div>
-          `;
+          const isOpen = expandedThreads.has(p.id);
+          const hasReplyComposer = openReplyTargets.has(p.id);
+          const replyLimit = replyVisibleLimits.get(p.id) || 4;
+          const shownReplies = allReplies.slice(0, replyLimit);
+          const moreReplies = Math.max(0, allReplies.length - shownReplies.length);
+
+          let branchHtml = '';
+          if (allReplies.length > 0 || hasReplyComposer) {
+            const toggleLabel = isOpen
+              ? `Hide ${allReplies.length === 1 ? 'reply' : `${allReplies.length} replies`}`
+              : `View ${allReplies.length} ${allReplies.length === 1 ? 'reply' : 'replies'}`;
+
+            branchHtml = `
+              <div class="cmt-replies-branch">
+                ${allReplies.length > 0 ? `
+                  <button type="button" class="cmt-replies-toggle ${isOpen ? 'is-open' : ''}" data-toggle-thread="${esc(p.id)}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    <span>${toggleLabel}</span>
+                  </button>
+                ` : ''}
+                ${(isOpen || hasReplyComposer) ? `
+                  <div class="cmt-replies-list">
+                    ${isOpen ? shownReplies.map((r) => renderCard(r, p.id)).join('') : ''}
+                    ${isOpen && moreReplies > 0 ? `
+                      <button type="button" class="cmt-replies-toggle" data-more-replies="${esc(p.id)}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                        <span>View ${moreReplies} more ${moreReplies === 1 ? 'reply' : 'replies'}</span>
+                      </button>
+                    ` : ''}
+                    ${(isOpen || hasReplyComposer) ? renderInlineReplyComposer(p.id, openReplyTargets.get(p.id) || { replyToId: p.id, replyToName: '' }) : ''}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }
+
+          return `<div class="cmt-thread">${renderCard(p, null)}${branchHtml}</div>`;
         })
         .join('');
 
-      // Lightbox zoom on attached images/GIFs
+      if (hiddenParentsCount > 0 || (parents.length > 8 && visibleParentLimit > 8)) {
+        html += `<div class="cmt-more-feed-row">`;
+        if (hiddenParentsCount > 0) {
+          html += `<button type="button" class="cmt-more-feed-btn" id="cmt-load-more-parents">View more comments (${hiddenParentsCount})</button>`;
+        } else {
+          html += `<span></span>`;
+        }
+        if (visibleParentLimit > 8) {
+          html += `<button type="button" class="cmt-more-feed-btn" id="cmt-collapse-parents">Show fewer comments</button>`;
+        }
+        html += `</div>`;
+      }
+
+      listEl.innerHTML = html;
+
+      // 1. Lightbox zoom on comment attachments
       listEl.querySelectorAll('.cmt-media-img').forEach((img) => {
         img.addEventListener('click', () => {
           const lb = document.getElementById('img-lightbox');
@@ -1356,7 +1708,92 @@
         });
       });
 
-      // Reset auto-close dismissed state when pointer leaves or re-enters comment reaction wrap (after cooldown)
+      // 2. See more / See less on long comment bodies
+      listEl.querySelectorAll('[data-toggle-text]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-toggle-text');
+          if (!id) return;
+          if (expandedTexts.has(id)) expandedTexts.delete(id);
+          else expandedTexts.add(id);
+          renderThread();
+        });
+      });
+
+      // 3. Expand / Collapse reply threads ("View N replies" / "Hide replies")
+      listEl.querySelectorAll('[data-toggle-thread]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-toggle-thread');
+          if (!pid) return;
+          if (expandedThreads.has(pid)) {
+            expandedThreads.delete(pid);
+            openReplyTargets.delete(pid);
+          } else {
+            expandedThreads.add(pid);
+            if (!replyVisibleLimits.has(pid)) replyVisibleLimits.set(pid, 4);
+          }
+          window.suiseiSfx?.play('tab');
+          renderThread();
+        });
+      });
+
+      listEl.querySelectorAll('[data-more-replies]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-more-replies');
+          if (!pid) return;
+          replyVisibleLimits.set(pid, (replyVisibleLimits.get(pid) || 4) + 6);
+          renderThread();
+        });
+      });
+
+      document.getElementById('cmt-load-more-parents')?.addEventListener('click', () => {
+        visibleParentLimit += 10;
+        renderThread();
+      });
+      document.getElementById('cmt-collapse-parents')?.addEventListener('click', () => {
+        visibleParentLimit = 8;
+        renderThread();
+      });
+
+      // 4. Three-dot menus + Copy Share links + Delete
+      listEl.querySelectorAll('[data-more-btn]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const cid = btn.getAttribute('data-more-btn');
+          const pop = listEl.querySelector(`[data-more-pop="${CSS.escape(cid || '')}"]`);
+          listEl.querySelectorAll('.cmt-more-pop').forEach((p) => { if (p !== pop) p.hidden = true; });
+          if (pop) pop.hidden = !pop.hidden;
+        });
+      });
+
+      listEl.querySelectorAll('[data-copy-cid]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const cid = btn.getAttribute('data-copy-cid');
+          const shareUrl = `${location.origin}${location.pathname}#comment-${cid}`;
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            const orig = btn.textContent;
+            btn.textContent = btn.classList.contains('cmt-share-btn') ? 'Copied!' : '✓ Link copied';
+            window.suiseiSfx?.play('pop');
+            setTimeout(() => { btn.textContent = orig; }, 1100);
+          } catch {}
+        });
+      });
+
+      listEl.querySelectorAll('[data-del-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-del-id');
+          if (!id || !confirm('Delete this comment?')) return;
+          try {
+            await api.deleteComment(id);
+            comments = comments.filter((c) => c.id !== id && c.parentId !== id);
+            renderThread();
+          } catch (err) {
+            alert(err.message || 'Delete failed');
+          }
+        });
+      });
+
+      // 5. Comment hover reaction docks (auto-close immediately on pick!)
       listEl.querySelectorAll('.cmt-react-wrap').forEach((wrap) => {
         wrap.addEventListener('pointerleave', () => {
           if (Date.now() - cmtDockDismissedAt < 380) return;
@@ -1406,111 +1843,96 @@
         });
       });
 
-      listEl.querySelectorAll('.cmt-del-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const id = btn.getAttribute('data-del-id');
-          if (!id || !confirm('Delete this comment?')) return;
-          try {
-            await api.deleteComment(id);
-            comments = comments.filter((c) => c.id !== id && c.parentId !== id);
-            renderThread();
-          } catch (err) {
-            alert(err.message || 'Delete failed');
-          }
-        });
-      });
-
-      // Reply to ANY comment OR reply (Facebook/YouTube back-and-forth @Mention thread!)
+      // 6. Reply buttons (works on ANY parent comment OR nested reply -> opens/expands thread + focuses inline Facebook pill!)
       listEl.querySelectorAll('.cmt-reply-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const slotId = btn.getAttribute('data-slot-id');
           const rootId = btn.getAttribute('data-root-id');
+          const replyId = btn.getAttribute('data-reply-id');
           const replyTo = btn.getAttribute('data-reply-to') || '';
-          const slot = listEl.querySelector(`#reply-slot-${CSS.escape(slotId)}`);
-          if (!slot) return;
-          if (slot.innerHTML.trim()) {
-            slot.innerHTML = '';
-            return;
-          }
-          // Close other open inline reply slots so UI stays tidy
-          listEl.querySelectorAll('.cmt-reply-slot').forEach((s) => { if (s !== slot) s.innerHTML = ''; });
-
-          const curProf = getProfile();
-          slot.innerHTML = `
-            <form class="cmt-inline-reply-form">
-              <div class="cmt-replying-banner">Replying to <strong>@${esc(replyTo)}</strong></div>
-              <div class="cmt-form-row">
-                <input type="text" name="rname" placeholder="Your name" value="${esc(getAdminKey() ? 'SuiiKawaii' : (curProf.name || ''))}" required maxlength="48" />
-                <input type="email" name="remail" placeholder="Email (optional)" value="${esc(curProf.email || '')}" maxlength="160" />
-              </div>
-              <div class="cmt-input-shell" data-composer-shell>
-                <textarea name="rbody" rows="2" placeholder="Reply to @${esc(replyTo)}…" maxlength="2500"></textarea>
-                <div class="cmt-media-preview" hidden>
-                  <img class="cmp-img" alt="Attachment preview" />
-                  <button type="button" class="cmp-remove" aria-label="Remove attachment">&times;</button>
-                </div>
-                <div class="cmt-toolbar">
-                  <div class="cmt-tool-btns">
-                    <button type="button" class="cmt-tool-btn" data-pick="emoji" title="Emoji">😊</button>
-                    <button type="button" class="cmt-tool-btn cmt-tool-gif" data-pick="gif" title="Search GIFs">GIF</button>
-                    <button type="button" class="cmt-tool-btn" data-pick="photo" title="Photo">🖼️</button>
-                    <input type="file" class="sr-only" data-file-input accept="image/png,image/jpeg,image/webp,image/gif" />
-                  </div>
-                  <div class="cmt-tool-right">
-                    <button type="button" class="cmt-cancel-btn">Cancel</button>
-                    <button type="submit" class="cmt-submit-btn">Reply ↩</button>
-                  </div>
-                </div>
-                <div class="cmt-picker-pop" data-picker-pop hidden></div>
-              </div>
-            </form>
-          `;
-          const rShell = slot.querySelector('[data-composer-shell]');
-          const rComp = rShell ? bindComposerShell(rShell) : null;
-          slot.querySelector('.cmt-cancel-btn')?.addEventListener('click', () => { slot.innerHTML = ''; });
-          const rform = slot.querySelector('form');
-          rform?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && e.target?.closest?.('[data-picker-pop]')) e.preventDefault();
-          }, true);
-          rform?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (document.activeElement?.closest?.('[data-picker-pop]')) return;
-            const fd = new FormData(rform);
-            const rname = String(fd.get('rname') || '').trim();
-            const remail = String(fd.get('remail') || '').trim();
-            const rbody = String(fd.get('rbody') || '').trim();
-            const rmedia = rComp?.getMedia() || '';
-            if (!rname || (!rbody && !rmedia)) return;
-            try {
-              const created = await api.postComment({
-                slug,
-                postTitle,
-                parentId: rootId,
-                replyToId: slotId,
-                replyToName: replyTo,
-                authorName: rname,
-                authorEmail: remail,
-                body: rbody,
-                mediaUrl: rmedia,
-              });
-              comments.push(created);
-              window.suiseiSfx?.play('pop');
-              renderThread();
-            } catch (err) {
-              alert(err.message || 'Could not send reply');
-            }
-          });
-          slot.querySelector('textarea')?.focus();
+          if (!rootId) return;
+          expandedThreads.add(rootId);
+          openReplyTargets.set(rootId, { replyToId: replyId || rootId, replyToName: replyTo });
+          renderThread(rootId);
         });
       });
 
+      // 7. Bind all open inline Facebook reply pill composers
+      listEl.querySelectorAll('[data-inline-reply-form]').forEach((rform) => {
+        const pid = rform.getAttribute('data-inline-reply-form');
+        const rShell = rform.querySelector('[data-composer-shell]');
+        const submitReply = () => rform.requestSubmit?.();
+        const rComp = rShell ? bindComposerShell(rShell, submitReply) : null;
+
+        rform.querySelector('[data-close-reply]')?.addEventListener('click', () => {
+          if (pid) openReplyTargets.delete(pid);
+          renderThread();
+        });
+
+        rform.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && e.target?.closest?.('[data-picker-pop]')) e.preventDefault();
+        }, true);
+
+        rform.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (document.activeElement?.closest?.('[data-picker-pop]')) return;
+          const fd = new FormData(rform);
+          const unlocked = Boolean(getAdminKey());
+          const rname = unlocked
+            ? 'SuiiKawaii'
+            : String(fd.get('rname') || nameIn?.value || getProfile().name || '').trim();
+          const remail = String(fd.get('remail') || emailIn?.value || getProfile().email || '').trim();
+          const rbody = String(fd.get('rbody') || '').trim();
+          const rmedia = rComp?.getMedia() || '';
+          if (!rname) {
+            rform.querySelector('input[name="rname"]')?.focus();
+            return;
+          }
+          if (!rbody && !rmedia) return;
+          const target = openReplyTargets.get(pid) || { replyToId: pid, replyToName: '' };
+          try {
+            const created = await api.postComment({
+              slug,
+              postTitle,
+              parentId: pid,
+              replyToId: target.replyToId || pid,
+              replyToName: target.replyToName || '',
+              authorName: rname,
+              authorEmail: remail,
+              body: rbody,
+              mediaUrl: rmedia,
+            });
+            if (nameIn && !nameIn.value) nameIn.value = rname;
+            if (emailIn && !emailIn.value && remail) emailIn.value = remail;
+            editingIdentity = false;
+            syncIdentityUI();
+            comments.push(created);
+            expandedThreads.add(pid);
+            replyVisibleLimits.set(pid, Math.max(replyVisibleLimits.get(pid) || 4, comments.filter((x) => x.parentId === pid).length));
+            openReplyTargets.set(pid, { replyToId: pid, replyToName: '' });
+            window.suiseiSfx?.play('pop');
+            renderThread(pid);
+          } catch (err) {
+            alert(err.message || 'Could not send reply');
+          }
+        });
+      });
+
+      if (focusParentId) {
+        const ta = listEl.querySelector(`[data-inline-reply-form="${CSS.escape(focusParentId)}"] textarea`);
+        ta?.focus();
+      }
+
       if (location.hash && location.hash.startsWith('#comment-')) {
-        const hit = document.getElementById(location.hash.slice(1));
+        const targetId = location.hash.slice('#comment-'.length);
+        const hit = document.getElementById(`comment-${targetId}`);
         if (hit && !hit.dataset.highlighted) {
           hit.dataset.highlighted = '1';
           hit.classList.add('cmt-highlight');
           hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
           setTimeout(() => hit.classList.remove('cmt-highlight'), 2400);
+        } else if (!hit && comments.some((c) => c.id === targetId && c.parentId) && !root.dataset.hashExpanded) {
+          root.dataset.hashExpanded = '1';
+          revealCommentById(targetId);
         }
       }
     }
@@ -1522,16 +1944,18 @@
     mainForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (document.activeElement?.closest?.('[data-picker-pop]')) return;
-      const authorName = (nameIn?.value || '').trim();
+      const authorName = getAdminKey() ? 'SuiiKawaii' : (nameIn?.value || '').trim();
       const authorEmail = (emailIn?.value || '').trim();
       const body = (bodyIn?.value || '').trim();
       const mediaUrl = mainComposer?.getMedia() || '';
       if (!authorName) {
+        editingIdentity = true;
+        syncIdentityUI();
         nameIn?.focus();
         return;
       }
       if (!body && !mediaUrl) {
-        if (statusEl) statusEl.textContent = 'Write a comment or pick a GIF/photo!';
+        if (statusEl) statusEl.textContent = 'Write a comment or pick a GIF!';
         bodyIn?.focus();
         return;
       }
@@ -1548,15 +1972,16 @@
           body,
           mediaUrl,
         });
+        editingIdentity = false;
+        syncIdentityUI();
         comments.push(created);
-        if (bodyIn) bodyIn.value = '';
+        if (bodyIn) { bodyIn.value = ''; autoResizeTextarea(bodyIn); }
         mainComposer?.clearMedia();
-        if (statusEl) statusEl.textContent = 'Posted!';
+        if (statusEl) statusEl.textContent = '';
         window.suiseiSfx?.play('pop');
         const rect = mainForm.getBoundingClientRect();
-        window.burstSparklesAt?.(rect.left + rect.width * 0.7, rect.top + rect.height - 20, 14);
+        window.burstSparklesAt?.(rect.left + rect.width * 0.85, rect.top + rect.height - 16, 14);
         renderThread();
-        setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 2000);
       } catch (err) {
         if (statusEl) statusEl.textContent = err.message || 'Failed to post';
       }

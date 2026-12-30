@@ -12,54 +12,119 @@ const { slug, title } = Astro.props;
   data-post-slug={slug}
   data-post-title={title}
 >
-  <div class="comments-head">
-    <h2>Comments <span class="cmt-count-pill" id="cmt-count">0</span></h2>
-    <div class="cmt-head-right">
-      <div class="cmt-sort-pills" role="tablist" aria-label="Sort comments">
-        <button type="button" class="cmt-sort-btn active" data-cmt-sort="newest">Newest</button>
-        <button type="button" class="cmt-sort-btn" data-cmt-sort="top">Top</button>
+  <!-- Facebook-Style Sort Dropdown Bar (Most relevant ▾) + Subtle Author Mode -->
+  <div class="fb-cmt-topbar">
+    <div class="fb-sort-wrap" id="fb-sort-wrap">
+      <button type="button" class="fb-sort-trigger" id="fb-sort-trigger" aria-haspopup="true" aria-expanded="false">
+        <span id="fb-sort-label">Most relevant</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M7 10l5 5 5-5z" />
+        </svg>
+      </button>
+
+      <div class="fb-sort-menu" id="fb-sort-menu" role="menu" hidden>
+        <button type="button" class="fb-sort-opt active" data-cmt-sort="relevant" role="menuitem">
+          <strong>Most relevant</strong>
+          <span>Top reactions and active discussions first.</span>
+        </button>
+        <button type="button" class="fb-sort-opt" data-cmt-sort="newest" role="menuitem">
+          <strong>Newest</strong>
+          <span>Show all comments, with the newest first.</span>
+        </button>
+        <button type="button" class="fb-sort-opt" data-cmt-sort="all" role="menuitem">
+          <strong>All comments</strong>
+          <span>Every comment in chronological order.</span>
+        </button>
       </div>
+    </div>
+
+    <div class="cmt-head-right">
+      <span class="cmt-count-pill" id="cmt-count">0</span>
       <button type="button" class="cmt-admin-btn" id="cmt-admin-btn" title="Author moderation mode">🔑 Author</button>
     </div>
   </div>
 
-  <!-- Rich Social Comment Composer (Name · Optional Email · Text · Emoji · Suisei GIFs · Photo Upload/URL) -->
-  <form class="cmt-compose" id="cmt-main-form">
-    <div class="cmt-form-row">
-      <input type="text" id="cmt-name" placeholder="Your name" required maxlength="48" autocomplete="name" />
-      <input type="email" id="cmt-email" placeholder="Email (optional — reply alerts)" maxlength="160" autocomplete="email" />
-    </div>
-
-    <div class="cmt-input-shell" data-composer-shell>
-      <textarea id="cmt-body" rows="2" placeholder="Write a comment, drop an emoji, GIF, or photo…" maxlength="2500"></textarea>
-
-      <!-- Live Media Preview Chip -->
-      <div class="cmt-media-preview" id="cmt-media-preview" hidden>
-        <img class="cmp-img" id="cmt-media-preview-img" alt="Attachment preview" />
-        <button type="button" class="cmp-remove" id="cmt-media-remove" aria-label="Remove attachment">&times;</button>
-      </div>
-
-      <!-- Social Composer Toolbar -->
-      <div class="cmt-toolbar">
-        <div class="cmt-tool-btns">
-          <button type="button" class="cmt-tool-btn" data-pick="emoji" title="Insert emoji" aria-label="Insert emoji">😊</button>
-          <button type="button" class="cmt-tool-btn cmt-tool-gif" data-pick="gif" title="Attach Suisei GIF or sticker" aria-label="Attach GIF">GIF</button>
-          <button type="button" class="cmt-tool-btn" data-pick="photo" title="Upload image or paste URL" aria-label="Attach photo">🖼️</button>
-          <input type="file" class="sr-only" data-file-input accept="image/png,image/jpeg,image/webp,image/gif" />
-        </div>
-
-        <div class="cmt-tool-right">
-          <span class="cmt-status" id="cmt-status"></span>
-          <button type="submit" class="cmt-submit-btn">Post ☄️</button>
-        </div>
-      </div>
-
-      <!-- Floating Pickers Popover (Emoji / Suisei GIF Gallery / Image URL) -->
-      <div class="cmt-picker-pop" data-picker-pop hidden></div>
-    </div>
-  </form>
-
+  <!-- Comment Thread List (Collapsible Replies + See More/Less + Pagination) -->
   <div class="cmt-list" id="cmt-list">
     <div class="cmt-empty">Loading comments…</div>
   </div>
+
+  <!-- Sleek Facebook-Style Bottom Pill Composer -->
+  <form class="fb-composer-form" id="cmt-main-form">
+    <!-- Compact Guest Identity Strip (auto-collapses to 1-line chip once name is saved!) -->
+    <div class="fb-id-strip" id="cmt-id-strip">
+      <div class="fb-id-inputs" id="cmt-id-inputs">
+        <input type="text" id="cmt-name" placeholder="Your name" required maxlength="48" autocomplete="name" />
+        <input type="email" id="cmt-email" placeholder="Email (optional — reply alerts)" maxlength="160" autocomplete="email" />
+      </div>
+      <div class="fb-id-chip" id="cmt-id-chip" hidden>
+        <span>Commenting as <strong id="cmt-id-display">Guest</strong></span>
+        <button type="button" class="fb-id-edit" id="cmt-id-edit">Change</button>
+      </div>
+    </div>
+
+    <div class="fb-pill-row">
+      <div class="fb-composer-ava" id="cmt-composer-ava" aria-hidden="true">?</div>
+
+      <div class="cmt-input-shell fb-pill-shell" data-composer-shell>
+        <textarea
+          id="cmt-body"
+          rows="1"
+          placeholder="Write a public comment…"
+          maxlength="2500"
+        ></textarea>
+
+        <!-- Attached GIF / Photo Preview -->
+        <div class="cmt-media-preview" id="cmt-media-preview" hidden>
+          <img class="cmp-img" id="cmt-media-preview-img" alt="Attachment preview" referrerpolicy="no-referrer" />
+          <button type="button" class="cmp-remove" id="cmt-media-remove" aria-label="Remove attachment">&times;</button>
+        </div>
+
+        <!-- Clean Monochrome Facebook Icon Bar (Emoji · Photo · GIF · Suisei Stickers | Send ➤) -->
+        <div class="cmt-toolbar fb-pill-toolbar">
+          <div class="cmt-tool-btns">
+            <button type="button" class="cmt-tool-btn" data-pick="emoji" title="Insert emoji" aria-label="Insert emoji">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                <line x1="9" y1="9" x2="9.01" y2="9" />
+                <line x1="15" y1="9" x2="15.01" y2="9" />
+              </svg>
+            </button>
+            <button type="button" class="cmt-tool-btn" data-pick="photo" title="Attach photo or image URL" aria-label="Attach photo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+            <button type="button" class="cmt-tool-btn cmt-tool-gif" data-pick="gif" title="Search GIFs" aria-label="Search GIFs">
+              <span>GIF</span>
+            </button>
+            <button type="button" class="cmt-tool-btn" data-pick="sticker" title="Suisei Stickers" aria-label="Suisei Stickers">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" />
+                <path d="M15 3v6h6" />
+                <path d="M8 13h.01" />
+                <path d="M12 13h.01" />
+                <path d="M9 16.5s1 1 2 1 2-1 2-1" />
+              </svg>
+            </button>
+            <input type="file" class="sr-only" data-file-input accept="image/png,image/jpeg,image/webp,image/gif" />
+          </div>
+
+          <div class="cmt-tool-right">
+            <span class="cmt-status" id="cmt-status"></span>
+            <button type="submit" class="fb-send-btn" title="Post comment (Enter)" aria-label="Post comment">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Floating Anchored Picker Popover (Facebook Masonry GIFs / Emoji / Photo / Suisei Stickers) -->
+        <div class="cmt-picker-pop" data-picker-pop hidden></div>
+      </div>
+    </div>
+  </form>
 </section>
