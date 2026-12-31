@@ -9,6 +9,7 @@ interface Props {
   title?: string;
   description?: string;
   ogType?: 'website' | 'article';
+  ogImage?: string;
   showProgress?: boolean;
 }
 
@@ -16,17 +17,20 @@ const {
   title,
   description = SITE.tagline,
   ogType = 'website',
+  ogImage = '/og/home.png',
   showProgress = false,
 } = Astro.props;
 
 const pageTitle = title ? `${title} · ${SITE.title}` : SITE.title;
 const canonicalURL = new URL(Astro.url.pathname, Astro.site ?? SITE.url).href;
+const ogImageUrl = new URL(ogImage, Astro.site ?? SITE.url).href;
 const pathname = Astro.url.pathname;
 
 const navItems = [
   { href: '/', label: 'Home' },
   { href: '/playbooks/', label: 'Playbooks' },
   { href: '/series/', label: 'Series' },
+  { href: '/stats/', label: 'Stats' },
   { href: '/tags/', label: 'Tags' },
   { href: '/oshi/', label: '✦ Shrine' },
   { href: '/about/', label: 'About' },
@@ -63,10 +67,14 @@ function isActive(href: string) {
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalURL} />
-    <meta property="og:image" content={new URL('/assets/images/bground/background1.jpg', Astro.site ?? SITE.url).href} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={pageTitle} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={pageTitle} />
     <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
 
     <!-- Icons, Manifest & Silent Feeds (used automatically by follow.it email notifications) -->
     <link rel="icon" type="image/png" href="/assets/favicon.png" />
@@ -275,22 +283,35 @@ function isActive(href: string) {
       </div>
     </div>
 
-    <!-- Command Palette Search Modal -->
-    <div class="modal-backdrop" id="search-modal" role="dialog" aria-modal="true" aria-label="Search posts">
-      <div class="modal-dialog search-dialog">
+    <!-- Raycast-Style Command Palette Modal (1,000 Posts + 24 Series + Tags + Quick Actions!) -->
+    <div class="modal-backdrop" id="search-modal" role="dialog" aria-modal="true" aria-label="Command Palette">
+      <div class="modal-dialog search-dialog cmd-palette-dialog">
         <div class="cmd-head">
           <span class="cmd-star" aria-hidden="true">✦</span>
           <input
             type="search"
             id="cmd-search-input"
             class="cmd-input"
-            placeholder="Search posts…"
+            placeholder="Search 1,000 posts, @series, #tags, or type > for commands…"
             autocomplete="off"
           />
           <button type="button" class="hdr-btn" id="close-search" aria-label="Close">ESC</button>
         </div>
-        <div class="cmd-results" id="cmd-search-results">
-          <div class="cmd-empty">Type to search…</div>
+        <div class="cmd-mode-bar" id="cmd-mode-bar" role="tablist" aria-label="Filter Command Palette scope">
+          <button type="button" class="cmd-mode-pill active" data-cmd-mode="all" role="tab" aria-selected="true">✦ All</button>
+          <button type="button" class="cmd-mode-pill" data-cmd-mode="actions" role="tab" aria-selected="false">⚡ Actions <code>&gt;</code></button>
+          <button type="button" class="cmd-mode-pill" data-cmd-mode="series" role="tab" aria-selected="false">🗂️ Series <code>@</code></button>
+          <button type="button" class="cmd-mode-pill" data-cmd-mode="tags" role="tab" aria-selected="false">🏷️ Tags <code>#</code></button>
+          <button type="button" class="cmd-mode-pill" data-cmd-mode="posts" role="tab" aria-selected="false">📄 Posts</button>
+        </div>
+        <div class="cmd-results" id="cmd-search-results" role="listbox">
+          <div class="cmd-empty">Loading archive &amp; commands…</div>
+        </div>
+        <div class="cmd-foot" aria-hidden="true">
+          <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+          <span><kbd>↵</kbd> Open / Run</span>
+          <span><kbd>Tab</kbd> Switch scope</span>
+          <span><kbd>Esc</kbd> Close</span>
         </div>
       </div>
     </div>
@@ -483,9 +504,7 @@ function isActive(href: string) {
           </div>
 
           <div class="dock-controls">
-            <div class="dock-viz" id="dock-viz" aria-hidden="true">
-              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-            </div>
+            <canvas id="dock-prism-viz" class="dock-prism-canvas" width="96" height="24" aria-hidden="true"></canvas>
             <button type="button" class="dock-btn dock-like" id="dock-like-btn" aria-label="Like song" title="Like / Favorite song">♡</button>
             <button type="button" class="dock-btn" id="dock-prev-btn" aria-label="Previous song" title="Previous">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
@@ -565,10 +584,20 @@ function isActive(href: string) {
     <script is:inline>
       (() => {
         let searchIndex = null;
+        let paletteMeta = null;
+        let paletteMode = 'all'; // 'all' | 'actions' | 'series' | 'tags' | 'posts'
+        let activeIdx = 0;
+        let renderedItems = [];
 
         async function loadIndex() {
-          if (searchIndex) return searchIndex;
-          try { searchIndex = await (await fetch('/search.json')).json(); } catch { searchIndex = []; }
+          const tasks = [];
+          if (!searchIndex) {
+            tasks.push(fetch('/search.json').then((r) => r.json()).then((d) => { searchIndex = Array.isArray(d) ? d : []; }).catch(() => { searchIndex = []; }));
+          }
+          if (!paletteMeta) {
+            tasks.push(fetch('/palette.json').then((r) => r.json()).then((d) => { paletteMeta = d && typeof d === 'object' ? d : { series: [], tags: [] }; }).catch(() => { paletteMeta = { series: [], tags: [] }; }));
+          }
+          if (tasks.length) await Promise.all(tasks);
           return searchIndex;
         }
 
@@ -583,33 +612,210 @@ function isActive(href: string) {
 
         function safeInternalUrl(u) {
           const s = String(u || '');
-          return s.startsWith('/') && !s.startsWith('//') ? escHtml(s) : '/';
+          return s.startsWith('/') && !s.startsWith('//') ? s : '/';
         }
 
-        function renderResults(q) {
+        function navigateSpa(url) {
+          const safe = safeInternalUrl(url);
+          closeAllModals();
+          const a = document.createElement('a');
+          a.href = safe;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => a.remove(), 0);
+        }
+
+        function getPaletteActions() {
+          return [
+            { id: 'act-random', icon: '🎲', title: 'Random CTF Write-up', meta: 'Jump to random challenge', kw: 'random roulette surprise ctf writeup', run: async () => {
+              await loadIndex();
+              const pool = (searchIndex || []).filter((p) => !String(p.url || '').includes('test-blog') && !String(p.url || '').includes('complete-'));
+              const pick = pool[Math.floor(Math.random() * pool.length)] || (searchIndex || [])[0];
+              if (pick?.url) navigateSpa(pick.url);
+            }},
+            { id: 'act-play', icon: '⏯️', title: 'Play / Pause Suisei Music', meta: 'Alt+M · Music Deck', kw: 'music play pause audio suisei song', run: () => { closeAllModals(); window.suiseiDeck?.togglePlayPause?.(); }},
+            { id: 'act-next', icon: '⏭️', title: 'Next Suisei Track', meta: 'Music Deck', kw: 'next skip music song track', run: () => { closeAllModals(); window.suiseiDeck?.stepTrack?.(1); }},
+            { id: 'act-shuffle', icon: '🔀', title: 'Shuffle Suisei Song', meta: '209 official tracks', kw: 'shuffle random music song suisei', run: () => { closeAllModals(); window.suiseiDeck?.shuffle?.(); }},
+            { id: 'act-repeat', icon: '🔂', title: 'Toggle Repeat-1 Loop', meta: 'Music Deck', kw: 'repeat loop one song music', run: () => { closeAllModals(); window.suiseiDeck?.toggleRepeatOne?.(); }},
+            { id: 'act-toolbox', icon: '🧰', title: 'Open CTF Swiss-Army Toolbox', meta: 'Alt+T · Codec, JWT, Hash, XOR', kw: 'ctf toolbox base64 jwt hash xor cyberchef decode', run: () => { closeAllModals(); window.openCtfToolbox?.(); }},
+            { id: 'act-shimeji', icon: '🐾', title: 'Toggle Suisei Shimeji Pet', meta: 'Wake or sleep desktop mascot', kw: 'shimeji pet mascot toggle sleep wake', run: () => { closeAllModals(); window.toggleSuiseiShimeji?.(); }},
+            { id: 'act-shimeji-dance', icon: '💃', title: 'Make Suisei Shimeji Dance!', meta: 'Idol stage routine', kw: 'shimeji dance idol cheer mascot', run: () => { closeAllModals(); window.suiseiShimeji?.dance?.(); }},
+            { id: 'act-shimeji-feed', icon: '🍎', title: 'Feed Shimeji Apple Juice', meta: 'Drops 🧃 on the floor', kw: 'shimeji feed apple juice ringo', run: () => { closeAllModals(); window.suiseiShimeji?.feed?.(); }},
+            { id: 'act-shimeji-clone', icon: '👯', title: 'Clone Mini Suisei Shimeji', meta: 'Spawn extra chibi friend (max 3)', kw: 'shimeji clone duplicate spawn mini', run: () => { closeAllModals(); window.suiseiShimeji?.clone?.(); }},
+            { id: 'act-meteor', icon: '☄️', title: 'Launch Comet Meteor Shower', meta: 'Starfield visual FX', kw: 'meteor comet shower stars fx', run: () => { closeAllModals(); window.triggerCometShower?.(); window.suiseiSfx?.play('meteor'); }},
+            { id: 'act-penlight', icon: '🎇', title: 'Toggle Concert Penlights', meta: 'Budokan glowsticks', kw: 'penlight concert glowstick budokan', run: () => { closeAllModals(); window.togglePenlightMode?.(); window.suiseiSfx?.play('penlight'); }},
+            { id: 'act-email', icon: '✉', title: 'Subscribe to Email Alerts', meta: 'follow.it notifications', kw: 'email subscribe notify rss newsletter', run: () => { closeAllModals(); window.openSubscribeModal?.(); }},
+            { id: 'nav-stats', icon: '📊', title: 'Open Stats & Profile Card Studio', meta: '/stats/ · Heatmap, Radar & PNG Export', kw: 'stats heatmap radar chart profile card png export', url: '/stats/' },
+            { id: 'nav-playbooks', icon: '📚', title: 'Open Playbooks & Cheatsheet Hub', meta: '/playbooks/ · 97 Guides + 1-Click Copy', kw: 'playbooks cheatsheet field manual guides copy', url: '/playbooks/' },
+            { id: 'nav-oshi', icon: '✦', title: 'Open Hoshiyomi Shrine & Suisei-pedia', meta: '/oshi/ · Tetris, Omikuji, Quiz & Discography', kw: 'oshi shrine suisei pedia tetris omikuji guestbook quiz', url: '/oshi/' },
+            { id: 'nav-series', icon: '🗂️', title: 'Browse All 24 Series & Roadmaps', meta: '/series/ · Learning tracks', kw: 'series tracks roadmaps platforms', url: '/series/' },
+            { id: 'nav-tags', icon: '🏷️', title: 'Browse All Topic Tags', meta: '/tags/ · Standardized taxonomy', kw: 'tags topics index', url: '/tags/' },
+            { id: 'nav-about', icon: '👤', title: 'About SuiiKawaii & Profiles', meta: '/about/ · TryHackMe, HTB, GitHub', kw: 'about profile tryhackme htb github', url: '/about/' },
+          ];
+        }
+
+        function syncPaletteModePills(effectiveMode) {
+          document.querySelectorAll('#cmd-mode-bar .cmd-mode-pill').forEach((btn) => {
+            const on = btn.getAttribute('data-cmd-mode') === effectiveMode;
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-selected', String(on));
+          });
+        }
+
+        function updateActiveHighlight() {
+          const box = document.getElementById('cmd-search-results');
+          if (!box) return;
+          const nodes = Array.from(box.querySelectorAll('.cmd-item'));
+          nodes.forEach((n, i) => {
+            const on = i === activeIdx;
+            n.classList.toggle('is-selected', on);
+            n.setAttribute('aria-selected', String(on));
+            if (on) n.scrollIntoView({ block: 'nearest' });
+          });
+        }
+
+        function runPaletteItem(idx) {
+          const item = renderedItems[idx];
+          if (!item) return;
+          if (typeof item.run === 'function') {
+            item.run();
+          } else if (item.url) {
+            navigateSpa(item.url);
+          }
+        }
+
+        function renderResults(rawQuery) {
           const searchResults = document.getElementById('cmd-search-results');
-          if (!searchIndex || !searchResults) return;
-          const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-          const matches = !terms.length
-            ? searchIndex.slice(0, 12)
-            : searchIndex.filter((item) => {
-                const hay = `${item.title} ${item.description} ${item.category} ${item.series || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
-                return terms.every((t) => hay.includes(t));
-              }).slice(0, 24);
-          searchResults.innerHTML = matches.length
-            ? matches.map((i) => `<a class="cmd-item" href="${safeInternalUrl(i.url)}"><span>${escHtml(i.title)}</span><span class="cmd-item-meta">${escHtml(i.category)}${i.series ? ' / ' + escHtml(i.series) : ''} · ${escHtml(i.date)}</span></a>`).join('')
-            : '<div class="cmd-empty">No matching posts found.</div>';
+          if (!searchResults) return;
+          const trimmed = String(rawQuery || '').trim();
+          let effectiveMode = paletteMode;
+          let q = trimmed;
+          if (trimmed.startsWith('>')) { effectiveMode = 'actions'; q = trimmed.slice(1).trim(); }
+          else if (trimmed.startsWith('@')) { effectiveMode = 'series'; q = trimmed.slice(1).trim(); }
+          else if (trimmed.startsWith('#')) { effectiveMode = 'tags'; q = trimmed.slice(1).trim(); }
+          syncPaletteModePills(effectiveMode);
+
+          const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+          const actions = getPaletteActions();
+          const seriesList = paletteMeta?.series || [];
+          const tagsList = paletteMeta?.tags || [];
+          const postsList = searchIndex || [];
+
+          const sections = [];
+          renderedItems = [];
+
+          const matchAll = (hay) => !terms.length || terms.every((t) => hay.includes(t));
+
+          if (effectiveMode === 'all' || effectiveMode === 'actions') {
+            const limit = effectiveMode === 'actions' ? 20 : terms.length ? 4 : 6;
+            const hit = actions
+              .filter((a) => matchAll(`${a.title} ${a.meta} ${a.kw}`.toLowerCase()))
+              .slice(0, limit);
+            if (hit.length) {
+              sections.push({
+                label: '⚡ Quick Commands',
+                items: hit.map((a) => ({ kind: 'action', icon: a.icon, title: a.title, meta: a.meta, url: a.url, run: a.run })),
+              });
+            }
+          }
+
+          if (effectiveMode === 'all' || effectiveMode === 'series') {
+            const limit = effectiveMode === 'series' ? 24 : terms.length ? 4 : 4;
+            const hit = seriesList
+              .filter((s) => matchAll(`${s.name} ${s.id} ${s.platform} ${s.category} ${s.difficulty}`.toLowerCase()))
+              .slice(0, limit);
+            if (hit.length) {
+              sections.push({
+                label: `🗂️ Series Tracks (${seriesList.length})`,
+                items: hit.map((s) => ({ kind: 'series', icon: '🗂️', title: s.name, meta: `${s.platform} · ${s.count} challs · ${s.difficulty}`, url: s.url })),
+              });
+            }
+          }
+
+          if (effectiveMode === 'tags' || (effectiveMode === 'all' && terms.length > 0)) {
+            const limit = effectiveMode === 'tags' ? 30 : 5;
+            const hit = tagsList
+              .filter((t) => matchAll(`${t.slug} ${t.label}`.toLowerCase()))
+              .slice(0, limit);
+            if (hit.length) {
+              sections.push({
+                label: `🏷️ Tags (${tagsList.length})`,
+                items: hit.map((t) => ({ kind: 'tag', icon: '#', title: t.label, meta: `#${t.slug} · ${t.count} posts`, url: t.url })),
+              });
+            }
+          }
+
+          if (effectiveMode === 'all' || effectiveMode === 'posts') {
+            const limit = effectiveMode === 'posts' ? 30 : terms.length ? 16 : 6;
+            const hit = (!terms.length
+              ? postsList.slice(0, limit)
+              : postsList.filter((item) => {
+                  const hay = `${item.title} ${item.description} ${item.category} ${item.series || ''} ${item.difficulty || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+                  return matchAll(hay);
+                }).slice(0, limit));
+            if (hit.length) {
+              sections.push({
+                label: terms.length ? `📄 Matching Posts` : `📄 Latest Archive (${postsList.length} total)`,
+                items: hit.map((i) => ({
+                  kind: 'post',
+                  icon: i.category === 'Playbooks' ? '🛡️' : '🚩',
+                  title: i.title,
+                  meta: `${i.category}${i.series ? ' / ' + i.series : ''} · ${i.date}`,
+                  url: i.url,
+                })),
+              });
+            }
+          }
+
+          if (!sections.length) {
+            searchResults.innerHTML = '<div class="cmd-empty">No matching commands, series, tags, or posts found.</div>';
+            activeIdx = 0;
+            return;
+          }
+
+          const htmlParts = [];
+          sections.forEach((sec) => {
+            htmlParts.push(`<div class="cmd-group-label">${escHtml(sec.label)}</div>`);
+            sec.items.forEach((item) => {
+              const idx = renderedItems.length;
+              renderedItems.push(item);
+              const isAction = item.kind === 'action' && !item.url;
+              htmlParts.push(
+                `<button type="button" class="cmd-item${idx === 0 ? ' is-selected' : ''}" data-cmd-idx="${idx}" role="option" aria-selected="${idx === 0 ? 'true' : 'false'}">
+                  <span class="cmd-item-left"><span class="cmd-item-ic">${escHtml(item.icon)}</span><span class="cmd-item-title">${escHtml(item.title)}</span></span>
+                  <span class="cmd-item-meta">${escHtml(item.meta)}${isAction ? ' ↵' : ''}</span>
+                </button>`
+              );
+            });
+          });
+          activeIdx = 0;
+          searchResults.innerHTML = htmlParts.join('');
+          searchResults.querySelectorAll('.cmd-item').forEach((btn) => {
+            btn.addEventListener('mouseenter', () => {
+              activeIdx = Number(btn.getAttribute('data-cmd-idx') || 0);
+              updateActiveHighlight();
+            });
+            btn.addEventListener('click', () => {
+              runPaletteItem(Number(btn.getAttribute('data-cmd-idx') || 0));
+            });
+          });
         }
 
-        async function openSearch() {
+        async function openSearch(initialPrefix) {
           const searchModal = document.getElementById('search-modal');
           const searchInput = document.getElementById('cmd-search-input');
+          paletteMode = 'all';
           document.body.classList.add('modal-open');
           searchModal?.classList.add('open');
+          if (searchInput) {
+            searchInput.value = typeof initialPrefix === 'string' ? initialPrefix : '';
+          }
           await loadIndex();
           renderResults(searchInput?.value || '');
           setTimeout(() => searchInput?.focus(), 20);
         }
+        window.openCommandPalette = openSearch;
 
         function closeAllModals() {
           document.body.classList.remove('modal-open');
@@ -643,7 +849,7 @@ function isActive(href: string) {
 
           if (openSearchBtn && !openSearchBtn.dataset.bound) {
             openSearchBtn.dataset.bound = '1';
-            openSearchBtn.addEventListener('click', openSearch);
+            openSearchBtn.addEventListener('click', () => openSearch(''));
           }
           if (closeSearchBtn && !closeSearchBtn.dataset.bound) {
             closeSearchBtn.dataset.bound = '1';
@@ -656,7 +862,45 @@ function isActive(href: string) {
           if (searchInput && !searchInput.dataset.bound) {
             searchInput.dataset.bound = '1';
             searchInput.addEventListener('input', (e) => renderResults(e.target.value));
+            searchInput.addEventListener('keydown', (e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (renderedItems.length) {
+                  activeIdx = (activeIdx + 1) % renderedItems.length;
+                  updateActiveHighlight();
+                }
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (renderedItems.length) {
+                  activeIdx = (activeIdx - 1 + renderedItems.length) % renderedItems.length;
+                  updateActiveHighlight();
+                }
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                runPaletteItem(activeIdx);
+              } else if (e.key === 'Tab') {
+                e.preventDefault();
+                const modes = ['all', 'actions', 'series', 'tags', 'posts'];
+                paletteMode = modes[(modes.indexOf(paletteMode) + 1) % modes.length];
+                // Strip leading prefix when cycling explicitly via Tab
+                if (/^[>@#]/.test(searchInput.value.trim())) searchInput.value = searchInput.value.trim().slice(1).trim();
+                renderResults(searchInput.value);
+              }
+            });
           }
+
+          document.querySelectorAll('#cmd-mode-bar .cmd-mode-pill').forEach((btn) => {
+            if (btn.dataset.bound) return;
+            btn.dataset.bound = '1';
+            btn.addEventListener('click', () => {
+              paletteMode = btn.getAttribute('data-cmd-mode') || 'all';
+              if (searchInput && /^[>@#]/.test(searchInput.value.trim())) {
+                searchInput.value = searchInput.value.trim().slice(1).trim();
+              }
+              renderResults(searchInput?.value || '');
+              searchInput?.focus();
+            });
+          });
 
           // 3. Direct In-Page Email Subscribe / Unsubscribe Modal + Fireworks & Farewell SFX!
           const openSubFooter = document.getElementById('open-email-footer');
@@ -904,15 +1148,15 @@ function isActive(href: string) {
             if (st) st.style.setProperty('--sway', `${norm.toFixed(1)}deg`);
           }, { passive: true });
 
-          document.addEventListener('keydown', (e) => {
+          window.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
               e.preventDefault();
               if (document.getElementById('search-modal')?.classList.contains('open')) closeAllModals();
-              else openSearch();
+              else openSearch('');
             } else if (e.key === 'Escape') {
               closeAllModals();
             }
-          });
+          }, true);
           window.addEventListener('scroll', updateScrollUI, { passive: true });
           document.addEventListener('astro:page-load', initPageChrome);
           if ('serviceWorker' in navigator) {

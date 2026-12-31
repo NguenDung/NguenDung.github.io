@@ -214,6 +214,11 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
         <span class="now-title" id="deck-now-title">{firstTrack?.title ?? 'Hoshimachi Suisei'}</span>
       </div>
 
+      <!-- 60fps Starlight Prism Audio Visualizer -->
+      <div class="deck-viz-wrap" id="deck-viz-wrap" aria-hidden="true">
+        <canvas id="deck-prism-viz" class="deck-prism-canvas" width="320" height="34"></canvas>
+      </div>
+
       <button type="button" class="upnext-bar" id="deck-upnext-btn" title="Click to play Up Next track">
         <span class="upnext-lbl" id="deck-upnext-lbl">NEXT</span>
         <span class="upnext-title" id="deck-upnext-title">Loading…</span>
@@ -1382,10 +1387,15 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
         sub.textContent = `${isPaused ? 'Paused' : 'Playing'} · ${upHint}`;
       }
       if (ppIc) ppIc.textContent = isPaused ? '▶' : '⏸';
-      dockEq?.classList.toggle('playing', !isPaused);
-      miniEq?.classList.toggle('playing', !isPaused);
-      dockViz?.classList.toggle('playing', !isPaused);
-      eqEl?.classList.toggle('playing', isMounted && !isPaused);
+      const isPlayingNow = isMounted && !isPaused;
+      dockEq?.classList.toggle('playing', isPlayingNow);
+      miniEq?.classList.toggle('playing', isPlayingNow);
+      eqEl?.classList.toggle('playing', isPlayingNow);
+      document.getElementById('deck-viz-wrap')?.classList.toggle('is-playing', isPlayingNow);
+      kickPrismViz();
+      window.dispatchEvent(new CustomEvent('suisei:music-state', {
+        detail: { playing: isPlayingNow, title: currentTrack?.title || '', id: currentTrack?.id || '' },
+      }));
 
       const isLiked = likedIds.has(currentTrack.id);
       if (likeBtn) {
@@ -1753,7 +1763,119 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
     });
     document.getElementById('deck-playall')?.addEventListener('click', playFullPlaylist);
 
-    window.suiseiDeck = { shuffle: shuffleAny, playTrack, playById, togglePlayPause, toggleRepeatOne, getNextTrack };
+    /* ==================== 60FPS PRISM STARLIGHT AUDIO VISUALIZER ==================== */
+    const VIZ_BARS = 28;
+    const vizVals = new Float32Array(VIZ_BARS).fill(0.08);
+    const vizPeaks = new Float32Array(VIZ_BARS).fill(0.1);
+    let vizRaf = false;
+    let vizTrackSeed = 1.7;
+
+    function hashTrackSeed(id) {
+      let h = 17;
+      const s = String(id || 'suisei');
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+      return 1 + (h % 40) / 25;
+    }
+
+    function drawPrismCanvas(canvas, barCount, playing, t) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const gap = barCount > 20 ? 3 : 2;
+      const bw = Math.max(2, (W - gap * (barCount - 1)) / barCount);
+
+      for (let i = 0; i < barCount; i++) {
+        const srcIdx = Math.min(VIZ_BARS - 1, Math.floor((i / barCount) * VIZ_BARS));
+        const val = vizVals[srcIdx];
+        const peak = vizPeaks[srcIdx];
+        const bh = Math.max(2.5, val * (H - 5));
+        const x = i * (bw + gap);
+        const y = H - bh;
+
+        const grad = ctx.createLinearGradient(0, H, 0, 0);
+        const ratio = i / Math.max(1, barCount - 1);
+        if (ratio < 0.35) {
+          grad.addColorStop(0, 'rgba(37, 99, 235, 0.85)');
+          grad.addColorStop(1, '#38bdf8');
+        } else if (ratio < 0.7) {
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0.82)');
+          grad.addColorStop(1, '#a78bfa');
+        } else {
+          grad.addColorStop(0, 'rgba(244, 114, 182, 0.85)');
+          grad.addColorStop(1, '#fde047');
+        }
+        ctx.fillStyle = playing ? grad : 'rgba(125, 211, 252, 0.25)';
+        ctx.fillRect(x, y, bw, bh);
+
+        if (playing && peak > 0.16) {
+          const py = Math.max(1, H - peak * (H - 5) - 2.5);
+          ctx.fillStyle = ratio > 0.72 ? '#fef08a' : '#e0f2fe';
+          ctx.fillRect(x, py, bw, 2);
+        }
+      }
+      if (!playing) {
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.14)';
+        ctx.fillRect(0, H - 2, W, 2);
+      }
+    }
+
+    function kickPrismViz() {
+      vizTrackSeed = hashTrackSeed(currentTrack?.id);
+      if (vizRaf) return;
+      vizRaf = true;
+      requestAnimationFrame(tickPrismViz);
+    }
+
+    function tickPrismViz(ts) {
+      const playing = isMounted && !isPaused;
+      const t = (ts || performance.now()) * 0.001;
+      let maxEnergy = 0;
+
+      // Musical beat pulse + multi-harmonic bass/mid/treble contour
+      const bpmFreq = 2.15 * (0.9 + (vizTrackSeed % 0.35));
+      const beat = Math.pow(0.5 + 0.5 * Math.sin(t * Math.PI * bpmFreq), 3);
+
+      for (let i = 0; i < VIZ_BARS; i++) {
+        const norm = i / (VIZ_BARS - 1);
+        let target = 0.06;
+        if (playing) {
+          const centerBell = 0.58 + 0.42 * Math.sin(norm * Math.PI);
+          const bassLift = norm < 0.28 ? beat * 0.45 : 0;
+          const waveA = 0.5 + 0.5 * Math.sin(t * (3.6 + norm * 4.2) + i * 0.55 * vizTrackSeed);
+          const waveB = 0.5 + 0.5 * Math.cos(t * (6.1 - norm * 2.4) - i * 0.85);
+          const shimmer = 0.5 + 0.5 * Math.sin(t * 11.5 + i * 1.7);
+          target = Math.min(1, (0.18 + waveA * 0.42 + waveB * 0.26 + shimmer * 0.14 + bassLift) * centerBell);
+        }
+        vizVals[i] += (target - vizVals[i]) * (playing ? 0.28 : 0.12);
+        if (vizVals[i] > vizPeaks[i]) vizPeaks[i] = vizVals[i];
+        else vizPeaks[i] = Math.max(vizVals[i], vizPeaks[i] - 0.015);
+        if (vizVals[i] > maxEnergy) maxEnergy = vizVals[i];
+      }
+
+      drawPrismCanvas(document.getElementById('deck-prism-viz'), 28, playing, t);
+      drawPrismCanvas(document.getElementById('dock-prism-viz'), 14, playing, t);
+
+      if (playing || maxEnergy > 0.075) {
+        requestAnimationFrame(tickPrismViz);
+      } else {
+        vizRaf = false;
+      }
+    }
+
+    window.suiseiDeck = {
+      shuffle: shuffleAny,
+      playTrack,
+      playById,
+      stepTrack,
+      togglePlayPause,
+      toggleRepeatOne,
+      getNextTrack,
+      isPlaying: () => isMounted && !isPaused,
+    };
 
     // Initialize everything cleanly!
     if (likedCntEl) likedCntEl.textContent = String(likedIds.size);
@@ -1763,6 +1885,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
     renderCtfs();
     renderSongList();
     syncRepeatAndUpNextUI();
+    kickPrismViz();
     fetchLiveFeeds();
 
     document.addEventListener('DOMContentLoaded', () => {

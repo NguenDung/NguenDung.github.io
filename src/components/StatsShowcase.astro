@@ -46,14 +46,18 @@ const RADAR_AXES = [
   { id: 'Reverse Engineering', label: 'Reverse', color: '#818cf8' },
 ];
 
-const domainCounts = RADAR_AXES.map((a) => ({
-  ...a,
-  count: nonPinned.filter((p) => p.data.category === a.id).length,
-}));
+const domainCounts = RADAR_AXES.map((a) => {
+  const matching = nonPinned.filter((p) => p.data.category === a.id);
+  return {
+    ...a,
+    count: matching.length,
+    slugs: matching.filter((p) => !p.data.isSeriesIndex).map((p) => p.data.slug),
+  };
+});
 const maxDomain = Math.max(...domainCounts.map((d) => d.count), 1);
 const playbooksCount = nonPinned.filter((p) => p.data.category === 'Playbooks').length;
 
-// SVG Radar geometry (center 130,130, radius 88)
+// SVG Radar geometry (center 130,130, radius 86)
 const cx = 130;
 const cy = 130;
 const R = 86;
@@ -78,9 +82,18 @@ const dataPts = domainCounts.map((d, i) => {
   return { ...polar(i, ratio), ...d };
 });
 const dataPolygon = dataPts.map((p) => `${p.x},${p.y}`).join(' ');
+const zeroPolygon = RADAR_AXES.map((_, i) => {
+  const pt = polar(i, 0.08);
+  return `${pt.x},${pt.y}`;
+}).join(' ');
 const labelPts = domainCounts.map((d, i) => ({ ...polar(i, 1.24), ...d }));
 
-const heatmapBoot = safeJsonForHtml({ years, dateCountsByYear, yearTotals });
+const heatmapBoot = safeJsonForHtml({
+  years,
+  dateCountsByYear,
+  yearTotals,
+  radarDomains: domainCounts.map((d) => ({ id: d.id, label: d.label, total: d.slugs.length, slugs: d.slugs })),
+});
 ---
 
 <section class:list={['stats-showcase holo-card animate-in', compact && 'is-compact']} data-stats-showcase>
@@ -119,12 +132,12 @@ const heatmapBoot = safeJsonForHtml({ years, dateCountsByYear, yearTotals });
       </div>
     </div>
 
-    <!-- Right: 6-Domain Cybersecurity Skill Radar -->
+    <!-- Right: Dual-Layer 6-Domain Cybersecurity Skill Radar (Archive Depth + Live Solved Mastery) -->
     <div class="radar-col">
       <div class="stats-head">
         <div>
           <h3 class="stats-title">☄️ Skill Radar</h3>
-          <span class="stats-sub">6 CTF domains · +{playbooksCount} Playbooks</span>
+          <span class="stats-sub" data-radar-sub>Archive depth + live ✓ Solved overlay</span>
         </div>
       </div>
 
@@ -132,9 +145,13 @@ const heatmapBoot = safeJsonForHtml({ years, dateCountsByYear, yearTotals });
         <svg viewBox="0 0 260 260" class="radar-svg" role="img" aria-label="Six-domain cybersecurity skill radar chart">
           <defs>
             <linearGradient id="suiRadarFill" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.44" />
-              <stop offset="55%" stop-color="#a78bfa" stop-opacity="0.34" />
-              <stop offset="100%" stop-color="#fde047" stop-opacity="0.42" />
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34" />
+              <stop offset="55%" stop-color="#a78bfa" stop-opacity="0.24" />
+              <stop offset="100%" stop-color="#22d3ee" stop-opacity="0.30" />
+            </linearGradient>
+            <linearGradient id="suiRadarSolvedFill" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fde047" stop-opacity="0.62" />
+              <stop offset="100%" stop-color="#f472b6" stop-opacity="0.52" />
             </linearGradient>
           </defs>
 
@@ -148,9 +165,10 @@ const heatmapBoot = safeJsonForHtml({ years, dateCountsByYear, yearTotals });
           })}
 
           <polygon points={dataPolygon} class="radar-area" fill="url(#suiRadarFill)" />
+          <polygon points={zeroPolygon} class="radar-solved-area" data-radar-solved-poly fill="url(#suiRadarSolvedFill)" />
 
           {dataPts.map((pt) => (
-            <circle cx={pt.x} cy={pt.y} r="4.2" fill={pt.color} class="radar-dot">
+            <circle cx={pt.x} cy={pt.y} r="4" fill={pt.color} class="radar-dot">
               <title>{pt.label}: {pt.count} posts</title>
             </circle>
           ))}
@@ -162,12 +180,17 @@ const heatmapBoot = safeJsonForHtml({ years, dateCountsByYear, yearTotals });
           ))}
         </svg>
 
+        <div class="radar-legend">
+          <span><i class="rl-swatch archive"></i> Archive Volume</span>
+          <span><i class="rl-swatch solved"></i> ✓ Your Solved %</span>
+        </div>
+
         <div class="radar-pills">
           {domainCounts.map((d) => (
-            <span class="rp-item" style={`--rp-c:${d.color};`}>
+            <span class="rp-item" style={`--rp-c:${d.color};`} data-rp-domain={d.id}>
               <i class="rp-dot"></i>
               <span>{d.label}</span>
-              <b>{d.count}</b>
+              <b data-rp-val>{d.count}</b>
             </span>
           ))}
           <span class="rp-item" style="--rp-c:#38bdf8;">

@@ -836,8 +836,9 @@
     { passive: true }
   );
 
-  /* ==================== 4. REAL 6-POSE PHYSICS SUISEI SHIMEJI PET ==================== */
+  /* ==================== 4. NEXT-GEN SUISEI SHIMEJI 2.0 (PHYSICS + DANCE + FEED + CEILING + CLONES + PET MENU) ==================== */
   const SHIMEJI_KEY = 'suisei-shimeji-v3';
+  const AFFECTION_KEY = 'suisei-shimeji-affection-v1';
   const SHIMEJI_SPRITES = {
     walk1:  '/assets/images/shimeji/walk1.png',
     walk2:  '/assets/images/shimeji/walk2.png',
@@ -853,12 +854,36 @@
     'Stellar Stellar~ ♪',
     'Otsumachi!! ✨',
     'Climbing to the top of the scoreboard!! ⭐',
+    'Have you had apple juice today? 🍎',
+    'Right-click me for toys & clones!! ✦',
   ];
   const DRAG_QUOTES = [
     'Waaah!! Put me down~ ><',
     'Hey!! Don’t drop Sui-chan!! ☄️',
     'Whoa— I’m flying!! ✨',
+    'Ceiling cruise incoming?! ⭐',
   ];
+  const AFFECTION_TIERS = [
+    { min: 0,  lv: 1, title: 'New Stargazer' },
+    { min: 5,  lv: 2, title: 'Comet Buddy' },
+    { min: 15, lv: 3, title: 'Ringo Partner' },
+    { min: 30, lv: 4, title: 'Budokan Bestie' },
+    { min: 55, lv: 5, title: 'True Hoshiyomi S+' },
+  ];
+
+  function getAffection() {
+    try { return Math.max(0, Number(localStorage.getItem(AFFECTION_KEY) || 0) || 0); } catch { return 0; }
+  }
+  function addAffection(delta = 1) {
+    const next = getAffection() + delta;
+    try { localStorage.setItem(AFFECTION_KEY, String(next)); } catch {}
+    return next;
+  }
+  function getAffectionTier(pts) {
+    let cur = AFFECTION_TIERS[0];
+    for (const t of AFFECTION_TIERS) if (pts >= t.min) cur = t;
+    return cur;
+  }
 
   function initSuiseiShimeji() {
     let enabled = true;
@@ -867,23 +892,578 @@
       if (saved === '0') enabled = false;
     } catch {}
 
-    // Preload all 6 transparent poses so animation switches are 0ms instant
     Object.values(SHIMEJI_SPRITES).forEach((src) => { const im = new Image(); im.src = src; });
 
-    let pet = document.getElementById('suisei-shimeji');
-    if (!pet) {
-      pet = document.createElement('div');
-      pet.id = 'suisei-shimeji';
-      pet.innerHTML = `
-        <div class="shm-bubble" id="shm-bubble"></div>
-        <div class="shm-zzz" id="shm-zzz" aria-hidden="true">♪</div>
-        <button type="button" class="shm-hide" id="shm-hide" title="Hide Shimeji" aria-label="Hide Shimeji">×</button>
-        <img class="shm-sprite" id="shm-img" src="${SHIMEJI_SPRITES.walk1}" alt="Suisei Shimeji" draggable="false" />
+    const PET_W = 64;
+    const PET_H = 92;
+    let musicPlaying = Boolean(window.suiseiDeck?.isPlaying?.());
+    let chaseMode = false;
+    let mouseClientX = window.innerWidth * 0.5;
+    let activeSnacks = []; // [{ el, x, y }]
+    let clones = [];       // Extra autonomous Mini-Sui instances (max 2 -> 3 total!)
+
+    window.addEventListener('pointermove', (e) => {
+      mouseClientX = e.clientX;
+    }, { passive: true });
+
+    /* Shared Pet Context Menu (#shm-pet-menu) */
+    let petMenu = document.getElementById('shm-pet-menu');
+    if (!petMenu) {
+      petMenu = document.createElement('div');
+      petMenu.id = 'shm-pet-menu';
+      petMenu.className = 'shm-pet-menu';
+      petMenu.setAttribute('role', 'menu');
+      petMenu.hidden = true;
+      petMenu.innerHTML = `
+        <div class="shm-menu-head">
+          <strong id="shm-aff-title">Lv.1 New Stargazer</strong>
+          <span class="shm-aff-pts" id="shm-aff-pts">💖 0</span>
+        </div>
+        <button type="button" class="shm-menu-btn" data-shm-act="pat">💖 Headpat Sui-chan</button>
+        <button type="button" class="shm-menu-btn" data-shm-act="feed">🍎 Feed Apple Juice</button>
+        <button type="button" class="shm-menu-btn" data-shm-act="dance">💃 Idol Stage Dance</button>
+        <button type="button" class="shm-menu-btn" data-shm-act="chase" id="shm-chase-btn">🏃 Chase Cursor: OFF</button>
+        <button type="button" class="shm-menu-btn" data-shm-act="clone" id="shm-clone-btn">👯 Clone Mini-Sui (1/3)</button>
+        <button type="button" class="shm-menu-btn" data-shm-act="clear-clones" id="shm-clear-clones-btn" hidden>🧹 Dismiss Clones</button>
+        <div class="shm-menu-sep"></div>
+        <button type="button" class="shm-menu-btn danger" data-shm-act="sleep">😴 Tuck to Sleep</button>
       `;
-      document.body.appendChild(pet);
+      document.body.appendChild(petMenu);
     }
 
-    let summonDrop = null;
+    function refreshPetMenuUI() {
+      const pts = getAffection();
+      const tier = getAffectionTier(pts);
+      const tEl = document.getElementById('shm-aff-title');
+      const pEl = document.getElementById('shm-aff-pts');
+      const chBtn = document.getElementById('shm-chase-btn');
+      const clBtn = document.getElementById('shm-clone-btn');
+      const clrBtn = document.getElementById('shm-clear-clones-btn');
+      if (tEl) tEl.textContent = `Lv.${tier.lv} ${tier.title}`;
+      if (pEl) pEl.textContent = `💖 ${pts}`;
+      if (chBtn) chBtn.textContent = `🏃 Chase Cursor: ${chaseMode ? 'ON' : 'OFF'}`;
+      if (clBtn) {
+        const total = 1 + clones.length;
+        clBtn.textContent = total >= 3 ? '👯 Max 3 Suiseis Active!' : `👯 Clone Mini-Sui (${total}/3)`;
+        clBtn.disabled = total >= 3;
+      }
+      if (clrBtn) clrBtn.hidden = clones.length === 0;
+    }
+
+    function openPetMenuAt(clientX, clientY) {
+      if (!petMenu) return;
+      if (!petMenu.isConnected) document.body.appendChild(petMenu);
+      refreshPetMenuUI();
+      petMenu.hidden = false;
+      const mw = 212;
+      const mh = 265;
+      const lx = Math.max(10, Math.min(window.innerWidth - mw - 10, clientX - mw / 2));
+      const ly = Math.max(10, Math.min(window.innerHeight - mh - 10, clientY - mh - 14));
+      petMenu.style.left = `${lx}px`;
+      petMenu.style.top = `${ly}px`;
+      window.suiseiSfx?.play('modal');
+    }
+
+    function closePetMenu() {
+      if (petMenu) petMenu.hidden = true;
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      if (petMenu && !petMenu.hidden && !petMenu.contains(e.target) && !e.target.closest('.shm-menu-trigger')) {
+        closePetMenu();
+      }
+    });
+
+    function spawnFloatingHeart(x, y, glyph = '💖') {
+      const el = document.createElement('span');
+      el.className = 'shm-float-em';
+      el.textContent = glyph;
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1100);
+    }
+
+    /* Factory for Main Suisei + Up to 2 Autonomous Clones */
+    function createShimejiUnit(isMain, initX, initY) {
+      let el = isMain ? document.getElementById('suisei-shimeji') : null;
+      if (!el) {
+        el = document.createElement('div');
+        el.id = isMain ? 'suisei-shimeji' : `suisei-shimeji-clone-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+        el.className = isMain ? 'shm-unit is-main' : 'shm-unit is-clone';
+        el.innerHTML = `
+          <div class="shm-stage-glow" aria-hidden="true"></div>
+          <div class="shm-bubble"></div>
+          <div class="shm-prop" aria-hidden="true"></div>
+          <div class="shm-zzz" aria-hidden="true">♪</div>
+          <button type="button" class="shm-menu-trigger" title="Pet Menu (Right-click)" aria-label="Suisei Shimeji Menu">✦</button>
+          <button type="button" class="shm-hide" title="${isMain ? 'Tuck Shimeji to sleep' : 'Dismiss clone'}" aria-label="Hide Shimeji">×</button>
+          <img class="shm-sprite" src="${SHIMEJI_SPRITES.walk1}" alt="Suisei Shimeji" draggable="false" />
+        `;
+        document.body.appendChild(el);
+      } else {
+        el.classList.add('shm-unit', 'is-main');
+      }
+
+      const bubble = el.querySelector('.shm-bubble');
+      const propEl = el.querySelector('.shm-prop');
+      const zzzEl = el.querySelector('.shm-zzz');
+      const spriteEl = el.querySelector('.shm-sprite');
+      const hideBtn = el.querySelector('.shm-hide');
+      const menuBtn = el.querySelector('.shm-menu-trigger');
+
+      const u = {
+        isMain,
+        el,
+        destroyed: false,
+        x: initX,
+        y: initY,
+        vx: 0,
+        vy: 0,
+        dir: Math.random() < 0.5 ? 1 : -1,
+        state: 'walk', // 'walk' | 'sit' | 'nap' | 'cheer' | 'dance' | 'eat' | 'climb_left' | 'climb_right' | 'ceiling' | 'fall' | 'drag'
+        climbDir: -1,
+        stateUntil: now() + 3400,
+        danceForcedUntil: 0,
+        frameTimer: 0,
+        walkFrame: 0,
+        curPose: 'walk1',
+        dragging: false,
+        moved: false,
+        offX: 0,
+        offY: 0,
+        lastDragX: 0,
+        lastDragY: 0,
+        swayDeg: 0,
+        bubbleTimer: null,
+        qIdx: Math.floor(Math.random() * SHIMEJI_QUOTES.length),
+        targetSnack: null,
+      };
+
+      u.setPose = (pose) => {
+        if (u.curPose === pose || !spriteEl) return;
+        u.curPose = pose;
+        spriteEl.src = SHIMEJI_SPRITES[pose] || SHIMEJI_SPRITES.walk1;
+      };
+
+      u.setProp = (glyph) => {
+        if (!propEl) return;
+        propEl.textContent = glyph || '';
+        propEl.classList.toggle('show', Boolean(glyph));
+      };
+
+      u.say = (txt, ms = 2500) => {
+        if (!bubble) return;
+        bubble.textContent = txt || SHIMEJI_QUOTES[u.qIdx++ % SHIMEJI_QUOTES.length];
+        bubble.classList.add('show');
+        clearTimeout(u.bubbleTimer);
+        u.bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms);
+      };
+
+      u.squish = () => {
+        el.classList.remove('squish');
+        void el.offsetWidth;
+        el.classList.add('squish');
+      };
+
+      u.headpat = (cx, cy, silent = false) => {
+        u.state = 'cheer';
+        u.vy = -0.52;
+        u.vx = u.dir * 0.08;
+        u.stateUntil = now() + 1350;
+        u.setPose('cheer');
+        u.setProp('💙');
+        const pts = addAffection(1);
+        window.suiseiAchievements?.unlock('shimeji-buddy');
+        if (!silent) {
+          u.say(pts % 5 === 0 ? `Affection Lv.${getAffectionTier(pts).lv}!! Love you Hoshiyomi!! 💖` : undefined, 2600);
+          window.suiseiSfx?.play('model');
+        }
+        const px = cx ?? u.x + PET_W / 2;
+        const py = cy ?? u.y + 18;
+        spawnFloatingHeart(px, py - 10, pick(['💖', '💙', '☄️', '✨']));
+        window.burstSparklesAt?.(px, py, 16);
+        setTimeout(() => { if (u.state !== 'eat') u.setProp(''); }, 1400);
+      };
+
+      u.startDance = (durMs = 5200, announce = true) => {
+        const floorY = Math.max(8, window.innerHeight - PET_H - 4);
+        if (u.y < floorY - 30) {
+          u.state = 'fall';
+        } else {
+          u.y = floorY;
+          u.state = 'dance';
+        }
+        u.danceForcedUntil = now() + durMs;
+        u.stateUntil = now() + durMs;
+        u.setPose('cheer');
+        u.setProp('🎤');
+        if (announce) {
+          u.say('♪ Stellar Stellar~ Idol Dance!! ☄️✨', 2600);
+          window.suiseiSfx?.play('penlight');
+        }
+        window.burstSparklesAt?.(u.x + PET_W / 2, u.y + 24, 18);
+      };
+
+      u.destroy = () => {
+        u.destroyed = true;
+        el.remove();
+      };
+
+      hideBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        closePetMenu();
+        if (isMain) {
+          setShimejiEnabled(false, { toast: true });
+        } else {
+          window.burstSparklesAt?.(u.x + PET_W / 2, u.y + 30, 12);
+          u.destroy();
+          clones = clones.filter((c) => c !== u);
+          refreshPetMenuUI();
+        }
+      });
+
+      menuBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        openPetMenuAt(e.clientX, e.clientY);
+      });
+
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPetMenuAt(e.clientX, e.clientY);
+      });
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest('.shm-hide, .shm-menu-trigger')) return;
+        closePetMenu();
+        u.dragging = true;
+        u.moved = false;
+        u.state = 'drag';
+        u.vx = 0;
+        u.vy = 0;
+        u.setProp('');
+        const r = el.getBoundingClientRect();
+        u.offX = e.clientX - r.left;
+        u.offY = e.clientY - r.top;
+        u.lastDragX = e.clientX;
+        u.lastDragY = e.clientY;
+        el.classList.add('dragging');
+        el.classList.remove('is-sitting', 'is-climbing', 'is-walking', 'is-dancing', 'is-ceiling', 'is-napping');
+        u.setPose('dangle');
+        el.setPointerCapture?.(e.pointerId);
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!u.dragging || u.destroyed) return;
+        const dx = e.clientX - u.lastDragX;
+        const dy = e.clientY - u.lastDragY;
+        if (Math.hypot(dx, dy) > 3) {
+          if (!u.moved) u.say(pick(DRAG_QUOTES), 2000);
+          u.moved = true;
+        }
+        u.vx = Math.max(-0.95, Math.min(0.95, dx * 0.036));
+        u.vy = Math.max(-0.95, Math.min(0.95, dy * 0.036));
+        u.swayDeg = Math.max(-26, Math.min(26, -dx * 1.45));
+        u.lastDragX = e.clientX;
+        u.lastDragY = e.clientY;
+        u.x = Math.max(0, Math.min(window.innerWidth - PET_W, e.clientX - u.offX));
+        u.y = Math.max(6, Math.min(window.innerHeight - PET_H, e.clientY - u.offY));
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (!u.dragging || u.destroyed) return;
+        u.dragging = false;
+        u.swayDeg = 0;
+        el.classList.remove('dragging');
+        if (!u.moved) {
+          u.headpat(e.clientX, e.clientY, false);
+        } else {
+          const floorY = window.innerHeight - PET_H - 4;
+          if (u.y <= 34) {
+            u.y = 6;
+            u.state = 'ceiling';
+            u.stateUntil = now() + rng(3200, 6000);
+            u.say('Hanging from the ceiling!! ⭐', 2000);
+          } else if (u.y < floorY - 12) {
+            u.state = 'fall';
+            u.setPose('dangle');
+          } else {
+            u.y = floorY;
+            u.state = 'walk';
+            u.stateUntil = now() + 2600;
+            u.squish();
+          }
+        }
+      });
+
+      u.tick = (t, dt) => {
+        if (u.destroyed) return;
+        const floorY = Math.max(8, window.innerHeight - PET_H - 4);
+        const maxRightX = Math.max(2, window.innerWidth - PET_W - 2);
+        const minLeftX = 2;
+        if (u.x > maxRightX) u.x = maxRightX;
+        if (u.y > floorY) u.y = floorY;
+
+        const wantMusicDance = (musicPlaying || t < u.danceForcedUntil) && u.y >= floorY - 6 && !u.dragging && u.state !== 'eat' && u.state !== 'cheer' && !chaseMode && !activeSnacks.length;
+
+        if (u.state === 'drag') {
+          u.swayDeg *= 0.86;
+        } else if (u.state === 'fall') {
+          u.vy += 0.0018 * dt;
+          u.x += u.vx * dt;
+          u.y += u.vy * dt;
+          u.vx *= 0.992;
+          u.setPose('dangle');
+
+          if (u.y <= 6 && u.vy < 0) {
+            u.y = 6; u.vy = 0; u.vx = 0;
+            u.state = 'ceiling';
+            u.stateUntil = t + rng(3000, 5600);
+            u.say('Grabbed the ceiling!! ☄️', 1800);
+          } else if (u.x <= minLeftX && u.y < floorY - 50) {
+            u.x = minLeftX;
+            if (Math.abs(u.vx) > 0.42) {
+              u.vx = Math.abs(u.vx) * 0.65; // Fun elastic wall bounce!
+              window.burstSparklesAt?.(minLeftX + 10, u.y + 40, 8);
+            } else {
+              u.vx = 0; u.vy = 0; u.state = 'climb_left'; u.climbDir = -1; u.stateUntil = t + rng(3000, 5600);
+              u.say('Caught the wall!! ☄️', 1700);
+            }
+          } else if (u.x >= maxRightX && u.y < floorY - 50) {
+            u.x = maxRightX;
+            if (Math.abs(u.vx) > 0.42) {
+              u.vx = -Math.abs(u.vx) * 0.65;
+              window.burstSparklesAt?.(maxRightX + PET_W - 10, u.y + 40, 8);
+            } else {
+              u.vx = 0; u.vy = 0; u.state = 'climb_right'; u.climbDir = -1; u.stateUntil = t + rng(3000, 5600);
+              u.say('Caught the wall!! ☄️', 1700);
+            }
+          } else if (u.y >= floorY) {
+            u.y = floorY; u.vx = 0; u.vy = 0;
+            u.squish();
+            window.burstSparklesAt?.(u.x + PET_W / 2, floorY + PET_H - 8, 8);
+            u.state = wantMusicDance ? 'dance' : 'sit';
+            u.setPose(wantMusicDance ? 'cheer' : 'sit');
+            u.stateUntil = t + rng(1800, 3200);
+          }
+        } else if (u.state === 'ceiling') {
+          u.y = 6;
+          u.x += u.dir * 0.056 * dt;
+          u.setPose('dangle');
+          if (u.x <= minLeftX) {
+            u.x = minLeftX;
+            u.state = 'climb_left'; u.climbDir = 1; u.stateUntil = t + rng(2600, 4800);
+          } else if (u.x >= maxRightX) {
+            u.x = maxRightX;
+            u.state = 'climb_right'; u.climbDir = 1; u.stateUntil = t + rng(2600, 4800);
+          } else if (t >= u.stateUntil) {
+            u.state = 'fall';
+            u.vx = u.dir * 0.12;
+            u.vy = 0.05;
+            u.say('Parachute drop~ ☄️✨', 1700);
+            window.burstSparklesAt?.(u.x + PET_W / 2, 24, 12);
+          }
+        } else if (u.state === 'cheer') {
+          u.vy += 0.0016 * dt;
+          u.x = Math.max(minLeftX, Math.min(maxRightX, u.x + u.vx * dt));
+          u.y += u.vy * dt;
+          if (u.y >= floorY) {
+            u.y = floorY; u.vy = 0; u.vx = 0;
+            u.squish();
+          }
+          u.setPose('cheer');
+          if (t >= u.stateUntil && u.y >= floorY) {
+            u.state = wantMusicDance ? 'dance' : 'walk';
+            u.stateUntil = t + rng(3200, 6000);
+          }
+        } else if (u.state === 'eat') {
+          u.y = floorY;
+          u.setPose('sit');
+          u.setProp('🧃');
+          if (t >= u.stateUntil) {
+            u.setProp('');
+            u.state = 'walk';
+            u.stateUntil = t + rng(3000, 5500);
+          }
+        } else if (u.state === 'dance') {
+          u.y = floorY;
+          u.frameTimer += dt;
+          if (u.frameTimer >= 360) {
+            u.frameTimer = 0;
+            u.walkFrame = 1 - u.walkFrame;
+            u.setPose(u.walkFrame === 0 ? 'cheer' : 'walk2');
+            if (Math.random() < 0.25) u.dir *= -1;
+            if (Math.random() < 0.35) spawnFloatingHeart(u.x + PET_W / 2, u.y + 6, pick(['♪', '♫', '★', '☄️']));
+          }
+          if (!musicPlaying && t >= u.danceForcedUntil) {
+            u.setProp('');
+            u.state = 'walk';
+            u.stateUntil = t + rng(3200, 6000);
+          }
+        } else if (u.state === 'climb_left' || u.state === 'climb_right') {
+          const isLeft = u.state === 'climb_left';
+          u.x = isLeft ? minLeftX : maxRightX;
+          u.dir = isLeft ? -1 : 1;
+          u.y += u.climbDir * 0.056 * dt;
+          u.setPose('climb');
+
+          if (u.y <= 14) {
+            u.y = 6;
+            if (Math.random() < 0.58) {
+              // Transition smoothly onto the CEILING bar!
+              u.state = 'ceiling';
+              u.dir = isLeft ? 1 : -1;
+              u.stateUntil = t + rng(3200, 6400);
+              u.say('Ceiling patrol~ ⭐', 1800);
+            } else {
+              u.state = 'fall';
+              u.vx = isLeft ? rng(0.18, 0.32) : -rng(0.18, 0.32);
+              u.vy = -0.32;
+              u.dir = isLeft ? 1 : -1;
+              u.say('Weeeee~ ☄️✨', 1700);
+              window.burstSparklesAt?.(u.x + PET_W / 2, u.y + 30, 12);
+            }
+          } else if (u.y >= floorY) {
+            u.y = floorY;
+            u.dir = isLeft ? 1 : -1;
+            u.state = 'walk';
+            u.stateUntil = t + rng(3000, 6000);
+          } else if (t >= u.stateUntil) {
+            if (Math.random() < 0.52) {
+              u.state = 'fall';
+              u.vx = isLeft ? rng(0.14, 0.28) : -rng(0.14, 0.28);
+              u.vy = -0.28;
+              u.dir = isLeft ? 1 : -1;
+            } else {
+              u.climbDir *= -1;
+              u.stateUntil = t + rng(2200, 4200);
+            }
+          }
+        } else if (u.state === 'sit' || u.state === 'nap') {
+          u.y = floorY;
+          u.setPose('sit');
+          if (zzzEl) zzzEl.textContent = u.state === 'nap' ? 'Zzz' : '♪';
+          if (wantMusicDance) {
+            u.state = 'dance';
+            u.setProp('🎤');
+          } else if (activeSnacks.length || chaseMode) {
+            u.state = 'walk';
+          } else if (t >= u.stateUntil) {
+            const roll = Math.random();
+            if (u.state === 'sit' && roll < 0.24) {
+              u.state = 'nap';
+              u.stateUntil = t + rng(3800, 6800);
+              u.say('Zzz… dreaming of Budokan… 💤', 2200);
+            } else if (roll < 0.34) {
+              // Rare funny Suicopath golden-axe easter egg!
+              u.setProp('🪓');
+              u.say('Hi Honey~ Finish that write-up! 🪓💙', 2800);
+              u.state = 'cheer';
+              u.vy = -0.36;
+              u.stateUntil = t + 1400;
+              setTimeout(() => { if (u.state !== 'eat') u.setProp(''); }, 2500);
+            } else {
+              u.state = 'walk';
+              if (Math.random() < 0.5) u.dir *= -1;
+              u.stateUntil = t + rng(3400, 7200);
+            }
+          }
+        } else {
+          // Floor walking (with Apple Juice seeking & Cursor-Chase priority!)
+          u.y = floorY;
+          if (activeSnacks.length) {
+            const snack = activeSnacks[0];
+            const dist = snack.x - (u.x + PET_W / 2);
+            u.dir = dist >= 0 ? 1 : -1;
+            if (Math.abs(dist) < 28) {
+              // Reached Apple Juice! Drink happily!
+              snack.el.remove();
+              activeSnacks.shift();
+              u.state = 'eat';
+              u.stateUntil = t + 3200;
+              u.setPose('sit');
+              u.setProp('🧃');
+              addAffection(2);
+              window.suiseiAchievements?.unlock('shimeji-buddy');
+              u.say('Yum!! Ringo juice is the best!! 🍎💖', 2800);
+              spawnFloatingHeart(u.x + PET_W / 2, u.y - 6, '💖');
+              window.suiseiSfx?.play('pop');
+              window.burstSparklesAt?.(u.x + PET_W / 2, u.y + 30, 14);
+            } else {
+              u.x += u.dir * 0.14 * dt; // Excited sprint toward apple juice!
+            }
+          } else if (chaseMode) {
+            const dist = mouseClientX - (u.x + PET_W / 2);
+            if (Math.abs(dist) > 36) {
+              u.dir = dist >= 0 ? 1 : -1;
+              u.x += u.dir * 0.135 * dt;
+            } else {
+              u.setPose('cheer');
+            }
+          } else if (wantMusicDance) {
+            u.state = 'dance';
+            u.setProp('🎤');
+          } else {
+            u.x += u.dir * 0.068 * dt;
+          }
+
+          u.frameTimer += dt;
+          const stepRate = (activeSnacks.length || chaseMode) ? 130 : 220;
+          if (u.frameTimer >= stepRate && u.state === 'walk') {
+            u.frameTimer = 0;
+            u.walkFrame = 1 - u.walkFrame;
+            u.setPose(u.walkFrame === 0 ? 'walk1' : 'walk2');
+          }
+
+          if (!activeSnacks.length && !chaseMode) {
+            if (u.x <= minLeftX) {
+              u.x = minLeftX;
+              if (Math.random() < 0.72) {
+                u.state = 'climb_left'; u.climbDir = -1; u.stateUntil = t + rng(3600, 7000);
+                u.say('Climbing up~ ☄️', 1700);
+              } else u.dir = 1;
+            } else if (u.x >= maxRightX) {
+              u.x = maxRightX;
+              if (Math.random() < 0.72) {
+                u.state = 'climb_right'; u.climbDir = -1; u.stateUntil = t + rng(3600, 7000);
+                u.say('Climbing up~ ☄️', 1700);
+              } else u.dir = -1;
+            } else if (t >= u.stateUntil) {
+              const roll = Math.random();
+              if (roll < 0.48) {
+                u.state = 'sit'; u.setPose('sit'); u.stateUntil = t + rng(2600, 5600);
+              } else if (roll < 0.68) {
+                u.headpat(u.x + PET_W / 2, u.y + 20, true);
+              } else {
+                u.dir *= -1; u.stateUntil = t + rng(2800, 6200);
+              }
+            }
+          }
+        }
+
+        el.classList.toggle('is-walking', u.state === 'walk');
+        el.classList.toggle('is-climbing', u.state === 'climb_left' || u.state === 'climb_right');
+        el.classList.toggle('is-ceiling', u.state === 'ceiling');
+        el.classList.toggle('is-sitting', u.state === 'sit' || u.state === 'eat');
+        el.classList.toggle('is-napping', u.state === 'nap');
+        el.classList.toggle('is-dancing', u.state === 'dance');
+        el.classList.toggle('facing-left', u.dir < 0);
+        el.style.transform = `translate3d(${u.x.toFixed(1)}px, ${u.y.toFixed(1)}px, 0) rotate(${u.swayDeg.toFixed(1)}deg)`;
+      };
+
+      el.style.transform = `translate3d(${u.x.toFixed(1)}px, ${u.y.toFixed(1)}px, 0)`;
+      return u;
+    }
+
+    const mainPet = createShimejiUnit(
+      true,
+      Math.max(40, Math.min(window.innerWidth - 160, window.innerWidth * 0.25)),
+      window.innerHeight - PET_H - 4
+    );
 
     const showShimejiSleepToast = () => {
       let el = document.getElementById('shm-sleep-toast');
@@ -900,11 +1480,12 @@
     };
 
     const syncShimejiVis = () => {
-      if (pet && !pet.isConnected && document.body) {
-        document.body.appendChild(pet);
-      }
-      // Independent from Star Trail FX toggle so clicking Shimeji ALWAYS shows her!
-      pet.classList.toggle('is-hidden', !enabled);
+      if (mainPet.el && !mainPet.el.isConnected && document.body) document.body.appendChild(mainPet.el);
+      mainPet.el.classList.toggle('is-hidden', !enabled);
+      clones.forEach((c) => {
+        if (c.el && !c.el.isConnected && document.body) document.body.appendChild(c.el);
+        c.el.classList.toggle('is-hidden', !enabled);
+      });
       const footBtn = document.getElementById('toggle-shimeji-btn');
       if (footBtn) {
         footBtn.classList.toggle('is-on', enabled);
@@ -914,8 +1495,18 @@
       if (hdrBtn) {
         hdrBtn.classList.toggle('is-active', enabled);
         hdrBtn.setAttribute('aria-pressed', String(enabled));
-        hdrBtn.title = enabled ? 'Suisei Shimeji: ON (click to sleep)' : 'Suisei Shimeji: OFF (click to summon!)';
+        hdrBtn.title = enabled ? 'Suisei Shimeji: ON (right-click her for Pet Menu!)' : 'Suisei Shimeji: OFF (click to summon!)';
       }
+    };
+
+    const summonDrop = () => {
+      mainPet.x = Math.max(24, Math.min(window.innerWidth - PET_W - 24, window.innerWidth * 0.35));
+      mainPet.y = Math.max(60, window.innerHeight - PET_H - 160);
+      mainPet.vx = 0.08;
+      mainPet.vy = -0.18;
+      mainPet.state = 'fall';
+      mainPet.setPose('dangle');
+      mainPet.say('Sui-chan wa~ kyou mo kawaii!! ☄️', 2400);
     };
 
     const setShimejiEnabled = (next, opts = {}) => {
@@ -923,22 +1514,121 @@
       try { localStorage.setItem(SHIMEJI_KEY, enabled ? '1' : '0'); } catch {}
       syncShimejiVis();
       if (enabled) {
-        if (opts.summon !== false) summonDrop?.();
+        if (opts.summon !== false) summonDrop();
         window.suiseiSfx?.play('pop');
-      } else if (opts.toast) {
-        showShimejiSleepToast();
-        window.suiseiSfx?.play('unpop');
+      } else {
+        closePetMenu();
+        if (opts.toast) {
+          showShimejiSleepToast();
+          window.suiseiSfx?.play('unpop');
+        }
       }
     };
+
+    function feedAppleJuice() {
+      if (!enabled) setShimejiEnabled(true, { summon: false });
+      const sx = Math.max(48, Math.min(window.innerWidth - 70, rng(90, window.innerWidth - 110)));
+      const sy = window.innerHeight - 42;
+      const el = document.createElement('div');
+      el.className = 'shm-snack';
+      el.textContent = '🧃';
+      el.title = 'Suisei’s Apple Juice!';
+      el.style.left = `${sx}px`;
+      el.style.top = `${sy}px`;
+      document.body.appendChild(el);
+      activeSnacks.push({ el, x: sx + 14, y: sy });
+      mainPet.say('Ringo juice spotted!! 🍎✨', 2200);
+      window.suiseiSfx?.play('pop');
+      window.burstSparklesAt?.(sx + 14, sy + 10, 12);
+    }
+
+    function spawnClone() {
+      if (!enabled) setShimejiEnabled(true, { summon: false });
+      if (clones.length >= 2) {
+        mainPet.say('3 Suiseis is full Budokan power!! ☄️', 2200);
+        return;
+      }
+      const cx = Math.max(36, Math.min(window.innerWidth - PET_W - 36, mainPet.x + (clones.length === 0 ? 72 : -72)));
+      const cy = Math.max(80, mainPet.y - 110);
+      const c = createShimejiUnit(false, cx, cy);
+      c.state = 'fall';
+      c.vy = -0.22;
+      c.vx = clones.length === 0 ? 0.14 : -0.14;
+      c.say(clones.length === 0 ? 'Mini-Sui #2 reporting!! ✨' : 'Trio Comet Idol Unit!! ☄️💙', 2400);
+      clones.push(c);
+      window.burstSparklesAt?.(cx + PET_W / 2, cy + 30, 18);
+      window.suiseiSfx?.play('outfit');
+      refreshPetMenuUI();
+    }
+
+    function clearClones() {
+      clones.forEach((c) => {
+        window.burstSparklesAt?.(c.x + PET_W / 2, c.y + 30, 10);
+        c.destroy();
+      });
+      clones = [];
+      refreshPetMenuUI();
+    }
+
+    /* Wire Pet Menu buttons */
+    petMenu?.querySelectorAll('[data-shm-act]').forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const act = btn.getAttribute('data-shm-act');
+        if (act === 'pat') {
+          mainPet.headpat();
+          clones.forEach((c) => c.headpat(undefined, undefined, true));
+          refreshPetMenuUI();
+        } else if (act === 'feed') {
+          feedAppleJuice();
+          closePetMenu();
+        } else if (act === 'dance') {
+          mainPet.startDance(5600, true);
+          clones.forEach((c) => c.startDance(5600, false));
+          closePetMenu();
+        } else if (act === 'chase') {
+          chaseMode = !chaseMode;
+          mainPet.say(chaseMode ? 'Chasing your cursor!! Catch me~ 🏃✨' : 'Back to strolling~ 💙', 2200);
+          refreshPetMenuUI();
+          window.suiseiSfx?.play(chaseMode ? 'pop' : 'unpop');
+        } else if (act === 'clone') {
+          spawnClone();
+        } else if (act === 'clear-clones') {
+          clearClones();
+          closePetMenu();
+        } else if (act === 'sleep') {
+          setShimejiEnabled(false, { toast: true });
+        }
+      });
+    });
+
+    /* Listen to Music Deck play/pause so Shimeji dances automatically to Suisei songs! */
+    window.addEventListener('suisei:music-state', (ev) => {
+      const next = Boolean(ev?.detail?.playing);
+      if (next && !musicPlaying && enabled) {
+        mainPet.say('♪ Ooh, my song is on!! Let’s dance!! ☄️', 2500);
+      }
+      musicPlaying = next;
+    });
+
     window.toggleSuiseiShimeji = () => setShimejiEnabled(!enabled, { summon: true });
     window.setSuiseiShimeji = setShimejiEnabled;
+    window.suiseiShimeji = {
+      headpat: () => { if (!enabled) setShimejiEnabled(true, { summon: false }); mainPet.headpat(); },
+      dance: () => { if (!enabled) setShimejiEnabled(true, { summon: false }); mainPet.startDance(5800, true); clones.forEach((c) => c.startDance(5800, false)); },
+      feed: feedAppleJuice,
+      clone: spawnClone,
+      clearClones,
+      toggleChase: () => { chaseMode = !chaseMode; mainPet.say(chaseMode ? 'Cursor chase ON!! 🏃' : 'Cursor chase OFF 💙', 2000); },
+      getAffection,
+    };
 
     syncShimejiVis();
 
     const bindToggleBtns = () => {
-      if (pet && !pet.isConnected && document.body) {
-        document.body.appendChild(pet);
-      }
+      syncShimejiVis();
       ['toggle-shimeji-btn', 'header-shimeji-btn'].forEach((id) => {
         const btn = document.getElementById(id);
         if (btn && !btn.dataset.shmBound) {
@@ -949,320 +1639,30 @@
           });
         }
       });
-      syncShimejiVis();
     };
     document.addEventListener('astro:after-swap', syncShimejiVis);
     document.addEventListener('astro:page-load', bindToggleBtns);
     bindToggleBtns();
 
-    if (pet.dataset.bound) return;
-    pet.dataset.bound = '1';
-
-    const bubble = pet.querySelector('#shm-bubble');
-    const spriteEl = pet.querySelector('#shm-img');
-    const hideBtn = pet.querySelector('#shm-hide');
-
-    const PET_W = 64;
-    const PET_H = 92;
-    let x = Math.max(40, Math.min(window.innerWidth - 160, window.innerWidth * 0.25));
-    let y = window.innerHeight - PET_H - 4;
-    let vx = 0;
-    let vy = 0;
-    let dir = 1; // 1 = facing right, -1 = facing left
-    let state = 'walk'; // 'walk' | 'sit' | 'cheer' | 'climb_left' | 'climb_right' | 'fall' | 'drag'
-    let climbDir = -1; // -1 = up, 1 = down
-    let stateUntil = now() + 3600;
-    let frameTimer = 0;
-    let walkFrame = 0;
-    let curPose = 'walk1';
-
-    let dragging = false;
-    let moved = false;
-    let offX = 0;
-    let offY = 0;
-    let lastDragX = 0;
-    let lastDragY = 0;
-    let swayDeg = 0;
-    let bubbleTimer = null;
-    let qIdx = 0;
-
-    function setPose(pose) {
-      if (curPose === pose || !spriteEl) return;
-      curPose = pose;
-      spriteEl.src = SHIMEJI_SPRITES[pose] || SHIMEJI_SPRITES.walk1;
-    }
-
-    function say(txt, ms = 2600) {
-      if (!bubble) return;
-      bubble.textContent = txt || SHIMEJI_QUOTES[qIdx++ % SHIMEJI_QUOTES.length];
-      bubble.classList.add('show');
-      clearTimeout(bubbleTimer);
-      bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms);
-    }
-
-    function triggerLandSquish() {
-      pet.classList.remove('squish');
-      void pet.offsetWidth;
-      pet.classList.add('squish');
-    }
-
-    function startCheerJump(cx, cy, playVoice = true) {
-      state = 'cheer';
-      vy = -0.52;
-      vx = dir * 0.08;
-      stateUntil = now() + 1350;
-      setPose('cheer');
-      if (playVoice) {
-        say();
-        window.suiseiSfx?.play('model');
-      }
-      window.burstSparklesAt?.(cx ?? x + PET_W / 2, cy ?? y + 24, 16);
-    }
-
-    hideBtn?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      setShimejiEnabled(false, { toast: true });
-    });
-
-    pet.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('#shm-hide')) return;
-      dragging = true;
-      moved = false;
-      state = 'drag';
-      vx = 0;
-      vy = 0;
-      const r = pet.getBoundingClientRect();
-      offX = e.clientX - r.left;
-      offY = e.clientY - r.top;
-      lastDragX = e.clientX;
-      lastDragY = e.clientY;
-      pet.classList.add('dragging');
-      pet.classList.remove('is-sitting', 'is-climbing', 'is-walking');
-      setPose('dangle');
-      pet.setPointerCapture?.(e.pointerId);
-    });
-
-    window.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - lastDragX;
-      const dy = e.clientY - lastDragY;
-      if (Math.hypot(dx, dy) > 3) {
-        if (!moved) say(pick(DRAG_QUOTES), 2000);
-        moved = true;
-      }
-      vx = Math.max(-0.85, Math.min(0.85, dx * 0.032));
-      vy = Math.max(-0.85, Math.min(0.85, dy * 0.032));
-      swayDeg = Math.max(-24, Math.min(24, -dx * 1.4));
-      lastDragX = e.clientX;
-      lastDragY = e.clientY;
-      x = Math.max(0, Math.min(window.innerWidth - PET_W, e.clientX - offX));
-      y = Math.max(8, Math.min(window.innerHeight - PET_H, e.clientY - offY));
-    });
-
-    window.addEventListener('pointerup', (e) => {
-      if (!dragging) return;
-      dragging = false;
-      swayDeg = 0;
-      pet.classList.remove('dragging');
-      if (!moved) {
-        startCheerJump(e.clientX, e.clientY, true);
-      } else {
-        const floorY = window.innerHeight - PET_H - 4;
-        if (y < floorY - 12) {
-          state = 'fall';
-          setPose('dangle');
-        } else {
-          y = floorY;
-          state = 'walk';
-          stateUntil = now() + 2600;
-          triggerLandSquish();
-        }
-      }
-    });
-
-    summonDrop = () => {
-      x = Math.max(24, Math.min(window.innerWidth - PET_W - 24, window.innerWidth * 0.35));
-      y = Math.max(60, window.innerHeight - PET_H - 160);
-      vx = 0.08;
-      vy = -0.18;
-      state = 'fall';
-      setPose('dangle');
-      say('Sui-chan wa~ kyou mo kawaii!! ☄️', 2400);
-    };
-
     window.addEventListener('resize', () => {
-      x = Math.max(2, Math.min(Math.max(2, window.innerWidth - PET_W - 2), x));
-      y = Math.max(8, Math.min(Math.max(8, window.innerHeight - PET_H - 4), y));
+      [mainPet, ...clones].forEach((u) => {
+        u.x = Math.max(2, Math.min(Math.max(2, window.innerWidth - PET_W - 2), u.x));
+        u.y = Math.max(6, Math.min(Math.max(6, window.innerHeight - PET_H - 4), u.y));
+      });
     });
 
     let lastStep = now();
-    function tickShimeji() {
+    function tickAllShimeji() {
       const t = now();
       const dt = Math.min(40, t - lastStep);
       lastStep = t;
-
       if (enabled && !document.body.classList.contains('modal-open')) {
-        const floorY = Math.max(8, window.innerHeight - PET_H - 4);
-        const maxRightX = Math.max(2, window.innerWidth - PET_W - 2);
-        const minLeftX = 2;
-        if (x > maxRightX) x = maxRightX;
-        if (y > floorY) y = floorY;
-
-        if (state === 'drag') {
-          swayDeg *= 0.86;
-        } else if (state === 'fall') {
-          vy += 0.0018 * dt; // Gravity!
-          x += vx * dt;
-          y += vy * dt;
-          vx *= 0.992;
-          setPose('dangle');
-
-          // Catch left/right wall mid-flight!
-          if (x <= minLeftX && y < floorY - 50) {
-            x = minLeftX; vx = 0; vy = 0;
-            state = 'climb_left'; climbDir = -1;
-            stateUntil = t + rng(3000, 5600);
-            say('Caught the wall!! ☄️', 1800);
-          } else if (x >= maxRightX && y < floorY - 50) {
-            x = maxRightX; vx = 0; vy = 0;
-            state = 'climb_right'; climbDir = -1;
-            stateUntil = t + rng(3000, 5600);
-            say('Caught the wall!! ☄️', 1800);
-          } else if (y >= floorY) {
-            y = floorY;
-            vx = 0;
-            vy = 0;
-            triggerLandSquish();
-            state = 'sit';
-            setPose('sit');
-            stateUntil = t + rng(1600, 2800);
-          }
-        } else if (state === 'cheer') {
-          vy += 0.0016 * dt;
-          x = Math.max(minLeftX, Math.min(maxRightX, x + vx * dt));
-          y += vy * dt;
-          if (y >= floorY) {
-            y = floorY;
-            vy = 0;
-            vx = 0;
-            triggerLandSquish();
-          }
-          setPose('cheer');
-          if (t >= stateUntil && y >= floorY) {
-            state = 'walk';
-            stateUntil = t + rng(3200, 6200);
-          }
-        } else if (state === 'climb_left' || state === 'climb_right') {
-          const isLeft = state === 'climb_left';
-          x = isLeft ? minLeftX : maxRightX;
-          dir = isLeft ? -1 : 1; // Face into the wall! (climb.png reaches right, so flip for left wall)
-          y += climbDir * 0.055 * dt;
-          setPose('climb');
-          frameTimer += dt;
-
-          // Reached near top of viewport -> either climb down or leap off into the screen!
-          if (y <= 78) {
-            y = 78;
-            if (Math.random() < 0.65) {
-              // Playful leap off the wall!
-              state = 'fall';
-              vx = isLeft ? rng(0.18, 0.34) : -rng(0.18, 0.34);
-              vy = -0.34;
-              dir = isLeft ? 1 : -1;
-              say('Weeeee~ ☄️✨', 1800);
-              window.burstSparklesAt?.(x + PET_W / 2, y + 30, 12);
-            } else {
-              climbDir = 1;
-            }
-          } else if (y >= floorY) {
-            y = floorY;
-            dir = isLeft ? 1 : -1;
-            state = 'walk';
-            stateUntil = t + rng(3000, 6000);
-          } else if (t >= stateUntil) {
-            // Randomly jump off mid-wall or reverse climb direction
-            if (Math.random() < 0.55) {
-              state = 'fall';
-              vx = isLeft ? rng(0.14, 0.28) : -rng(0.14, 0.28);
-              vy = -0.28;
-              dir = isLeft ? 1 : -1;
-            } else {
-              climbDir *= -1;
-              stateUntil = t + rng(2200, 4200);
-            }
-          }
-        } else if (state === 'sit') {
-          y = floorY;
-          setPose('sit');
-          if (t >= stateUntil) {
-            const roll = Math.random();
-            if (roll < 0.16) {
-              startCheerJump(x + PET_W / 2, y + 20, false);
-            } else {
-              state = 'walk';
-              if (Math.random() < 0.5) dir *= -1;
-              stateUntil = t + rng(3400, 7200);
-            }
-          }
-        } else {
-          // Walking along floor!
-          y = floorY;
-          x += dir * 0.068 * dt;
-          frameTimer += dt;
-          if (frameTimer >= 220) {
-            frameTimer = 0;
-            walkFrame = 1 - walkFrame;
-            setPose(walkFrame === 0 ? 'walk1' : 'walk2');
-          }
-
-          // Hit LEFT or RIGHT screen wall -> climb UP the wall like a real Shimeji!!
-          if (x <= minLeftX) {
-            x = minLeftX;
-            if (Math.random() < 0.72) {
-              state = 'climb_left';
-              climbDir = -1;
-              stateUntil = t + rng(3600, 7000);
-              say('Climbing up~ ☄️', 1700);
-            } else {
-              dir = 1;
-            }
-          } else if (x >= maxRightX) {
-            x = maxRightX;
-            if (Math.random() < 0.72) {
-              state = 'climb_right';
-              climbDir = -1;
-              stateUntil = t + rng(3600, 7000);
-              say('Climbing up~ ☄️', 1700);
-            } else {
-              dir = -1;
-            }
-          } else if (t >= stateUntil) {
-            const roll = Math.random();
-            if (roll < 0.52) {
-              state = 'sit';
-              setPose('sit');
-              stateUntil = t + rng(2600, 5600);
-            } else if (roll < 0.72) {
-              startCheerJump(x + PET_W / 2, y + 20, false);
-            } else {
-              dir *= -1;
-              stateUntil = t + rng(2800, 6200);
-            }
-          }
-        }
-
-        pet.classList.toggle('is-walking', state === 'walk');
-        pet.classList.toggle('is-climbing', state === 'climb_left' || state === 'climb_right');
-        pet.classList.toggle('is-sitting', state === 'sit');
-        pet.classList.toggle('facing-left', dir < 0);
-        pet.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${swayDeg.toFixed(1)}deg)`;
+        mainPet.tick(t, dt);
+        for (const c of clones) c.tick(t, dt);
       }
-      requestAnimationFrame(tickShimeji);
+      requestAnimationFrame(tickAllShimeji);
     }
-
-    pet.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    requestAnimationFrame(tickShimeji);
+    requestAnimationFrame(tickAllShimeji);
   }
 
   if (document.readyState === 'loading') {

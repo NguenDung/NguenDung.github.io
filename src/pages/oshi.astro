@@ -53,7 +53,8 @@ const shrineBootJson = safeJsonForHtml({
 
 <BaseLayout
   title="Hoshiyomi Shrine ☄️"
-  description="Hoshimachi Suisei (星街すいせい) Suisei-pedia & live shrine: 4-tab encyclopedia, full album discography vault, solo concerts, TETR.IO Tetris, Hoshiyomi quiz, Paint guestbook, and interactive timeline."
+  description="Hoshimachi Suisei (星街すいせい) Suisei-pedia & live shrine: 4-tab encyclopedia, full album discography vault, solo concerts, TETR.IO Tetris, 3D Omikuji, Hoshiyomi quiz, Paint guestbook, and interactive timeline."
+  ogImage="/og/oshi.png"
 >
   <!-- Shrine Hero Banner + Live March 22 Birthday / Debut Countdown -->
   <section class="shrine-banner holo-card animate-in">
@@ -373,28 +374,61 @@ const shrineBootJson = safeJsonForHtml({
   <!-- 5B. Hoshiyomi Trivia & Intro Song Quiz Arena -->
   <SuiseiQuiz />
 
-  <!-- 6. Stellar Fortune Omikuji Gacha -->
+  <!-- 6. 3D Flip Hoshiyomi Omikuji Fortune Shrine -->
   <section class="section-block animate-in" style="--delay: 110ms;">
     <div class="section-header">
-      <h2>Omikuji</h2>
+      <h2>⛩️ Hoshiyomi Omikuji (3D Fortune Slip)</h2>
+      <span class="section-hint" id="omikuji-daily-badge">Tap the sacred slip to draw today’s fortune</span>
     </div>
-    <div class="omikuji-panel holo-card" id="shrine-omikuji">
-      <div class="omikuji-card-stage">
-        <div class="omikuji-rarity rarity-ssr" id="omikuji-rarity">SSR ☄️</div>
-        <h3 class="omikuji-title" id="omikuji-title">{STELLAR_FORTUNES[0].title}</h3>
-        <blockquote class="omikuji-lyric" id="omikuji-lyric">{STELLAR_FORTUNES[0].lyric}</blockquote>
-        <div class="omikuji-buff" id="omikuji-buff">🚩 {STELLAR_FORTUNES[0].ctfBuff}</div>
-        {questPool[0] && (
-          <a class="omikuji-quest-link" id="omikuji-quest-link" href={`/posts/${questPool[0].slug}/`}>
-            <span class="oq-tag">Today’s CTF Quest</span>
-            <span class="oq-title" id="omikuji-quest-title">{questPool[0].title}</span>
-            <span class="oq-go" aria-hidden="true">→</span>
-          </a>
-        )}
+    <div class="omikuji-3d-shell" id="shrine-omikuji">
+      <div class="omikuji-scene">
+        <div class="omikuji-flipper" id="omikuji-flipper">
+          <!-- Front Face: Ornate Japanese Shrine Slip Cover -->
+          <button type="button" class="omikuji-face omikuji-front" id="omikuji-front-tap" aria-label="Draw Hoshiyomi Omikuji fortune">
+            <span class="omf-corner tl" aria-hidden="true">✦</span>
+            <span class="omf-corner tr" aria-hidden="true">✦</span>
+            <span class="omf-corner bl" aria-hidden="true">✦</span>
+            <span class="omf-corner br" aria-hidden="true">✦</span>
+            <div class="omf-crest" aria-hidden="true">☄️</div>
+            <div class="omf-jp">星街神社 · おみくじ</div>
+            <div class="omf-en">HOSHIYOMI DAILY FORTUNE</div>
+            <div class="omf-tiers">大吉 · 中吉 · 吉 · 小吉 · 末吉 · 小凶</div>
+            <span class="omf-cta">✨ Click to Shake &amp; Reveal</span>
+          </button>
+
+          <!-- Back Face: Revealed Fortune Slip -->
+          <div class="omikuji-face omikuji-back">
+            <div class="omb-head">
+              <div class="omb-kanji-stamp" id="omikuji-kanji">{STELLAR_FORTUNES[0].kanji}</div>
+              <div class="omb-head-text">
+                <div class="omb-badges">
+                  <span class="omikuji-rarity rarity-ssr" id="omikuji-rarity">SSR ☄️</span>
+                  <span class="omb-tier" id="omikuji-tier">{STELLAR_FORTUNES[0].tierLabel}</span>
+                </div>
+                <h3 class="omikuji-title" id="omikuji-title">{STELLAR_FORTUNES[0].title}</h3>
+              </div>
+            </div>
+
+            <blockquote class="omikuji-lyric" id="omikuji-lyric">{STELLAR_FORTUNES[0].lyric}</blockquote>
+            <div class="omikuji-buff" id="omikuji-buff">🚩 {STELLAR_FORTUNES[0].ctfBuff}</div>
+
+            {questPool[0] && (
+              <a class="omikuji-quest-link" id="omikuji-quest-link" href={`/posts/${questPool[0].slug}/`}>
+                <span class="oq-tag" id="omikuji-quest-tag">Lucky CTF Quest</span>
+                <span class="oq-title" id="omikuji-quest-title">{questPool[0].title}</span>
+                <span class="oq-go" aria-hidden="true">→</span>
+              </a>
+            )}
+          </div>
+        </div>
       </div>
+
       <div class="omikuji-actions">
         <button type="button" class="omikuji-draw-btn" id="omikuji-draw-btn">
-          ✨ Draw Fortune
+          ⛩️ Draw Today’s Omikuji
+        </button>
+        <button type="button" class="omikuji-flip-btn" id="omikuji-flip-btn" title="Flip card front/back">
+          🔄 Flip Slip
         </button>
         <button
           type="button"
@@ -1028,26 +1062,38 @@ const shrineBootJson = safeJsonForHtml({
         }
         qziPlayBtn?.addEventListener('click', nextIntroRound);
 
-        /* ---- 5. Omikuji Fortune Gacha + Daily CTF Quest ---- */
-        let lastIdx = 0;
+        /* ---- 5. 3D Flip Hoshiyomi Omikuji + Daily Official Fortune + Lucky CTF Quest ---- */
+        const OMIKUJI_DAY_KEY = 'sui-omikuji-daily-v2';
+        let lastIdx = -1;
+        const flipper = document.getElementById('omikuji-flipper');
+        const frontTap = document.getElementById('omikuji-front-tap');
         const drawBtn = document.getElementById('omikuji-draw-btn');
+        const flipBtn = document.getElementById('omikuji-flip-btn');
         const playBtn = document.getElementById('omikuji-play-btn');
+        const dailyBadge = document.getElementById('omikuji-daily-badge');
+        const kanjiEl = document.getElementById('omikuji-kanji');
+        const tierEl = document.getElementById('omikuji-tier');
         const rarityEl = document.getElementById('omikuji-rarity');
         const titleEl = document.getElementById('omikuji-title');
         const lyricEl = document.getElementById('omikuji-lyric');
         const buffEl = document.getElementById('omikuji-buff');
         const questLink = document.getElementById('omikuji-quest-link');
+        const questTag = document.getElementById('omikuji-quest-tag');
         const questTitle = document.getElementById('omikuji-quest-title');
         const panel = document.getElementById('shrine-omikuji');
 
-        drawBtn?.addEventListener('click', (e) => {
-          if (!STELLAR_FORTUNES.length) return;
-          let next = Math.floor(Math.random() * STELLAR_FORTUNES.length);
-          if (next === lastIdx) next = (next + 1) % STELLAR_FORTUNES.length;
-          lastIdx = next;
-          const f = STELLAR_FORTUNES[next];
+        function applyFortune(fIdx, qIdx, isOfficialToday) {
+          const f = STELLAR_FORTUNES[fIdx] || STELLAR_FORTUNES[0];
+          if (!f) return;
+          lastIdx = fIdx;
+          if (kanjiEl) {
+            kanjiEl.textContent = f.kanji || '大吉';
+            kanjiEl.className = `omb-kanji-stamp tier-${f.rarity.toLowerCase()}`;
+          }
+          if (tierEl) tierEl.textContent = f.tierLabel || '';
           if (rarityEl) {
-            rarityEl.textContent = `${f.rarity} ${f.rarity === 'SSR' ? '☄️' : f.rarity === 'SR' ? '✨' : '💙'}`;
+            const ic = f.rarity === 'SSR' ? '☄️' : f.rarity === 'SR' ? '✨' : f.rarity === 'CURSE' ? '🪓' : '💙';
+            rarityEl.textContent = `${f.rarity} ${ic}`;
             rarityEl.className = `omikuji-rarity rarity-${f.rarity.toLowerCase()}`;
           }
           if (titleEl) titleEl.textContent = f.title;
@@ -1059,21 +1105,87 @@ const shrineBootJson = safeJsonForHtml({
             playBtn.textContent = `▶ Play “${f.song}”`;
           }
           if (questPool.length && questLink && questTitle) {
-            const q = questPool[Math.floor(Math.random() * questPool.length)];
+            const q = questPool[qIdx % questPool.length] || questPool[0];
             questLink.setAttribute('href', `/posts/${q.slug}/`);
+            if (questTag) questTag.textContent = `Lucky ${f.luckyDomain || q.category} Quest`;
             questTitle.textContent = `[${q.category}] ${q.title}`;
           }
-          window.suiseiAchievements?.unlock('fortune-seeker');
-          panel?.classList.remove('drawn');
-          void panel?.offsetWidth;
-          panel?.classList.add('drawn');
-          window.burstSparklesAt?.(e.clientX, e.clientY, f.rarity === 'SSR' ? 30 : 18);
-          if (f.rarity === 'SSR') {
-            window.launchSuiseiFireworks?.(e.clientX, e.clientY, 5);
-            window.suiseiSfx?.play('ssr');
-          } else {
-            window.suiseiSfx?.play('gacha');
+          if (dailyBadge) {
+            dailyBadge.textContent = isOfficialToday
+              ? `Today’s Official Slip (${new Date().toISOString().slice(0, 10)}) · ${f.kanji}`
+              : `Bonus Re-Draw · ${f.kanji}`;
           }
+          if (drawBtn) drawBtn.textContent = '🎲 Re-draw Fortune';
+        }
+
+        function drawFortune(evt) {
+          if (!STELLAR_FORTUNES.length) return;
+          const today = new Date().toISOString().slice(0, 10);
+          let alreadyOfficial = false;
+          try {
+            const saved = JSON.parse(localStorage.getItem(OMIKUJI_DAY_KEY) || 'null');
+            if (saved && saved.date === today) alreadyOfficial = true;
+          } catch {}
+
+          // Flip back to front briefly + shake ritual before revealing!
+          flipper?.classList.remove('is-flipped');
+          panel?.classList.remove('is-shaking');
+          void panel?.offsetWidth;
+          panel?.classList.add('is-shaking');
+          window.suiseiSfx?.play('gacha');
+
+          let next = Math.floor(Math.random() * STELLAR_FORTUNES.length);
+          if (next === lastIdx) next = (next + 1) % STELLAR_FORTUNES.length;
+          const f = STELLAR_FORTUNES[next];
+
+          // Match a quest from the fortune's lucky domain when available!
+          const domainIndices = [];
+          questPool.forEach((q, idx) => {
+            if (q.category === f.luckyDomain) domainIndices.push(idx);
+          });
+          const qIdx = domainIndices.length
+            ? domainIndices[Math.floor(Math.random() * domainIndices.length)]
+            : Math.floor(Math.random() * Math.max(1, questPool.length));
+
+          if (!alreadyOfficial) {
+            try { localStorage.setItem(OMIKUJI_DAY_KEY, JSON.stringify({ date: today, fIdx: next, qIdx })); } catch {}
+          }
+
+          setTimeout(() => {
+            panel?.classList.remove('is-shaking');
+            applyFortune(next, qIdx, !alreadyOfficial);
+            flipper?.classList.add('is-flipped');
+            window.suiseiAchievements?.unlock('fortune-seeker');
+            const rect = flipper?.getBoundingClientRect();
+            const cx = evt?.clientX || (rect ? rect.left + rect.width / 2 : window.innerWidth / 2);
+            const cy = evt?.clientY || (rect ? rect.top + rect.height / 2 : 280);
+            window.burstSparklesAt?.(cx, cy, f.rarity === 'SSR' ? 32 : 20);
+            if (f.rarity === 'SSR') {
+              window.launchSuiseiFireworks?.(cx, cy, 5);
+              window.suiseiSfx?.play('ssr');
+            } else if (f.rarity === 'CURSE') {
+              window.suiseiSfx?.play('laugh');
+            } else {
+              window.suiseiSfx?.play('pop');
+            }
+          }, 340);
+        }
+
+        // Restore today's already-drawn Omikuji automatically if visitor already drew today!
+        try {
+          const today = new Date().toISOString().slice(0, 10);
+          const saved = JSON.parse(localStorage.getItem(OMIKUJI_DAY_KEY) || 'null');
+          if (saved && saved.date === today && typeof saved.fIdx === 'number') {
+            applyFortune(saved.fIdx, saved.qIdx || 0, true);
+            flipper?.classList.add('is-flipped');
+          }
+        } catch {}
+
+        frontTap?.addEventListener('click', drawFortune);
+        drawBtn?.addEventListener('click', drawFortune);
+        flipBtn?.addEventListener('click', () => {
+          flipper?.classList.toggle('is-flipped');
+          window.suiseiSfx?.play('tab');
         });
 
         playBtn?.addEventListener('click', (e) => {

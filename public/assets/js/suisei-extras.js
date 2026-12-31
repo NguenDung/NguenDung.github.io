@@ -366,9 +366,45 @@
     if (aboutSolved) aboutSolved.textContent = String(set.size);
     const aboutPct = document.getElementById('about-solved-pct');
     if (aboutPct) {
-      const total = Number(aboutPct.getAttribute('data-total-posts') || 500);
+      const total = Number(aboutPct.getAttribute('data-total-posts') || 1000);
       aboutPct.textContent = `${Math.round((set.size / Math.max(1, total)) * 100)}%`;
     }
+
+    // 4e. Dual-Layer Live Solved Overlay on 6-Domain Skill Radar (.stats-showcase)
+    document.querySelectorAll('[data-stats-showcase]').forEach((root) => {
+      const poly = root.querySelector('[data-radar-solved-poly]');
+      if (!poly) return;
+      let data = null;
+      try {
+        data = JSON.parse(root.querySelector('.stats-heatmap-data')?.textContent || 'null');
+      } catch {}
+      const domains = data?.radarDomains;
+      if (!Array.isArray(domains) || domains.length !== 6) return;
+      const cx = 130;
+      const cy = 130;
+      const R = 86;
+      let totalSolvedOnRadar = 0;
+      const pts = domains.map((d, i) => {
+        const solved = (d.slugs || []).reduce((acc, s) => acc + (set.has(s) ? 1 : 0), 0);
+        totalSolvedOnRadar += solved;
+        const pct = d.total > 0 ? solved / d.total : 0;
+        const ratio = solved > 0 ? Math.max(0.18, Math.min(1, pct)) : 0.08;
+        const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 6;
+        const x = +(cx + R * ratio * Math.cos(angle)).toFixed(1);
+        const y = +(cy + R * ratio * Math.sin(angle)).toFixed(1);
+        const pill = root.querySelector(`[data-rp-domain="${d.id}"] [data-rp-val]`);
+        if (pill) pill.textContent = solved > 0 ? `${solved}/${d.total}` : String(d.total);
+        return `${x},${y}`;
+      });
+      poly.setAttribute('points', pts.join(' '));
+      poly.classList.toggle('has-solved', totalSolvedOnRadar > 0);
+      const sub = root.querySelector('[data-radar-sub]');
+      if (sub) {
+        sub.textContent = totalSolvedOnRadar > 0
+          ? `✓ ${totalSolvedOnRadar} CTF write-ups solved across 6 domains`
+          : 'Archive depth + live ✓ Solved overlay';
+      }
+    });
     syncBookmarkUI();
   }
 

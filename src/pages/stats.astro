@@ -1,0 +1,618 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import StatsShowcase from '../components/StatsShowcase.astro';
+import CloudSyncBar from '../components/CloudSyncBar.astro';
+import { getPublishedPosts, getSeriesStats } from '../lib/posts';
+
+function safeJsonForHtml(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/&/g, '\\u0026')
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+const allPosts = await getPublishedPosts();
+const seriesStats = getSeriesStats(allPosts);
+const solvablePosts = allPosts.filter((p) => !p.data.pinned && !p.data.isSeriesIndex);
+
+const DOMAINS = [
+  { id: 'Web', label: 'Web & AppSec', short: 'Web', color: '#a78bfa' },
+  { id: 'Linux', label: 'Linux & Cloud', short: 'Linux', color: '#22d3ee' },
+  { id: 'Pwn', label: 'Binary / Pwn', short: 'Pwn', color: '#f472b6' },
+  { id: 'Forensics', label: 'Forensics / SOC', short: 'Forensics', color: '#34d399' },
+  { id: 'Crypto', label: 'Cryptography', short: 'Crypto', color: '#fbbf24' },
+  { id: 'Reverse Engineering', label: 'Reverse Eng', short: 'Reverse', color: '#818cf8' },
+  { id: 'Playbooks', label: 'Playbooks', short: 'Playbooks', color: '#38bdf8' },
+];
+
+const domainMeta = DOMAINS.map((d) => {
+  const items = solvablePosts.filter((p) => p.data.category === d.id);
+  return {
+    ...d,
+    total: items.length,
+    slugs: items.map((p) => p.data.slug),
+  };
+});
+
+const yearTotals = [2023, 2024, 2025, 2026].map((yr) => ({
+  year: yr,
+  count: allPosts.filter((p) => !p.data.pinned && p.data.pubDate.getUTCFullYear() === yr).length,
+}));
+
+const statsBootJson = safeJsonForHtml({
+  totalPosts: allPosts.length,
+  solvableTotal: solvablePosts.length,
+  seriesCount: seriesStats.length,
+  domains: domainMeta,
+  yearTotals,
+});
+---
+
+<BaseLayout
+  title="Stats & Skill Profile"
+  description="Live cybersecurity mastery dashboard: 2023–2026 contribution heatmap, 6-domain CTF skill radar, and exportable Hoshiyomi PNG profile card."
+  ogImage="/og/stats.png"
+>
+  <!-- Hero Header + Live KPI Strip -->
+  <section class="stats-page-hero holo-card animate-in">
+    <div class="sph-top">
+      <div>
+        <span class="pb-hub-kicker">✦ CYBERSEC TELEMETRY &amp; HOSHIYOMI PROFILE</span>
+        <h1 class="post-title" style="margin: 0.2rem 0 0.35rem;">Stats &amp; Skill Dashboard</h1>
+        <p class="pb-hub-sub">
+          Track your solved CTF progress across all {allPosts.length.toLocaleString()} write-ups, inspect 6-domain radar balance, and export a shareable PNG profile card.
+        </p>
+      </div>
+      <div class="sph-rank-pill" id="stats-rank-pill">
+        <span class="sph-rank-ic">☄️</span>
+        <div>
+          <span class="sph-rank-k">CURRENT RANK</span>
+          <strong class="sph-rank-v" id="stats-rank-name">Stargazer Rookie</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="sph-kpi-grid">
+      <div class="dossier-cell">
+        <span class="dossier-k">TOTAL ARCHIVE</span>
+        <span class="dossier-v cyan">{allPosts.length.toLocaleString()}</span>
+      </div>
+      <div class="dossier-cell">
+        <span class="dossier-k">SERIES TRACKS</span>
+        <span class="dossier-v">{seriesStats.length}</span>
+      </div>
+      <div class="dossier-cell">
+        <span class="dossier-k">✓ SOLVED LIVE</span>
+        <span class="dossier-v gold" id="st-kpi-solved">0 / {solvablePosts.length}</span>
+      </div>
+      <div class="dossier-cell">
+        <span class="dossier-k">COMPLETION</span>
+        <span class="dossier-v pink" id="st-kpi-pct">0.0%</span>
+      </div>
+      <div class="dossier-cell">
+        <span class="dossier-k">★ READ LATER</span>
+        <span class="dossier-v" id="st-kpi-saved">0</span>
+      </div>
+      <div class="dossier-cell">
+        <span class="dossier-k">🏅 TROPHIES</span>
+        <span class="dossier-v gold" id="st-kpi-badges">1 / 9</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cloud Sync Bar (Sync D1 code to populate Radar & Profile Card immediately) -->
+  <div style="margin: 1rem 0;">
+    <CloudSyncBar compact={true} />
+  </div>
+
+  <!-- Contribution Heatmap + Dual-Layer Live Solved Radar -->
+  <StatsShowcase posts={allPosts} />
+
+  <!-- Per-Domain Live Mastery Bars -->
+  <section class="section-block animate-in" style="--delay: 45ms;">
+    <div class="section-header">
+      <h2>🎯 Domain Mastery Breakdown</h2>
+      <span class="section-hint">Updates automatically as you tick ✓ Solved on any post</span>
+    </div>
+    <div class="dom-mastery-grid holo-card">
+      {domainMeta.map((d) => (
+        <div class="dm-row" data-dm-id={d.id} style={`--dm-color:${d.color};`}>
+          <div class="dm-head">
+            <span class="dm-name"><i class="dm-dot"></i>{d.label}</span>
+            <span class="dm-nums"><b data-dm-solved>0</b> / {d.total} <span class="dm-pct" data-dm-pct>(0%)</span></span>
+          </div>
+          <div class="dm-track"><div class="dm-fill" data-dm-fill style="width:0%"></div></div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- Shareable Hoshiyomi Cybersec Profile Card Studio (Retina 1200x630 PNG Export!) -->
+  <section class="section-block animate-in" id="profile-card-studio" style="--delay: 75ms;">
+    <div class="section-header">
+      <h2>🪪 Shareable Profile Card Studio (PNG)</h2>
+      <span class="section-hint">1200 × 630 Retina PNG · Ready for X, Discord &amp; LinkedIn</span>
+    </div>
+
+    <div class="pcs-shell">
+      <div class="pcs-controls">
+        <label class="pcs-field">
+          <span>Display Handle</span>
+          <input type="text" id="pcs-handle-input" maxlength="24" value="SuiiKawaii" placeholder="Your handle…" />
+        </label>
+        <label class="pcs-field">
+          <span>Tagline / Role</span>
+          <input type="text" id="pcs-role-input" maxlength="46" value="Security Engineer · CTF Player · Hoshiyomi" placeholder="Role or tagline…" />
+        </label>
+        <div class="pcs-field">
+          <span>Prism Accent</span>
+          <div class="pcs-themes" id="pcs-themes" role="radiogroup" aria-label="Card theme accent">
+            <button type="button" class="pcs-swatch active" data-pcs-theme="stellar" title="Stellar Blue" style="--sw:#38bdf8;">☄️</button>
+            <button type="button" class="pcs-swatch" data-pcs-theme="budokan" title="Budokan Gold" style="--sw:#fde047;">🏆</button>
+            <button type="button" class="pcs-swatch" data-pcs-theme="specter" title="Specter Rose" style="--sw:#f472b6;">🌸</button>
+            <button type="button" class="pcs-swatch" data-pcs-theme="midnight" title="Midnight Violet" style="--sw:#a78bfa;">🌌</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pcs-preview-wrap">
+        <canvas id="profile-card-canvas" width="1200" height="630" class="pcs-canvas" aria-label="Live preview of shareable CTF profile card"></canvas>
+      </div>
+
+      <div class="pcs-actions">
+        <button type="button" class="tet-btn primary pcs-dl-btn" id="pcs-download-btn">
+          ⬇ Download PNG Card (1200×630)
+        </button>
+        <button type="button" class="tet-btn" id="pcs-copy-summary-btn">
+          📋 Copy Stats Text
+        </button>
+        <span class="pcs-status" id="pcs-status" aria-live="polite"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 24 Series Progress Overview -->
+  <section class="section-block animate-in" style="--delay: 95ms;">
+    <div class="section-header">
+      <h2>🗂️ All {seriesStats.length} Series Tracks</h2>
+      <a class="section-more" href="/series/">Open Learning Roadmaps →</a>
+    </div>
+    <div class="series-mini-grid">
+      {seriesStats.map((s) => (
+        <a
+          class="series-mini-card holo-card"
+          href={`/series/${s.id}/`}
+          data-track-slugs={s.levelSlugs.join(',')}
+          style={`--card-accent:${s.accent};`}
+        >
+          <div class="smc-top">
+            <strong class="smc-name">{s.name}</strong>
+            <span class="smc-plat">{s.platform}</span>
+          </div>
+          <div class="track-progress">
+            <div class="tp-bar"><div class="tp-fill" style="width:0%"></div></div>
+            <span class="tp-label">0/{s.levelCount} solved</span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <script type="application/json" id="stats-boot-data" set:html={statsBootJson}></script>
+  <script is:inline>
+    (() => {
+      const HANDLE_KEY = 'sui-card-handle-v1';
+      const ROLE_KEY = 'sui-card-role-v1';
+      const THEMES = {
+        stellar: { a: '#38bdf8', b: '#60a5fa', c: '#fde047', bg1: '#050b20', bg2: '#0c1d4a', label: 'STELLAR BLUE' },
+        budokan: { a: '#fde047', b: '#fb923c', c: '#38bdf8', bg1: '#0c0b1e', bg2: '#231b3d', label: 'BUDOKAN GOLD' },
+        specter: { a: '#f472b6', b: '#a78bfa', c: '#38bdf8', bg1: '#120820', bg2: '#26103c', label: 'SPECTER ROSE' },
+        midnight: { a: '#a78bfa', b: '#38bdf8', c: '#f472b6', bg1: '#07091e', bg2: '#151946', label: 'MIDNIGHT VIOLET' },
+      };
+
+      function computeRank(solved) {
+        if (solved >= 400) return { ic: '👑', name: 'SuperNova Grandmaster', tier: 'SSS' };
+        if (solved >= 180) return { ic: '☄️', name: 'Budokan Specialist', tier: 'S+' };
+        if (solved >= 60)  return { ic: '⭐', name: 'Stellar Solver', tier: 'A' };
+        if (solved >= 15)  return { ic: '✨', name: 'Comet Scout', tier: 'B' };
+        if (solved >= 1)   return { ic: '🌟', name: 'Rising Stargazer', tier: 'C' };
+        return { ic: '🌠', name: 'Stargazer Rookie', tier: 'NEW' };
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function initStatsPage() {
+        const canvas = document.getElementById('profile-card-canvas');
+        if (!canvas || canvas.dataset.bound) return;
+        canvas.dataset.bound = '1';
+
+        let boot = { totalPosts: 1000, solvableTotal: 985, seriesCount: 24, domains: [], yearTotals: [] };
+        try {
+          boot = JSON.parse(document.getElementById('stats-boot-data')?.textContent || '{}');
+        } catch {}
+
+        const handleIn = document.getElementById('pcs-handle-input');
+        const roleIn = document.getElementById('pcs-role-input');
+        const themeBtns = Array.from(document.querySelectorAll('#pcs-themes .pcs-swatch'));
+        const dlBtn = document.getElementById('pcs-download-btn');
+        const copyBtn = document.getElementById('pcs-copy-summary-btn');
+        const statusEl = document.getElementById('pcs-status');
+
+        let activeTheme = 'stellar';
+        try {
+          const sh = localStorage.getItem(HANDLE_KEY);
+          const sr = localStorage.getItem(ROLE_KEY);
+          if (sh && handleIn) handleIn.value = sh;
+          if (sr && roleIn) roleIn.value = sr;
+        } catch {}
+
+        // Preload local same-origin Suisei chibi sprite for CORS-safe PNG canvas export!
+        const spriteImg = new Image();
+        spriteImg.src = '/assets/images/shimeji/cheer.png';
+        spriteImg.onload = () => renderAll();
+
+        function collectLiveStats() {
+          const solvedSet = window.suiseiSolved?.getSet?.() || new Set();
+          const savedSet = window.suiseiBookmarks?.getSet?.() || new Set();
+          const unlockedMap = window.suiseiAchievements?.getUnlocked?.() || {};
+          const badgesTotal = window.suiseiAchievements?.list?.()?.length || 9;
+          const badgesUnlocked = Object.keys(unlockedMap).filter((k) => Boolean(unlockedMap[k])).length;
+
+          const domainStats = (boot.domains || []).map((d) => {
+            const solved = (d.slugs || []).reduce((acc, s) => acc + (solvedSet.has(s) ? 1 : 0), 0);
+            const pct = d.total > 0 ? Math.round((solved / d.total) * 100) : 0;
+            return { ...d, solved, pct };
+          });
+
+          const solvedCount = solvedSet.size;
+          const solvableTotal = Math.max(1, boot.solvableTotal || boot.totalPosts || 1000);
+          const pctNum = Math.min(100, (solvedCount / solvableTotal) * 100);
+          return {
+            solvedCount,
+            solvableTotal,
+            pctNum,
+            savedCount: savedSet.size,
+            badgesUnlocked,
+            badgesTotal,
+            rank: computeRank(solvedCount),
+            domainStats,
+          };
+        }
+
+        function drawCard(stats) {
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          const W = 1200;
+          const H = 630;
+          const th = THEMES[activeTheme] || THEMES.stellar;
+          const handle = (handleIn?.value || 'SuiiKawaii').trim() || 'SuiiKawaii';
+          const role = (roleIn?.value || 'Security Engineer · CTF Player · Hoshiyomi').trim();
+
+          // 1. Background nebula gradient
+          const bg = ctx.createLinearGradient(0, 0, W, H);
+          bg.addColorStop(0, th.bg1);
+          bg.addColorStop(0.55, th.bg2);
+          bg.addColorStop(1, '#04091a');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, W, H);
+
+          // Radial glows
+          const g1 = ctx.createRadialGradient(220, 120, 10, 220, 120, 440);
+          g1.addColorStop(0, `${th.a}38`);
+          g1.addColorStop(1, 'transparent');
+          ctx.fillStyle = g1;
+          ctx.fillRect(0, 0, W, H);
+
+          const g2 = ctx.createRadialGradient(1020, 520, 10, 1020, 520, 420);
+          g2.addColorStop(0, `${th.c}2b`);
+          g2.addColorStop(1, 'transparent');
+          ctx.fillStyle = g2;
+          ctx.fillRect(0, 0, W, H);
+
+          // Deterministic starfield dots & 4-point diamonds
+          let seed = 20250201;
+          const rand = () => {
+            seed = (seed * 1664525 + 1013904223) % 4294967296;
+            return seed / 4294967296;
+          };
+          for (let i = 0; i < 95; i++) {
+            const sx = rand() * W;
+            const sy = rand() * H;
+            const sr = 0.8 + rand() * 2.1;
+            const alpha = 0.25 + rand() * 0.65;
+            ctx.fillStyle = i % 5 === 0 ? `rgba(253,224,71,${alpha})` : `rgba(224,242,254,${alpha})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Diagonal prism accent ribbons
+          ctx.save();
+          ctx.strokeStyle = `${th.a}30`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(760, 0);
+          ctx.lineTo(1200, 320);
+          ctx.moveTo(810, 0);
+          ctx.lineTo(1200, 280);
+          ctx.stroke();
+          ctx.restore();
+
+          // Outer frame border
+          roundRect(ctx, 26, 26, W - 52, H - 52, 26);
+          ctx.strokeStyle = `${th.a}66`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Top Kicker & Rank Pill
+          ctx.fillStyle = th.c;
+          ctx.font = '700 18px "JetBrains Mono", monospace';
+          ctx.fillText('✦ HOSHIYOMI CYBERSEC DOSSIER · STILL STILL STELLAR', 64, 82);
+
+          // Rank badge top-right
+          const rankLabel = `${stats.rank.tier} · ${stats.rank.name.toUpperCase()}`;
+          ctx.font = '700 16px "JetBrains Mono", monospace';
+          const rw = ctx.measureText(rankLabel).width + 44;
+          roundRect(ctx, W - 64 - rw, 52, rw, 42, 21);
+          ctx.fillStyle = `${th.a}2a`;
+          ctx.fill();
+          ctx.strokeStyle = th.c;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(rankLabel, W - 64 - rw + 22, 79);
+
+          // Handle & Role
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '800 58px "Outfit", "Inter", sans-serif';
+          ctx.fillText(handle, 64, 162);
+
+          ctx.fillStyle = '#bae6fd';
+          ctx.font = '500 22px "Inter", sans-serif';
+          ctx.fillText(role, 64, 200);
+
+          // 3 KPI Boxes (Left-Middle)
+          const kpis = [
+            { k: 'ARCHIVE POSTS', v: `${boot.totalPosts}`, sub: `${boot.seriesCount} CTF Tracks`, c: th.a },
+            { k: 'SOLVED WRITE-UPS', v: `${stats.solvedCount}`, sub: `${stats.pctNum.toFixed(1)}% Complete`, c: th.c },
+            { k: 'TROPHIES & SAVED', v: `${stats.badgesUnlocked}/${stats.badgesTotal}`, sub: `${stats.savedCount} Bookmarks`, c: '#f472b6' },
+          ];
+          kpis.forEach((kp, idx) => {
+            const bx = 64 + idx * 238;
+            const by = 232;
+            roundRect(ctx, bx, by, 222, 108, 16);
+            ctx.fillStyle = 'rgba(7, 15, 38, 0.78)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(148, 197, 255, 0.25)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '700 13px "JetBrains Mono", monospace';
+            ctx.fillText(kp.k, bx + 18, by + 28);
+
+            ctx.fillStyle = kp.c;
+            ctx.font = '800 36px "Outfit", sans-serif';
+            ctx.fillText(kp.v, bx + 18, by + 72);
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '500 14px "JetBrains Mono", monospace';
+            ctx.fillText(kp.sub, bx + 18, by + 95);
+          });
+
+          // 6-Domain Mastery Bars (Bottom-Left)
+          const six = stats.domainStats.slice(0, 6);
+          six.forEach((d, idx) => {
+            const col = idx % 2;
+            const row = Math.floor(idx / 2);
+            const bx = 64 + col * 356;
+            const by = 372 + row * 56;
+            const bw = 336;
+
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '600 16px "Inter", sans-serif';
+            ctx.fillText(d.short, bx, by + 16);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '600 14px "JetBrains Mono", monospace';
+            const cntText = `${d.solved}/${d.total} (${d.pct}%)`;
+            const tw = ctx.measureText(cntText).width;
+            ctx.fillText(cntText, bx + bw - tw, by + 16);
+
+            // Track
+            roundRect(ctx, bx, by + 25, bw, 12, 6);
+            ctx.fillStyle = 'rgba(148, 197, 255, 0.14)';
+            ctx.fill();
+
+            // Archive shadow bar + Solved glow bar
+            const fillPct = d.solved > 0 ? Math.max(0.08, d.solved / Math.max(1, d.total)) : 0.14;
+            roundRect(ctx, bx, by + 25, bw * fillPct, 12, 6);
+            ctx.fillStyle = d.solved > 0 ? d.color : `${d.color}55`;
+            ctx.fill();
+          });
+
+          // Right-side Halo + Mini Suisei Chibi Mascot + Handles Box
+          const rx = 980;
+          const ry = 285;
+          ctx.save();
+          const halo = ctx.createRadialGradient(rx, ry, 18, rx, ry, 145);
+          halo.addColorStop(0, `${th.a}4a`);
+          halo.addColorStop(0.65, `${th.b}18`);
+          halo.addColorStop(1, 'transparent');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 145, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = `${th.c}70`;
+          ctx.setLineDash([7, 7]);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 118, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          if (spriteImg.complete && spriteImg.naturalWidth > 0) {
+            const aspect = spriteImg.naturalWidth / spriteImg.naturalHeight;
+            const sh = 210;
+            const sw = sh * aspect;
+            ctx.save();
+            ctx.shadowColor = `${th.a}88`;
+            ctx.shadowBlur = 24;
+            ctx.drawImage(spriteImg, rx - sw / 2, ry - sh / 2 - 4, sw, sh);
+            ctx.restore();
+          }
+
+          // Profile Links Pill Box under sprite
+          roundRect(ctx, 816, 424, 320, 116, 16);
+          ctx.fillStyle = 'rgba(7, 15, 38, 0.82)';
+          ctx.fill();
+          ctx.strokeStyle = `${th.a}44`;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+
+          ctx.fillStyle = th.a;
+          ctx.font = '700 14px "JetBrains Mono", monospace';
+          ctx.fillText('VERIFIED PROFILES', 838, 452);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '500 16px "JetBrains Mono", monospace';
+          ctx.fillText('GitHub    @NguenDung', 838, 480);
+          ctx.fillText('TryHackMe @LiliaKawaii', 838, 504);
+          ctx.fillText('HTB       SuiiKawaii', 838, 528);
+
+          // Footer Bar
+          ctx.fillStyle = '#64748b';
+          ctx.font = '600 15px "JetBrains Mono", monospace';
+          ctx.fillText('https://nguendung.github.io/stats/', 64, 578);
+          const stamp = new Date().toISOString().slice(0, 10);
+          const stTxt = `GENERATED ${stamp} · ${th.label}`;
+          const stW = ctx.measureText(stTxt).width;
+          ctx.fillText(stTxt, W - 64 - stW, 578);
+        }
+
+        function renderAll() {
+          const stats = collectLiveStats();
+          const rankName = document.getElementById('stats-rank-name');
+          const kpiSolved = document.getElementById('st-kpi-solved');
+          const kpiPct = document.getElementById('st-kpi-pct');
+          const kpiSaved = document.getElementById('st-kpi-saved');
+          const kpiBadges = document.getElementById('st-kpi-badges');
+
+          if (rankName) rankName.textContent = `${stats.rank.name} (${stats.rank.tier})`;
+          if (kpiSolved) kpiSolved.textContent = `${stats.solvedCount} / ${stats.solvableTotal}`;
+          if (kpiPct) kpiPct.textContent = `${stats.pctNum.toFixed(1)}%`;
+          if (kpiSaved) kpiSaved.textContent = String(stats.savedCount);
+          if (kpiBadges) kpiBadges.textContent = `${stats.badgesUnlocked} / ${stats.badgesTotal}`;
+
+          stats.domainStats.forEach((d) => {
+            const row = document.querySelector(`.dm-row[data-dm-id="${d.id}"]`);
+            if (!row) return;
+            const sEl = row.querySelector('[data-dm-solved]');
+            const pEl = row.querySelector('[data-dm-pct]');
+            const fEl = row.querySelector('[data-dm-fill]');
+            if (sEl) sEl.textContent = String(d.solved);
+            if (pEl) pEl.textContent = `(${d.pct}%)`;
+            if (fEl) fEl.style.width = `${d.pct}%`;
+          });
+
+          drawCard(stats);
+        }
+
+        handleIn?.addEventListener('input', () => {
+          try { localStorage.setItem(HANDLE_KEY, handleIn.value); } catch {}
+          renderAll();
+        });
+        roleIn?.addEventListener('input', () => {
+          try { localStorage.setItem(ROLE_KEY, roleIn.value); } catch {}
+          renderAll();
+        });
+        themeBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeTheme = btn.getAttribute('data-pcs-theme') || 'stellar';
+            themeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+            renderAll();
+            window.suiseiSfx?.play('tab');
+          });
+        });
+
+        dlBtn?.addEventListener('click', (e) => {
+          const slugHandle = (handleIn?.value || 'suiikawaii').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'suiikawaii';
+          const filename = `${slugHandle}-ctf-profile.png`;
+          const triggerLink = (href, revokeAfter = false) => {
+            const a = document.createElement('a');
+            a.download = filename;
+            a.href = href;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              a.remove();
+              if (revokeAfter) URL.revokeObjectURL(href);
+            }, 250);
+            if (statusEl) statusEl.textContent = `✓ Downloaded ${filename}!`;
+            window.launchSuiseiFireworks?.(e.clientX, e.clientY, 4);
+            window.suiseiSfx?.play('celebrate');
+          };
+          try {
+            if (typeof canvas.toBlob === 'function') {
+              canvas.toBlob((blob) => {
+                if (blob) triggerLink(URL.createObjectURL(blob), true);
+                else triggerLink(canvas.toDataURL('image/png'), false);
+              }, 'image/png');
+            } else {
+              triggerLink(canvas.toDataURL('image/png'), false);
+            }
+          } catch {
+            if (statusEl) statusEl.textContent = 'Could not export PNG in this browser.';
+          }
+        });
+
+        copyBtn?.addEventListener('click', async () => {
+          const stats = collectLiveStats();
+          const handle = (handleIn?.value || 'SuiiKawaii').trim() || 'SuiiKawaii';
+          const summary = `☄️ ${handle} · ${stats.rank.name} (${stats.rank.tier})\n🚩 Solved: ${stats.solvedCount}/${stats.solvableTotal} (${stats.pctNum.toFixed(1)}%) · 🏅 Trophies: ${stats.badgesUnlocked}/${stats.badgesTotal}\n🔗 https://nguendung.github.io/stats/`;
+          let ok = false;
+          try {
+            await navigator.clipboard.writeText(summary);
+            ok = true;
+          } catch {
+            try {
+              const ta = document.createElement('textarea');
+              ta.value = summary;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              ok = document.execCommand('copy');
+              ta.remove();
+            } catch {}
+          }
+          if (ok) {
+            if (statusEl) statusEl.textContent = '✓ Copied profile stats summary!';
+            window.suiseiSfx?.play('pop');
+          }
+        });
+
+        window.addEventListener('suisei:progress-changed', renderAll);
+        window.suiseiSolved?.sync?.();
+        renderAll();
+      }
+
+      if (!window.__suiStatsPageBound) {
+        window.__suiStatsPageBound = true;
+        document.addEventListener('astro:page-load', initStatsPage);
+      }
+      initStatsPage();
+    })();
+  </script>
+</BaseLayout>

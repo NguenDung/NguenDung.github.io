@@ -18,7 +18,7 @@ const picoCount = seriesStats.find((s) => s.id === 'picoctf')?.levelCount ?? 107
 const playbooksCount = allPosts.filter((p) => p.data.category === 'Playbooks').length;
 ---
 
-<BaseLayout title={about.data.title} description={about.data.description}>
+<BaseLayout title={about.data.title} description={about.data.description} ogImage="/og/about.png">
   <article>
     <div class="author-box">
       <img class="author-avatar" src={SITE.avatar} alt={SITE.title} width="80" height="80" />

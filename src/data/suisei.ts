@@ -46,7 +46,10 @@ export interface SuiseiConcert {
 }
 
 export interface StellarFortune {
-  rarity: 'SSR' | 'SR' | 'R';
+  rarity: 'SSR' | 'SR' | 'R' | 'CURSE';
+  kanji: string;
+  tierLabel: string;
+  luckyDomain: string;
   title: string;
   lyric: string;
   song: string;
@@ -363,6 +366,9 @@ export const SUISEI_SOUNDBOARD = [
 export const STELLAR_FORTUNES: StellarFortune[] = [
   {
     rarity: 'SSR',
+    kanji: '大吉',
+    tierLabel: 'Dai-kichi · Great Blessing',
+    luckyDomain: 'Pwn',
     title: 'SUPER NOVA BLESSING ☄️',
     lyric: '“Datte boku wa hoshi dakara — Stellar Stellar!”',
     song: 'Stellar Stellar',
@@ -371,46 +377,64 @@ export const STELLAR_FORTUNES: StellarFortune[] = [
   },
   {
     rarity: 'SSR',
+    kanji: '大吉',
+    tierLabel: 'Dai-kichi · Budokan Miracle',
+    luckyDomain: 'Web',
     title: 'BUDOKAN ENCORE 🎤',
     lyric: '“Bibbidiba-bidiba-buwa~ Watch the magic ignite tonight!”',
     song: 'Bibbidiba',
     vid: '8ZP5eqm4JqM',
-    ctfBuff: 'Zero Segfault Aura · Offsets align perfectly without brute-forcing.',
+    ctfBuff: 'Zero Segfault Aura · Payloads & offsets align cleanly without brute-forcing.',
   },
   {
     rarity: 'SSR',
+    kanji: '大吉',
+    tierLabel: 'Dai-kichi · Shinsei Awakening',
+    luckyDomain: 'Reverse Engineering',
     title: 'SHINSEI AWAKENING ✨',
     lyric: '“Tear through the midnight veil — AWAKE the sleeping comet.”',
     song: 'AWAKE',
     vid: 'UYEZL13MUFk',
-    ctfBuff: 'Reverse Engineering Clarity · You spot the hidden check in 30 seconds.',
+    ctfBuff: 'Reverse Engineering Clarity · You spot the hidden validation check in 30 seconds.',
   },
   {
     rarity: 'SR',
+    kanji: '中吉',
+    tierLabel: 'Chu-kichi · Middle Blessing',
+    luckyDomain: 'Crypto',
     title: 'MIDNIGHT ORBIT 🌌',
     lyric: '“Sending an SOS across a sea of blue neon starlight.”',
     song: 'SOS (Midnight Grand Orchestra)',
     vid: 'gjQugctqXt0',
-    ctfBuff: 'Socket Stability +50% · Remote pwntools scripts never drop EOF.',
+    ctfBuff: 'Math Clarity +50% · Modular arithmetic & lattice scripts converge first try.',
   },
   {
     rarity: 'SR',
+    kanji: '中吉',
+    tierLabel: 'Chu-kichi · Prism Flow',
+    luckyDomain: 'Web',
     title: 'SHATTER THE TEMPLATE 💎',
     lyric: '“Don’t fit inside someone else’s template — carve your own path.”',
     song: 'TEMPLATE',
     vid: 'mBuHQeL-OO8',
-    ctfBuff: 'WAF Bypass Inspiration · Non-standard payloads slip right past filters.',
+    ctfBuff: 'Parser Insight · Non-standard edge cases reveal the root cause immediately.',
   },
   {
     rarity: 'SR',
+    kanji: '吉',
+    tierLabel: 'Kichi · Starlight Blessing',
+    luckyDomain: 'Forensics',
     title: 'GHOST IN THE SHELL 👻',
     lyric: '“Even if nobody notices in the dark, keep shining until they do.”',
     song: 'GHOST',
     vid: 'IKKar5SS29E',
-    ctfBuff: 'Hidden File Intuition · You immediately find the forgotten `.bak` or SUID.',
+    ctfBuff: 'Hidden Artifact Intuition · You spot the forgotten timeline clue instantly.',
   },
   {
     rarity: 'R',
+    kanji: '小吉',
+    tierLabel: 'Sho-kichi · Small Blessing',
+    luckyDomain: 'Linux',
     title: 'NEXT COLOR PLANET 🌠',
     lyric: '“Step onto the stage — tonight belongs to blue and gold.”',
     song: 'NEXT COLOR PLANET',
@@ -419,11 +443,25 @@ export const STELLAR_FORTUNES: StellarFortune[] = [
   },
   {
     rarity: 'R',
+    kanji: '末吉',
+    tierLabel: 'Sue-kichi · Future Blessing',
+    luckyDomain: 'Playbooks',
     title: 'SOIRÉE STARLIGHT 💙',
     lyric: '“Spin around the ballroom of comets until morning comes.”',
     song: 'Soirée',
     vid: 'mRgslQ5Z-kU',
-    ctfBuff: 'Calm Debugging · GDB behaves nicely and prints exact symbols.',
+    ctfBuff: 'Calm Debugging · Slow down, check the docs, and the solution clicks.',
+  },
+  {
+    rarity: 'CURSE',
+    kanji: '小凶',
+    tierLabel: 'Sho-kyo · Suicopath Warning!',
+    luckyDomain: 'Pwn',
+    title: 'GOLDEN AXE CHECK 🪓',
+    lyric: '“Hi Honey~ Did you forget to check your line endings & permissions again?”',
+    song: 'Caramel Pain',
+    vid: 'UpEPkPg8YP4',
+    ctfBuff: 'Beware off-by-one bugs & stale caches! Drink apple juice 🍎 and re-check logs.',
   },
 ];
 
