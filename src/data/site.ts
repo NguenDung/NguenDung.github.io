@@ -38,9 +38,8 @@ export const SITE = {
     { name: '@suisei_hosimati', url: 'https://x.com/suisei_hosimati', badge: 'X' },
   ],
   goatcounterId: 'suiikawaii',
-  // Paste your deployed workers/community-api Cloudflare Worker URL here to enable global D1 + Resend email sync
-  // Leave empty ('') for instant local browser interactive mode during development/preview
-  communityApiUrl: '',
+  // Deployed workers/community-api Cloudflare Worker (global D1 comments, reactions, notifications & Resend alerts)
+  communityApiUrl: 'https://suiikawaii-community-api.tiendungnguyen29112005.workers.dev',
   followItAction:
     'https://api.follow.it/subscription-form/VzJyMFFvZkNQcFYwVk05cStKWDFkRDQvcEgwOGF6V0UwUmtZSmlBWHJnQXZxU1RWOHNYNWIvOEdpUWJsKzJWODRSelJEb29Rb2tYN0MvWElwL1VwQ2dtOEgwcDFTTHRVWCtPbk0vTjkyaUFpcTdOM0h4dTUvWUNHUmd3L3ovTzR8c09RUGNGRXV3WlF2aW9iZ05WNlJtbHdtTmovS3VYeEdiR0Z1NUNtWkFKND0=/8',
 } as const;

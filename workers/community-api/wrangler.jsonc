@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "suiikawaii-community",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+      "database_id": "840de312-3871-44b8-9373-c3bab627d962"
     }
   ]
 }
