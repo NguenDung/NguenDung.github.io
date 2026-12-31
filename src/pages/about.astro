@@ -3,13 +3,19 @@ import { getEntry, render } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Comments from '../components/Comments.astro';
 import StatsShowcase from '../components/StatsShowcase.astro';
+import CloudSyncBar from '../components/CloudSyncBar.astro';
 import { SITE } from '../data/site';
-import { getPublishedPosts } from '../lib/posts';
+import { getPublishedPosts, getSeriesStats } from '../lib/posts';
 
 const about = await getEntry('pages', 'about');
 if (!about) throw new Error('Missing src/content/pages/about.md');
 const { Content } = await render(about);
 const allPosts = await getPublishedPosts();
+const seriesStats = getSeriesStats(allPosts);
+const thmCount = seriesStats.find((s) => s.id === 'tryhackme')?.levelCount ?? 36;
+const htbCount = seriesStats.find((s) => s.id === 'hackthebox')?.levelCount ?? 34;
+const picoCount = seriesStats.find((s) => s.id === 'picoctf')?.levelCount ?? 107;
+const playbooksCount = allPosts.filter((p) => p.data.category === 'Playbooks').length;
 ---
 
 <BaseLayout title={about.data.title} description={about.data.description}>
@@ -18,9 +24,57 @@ const allPosts = await getPublishedPosts();
       <img class="author-avatar" src={SITE.avatar} alt={SITE.title} width="80" height="80" />
       <div class="author-desc">
         <h1 class="post-title" style="margin: 0 0 0.25rem; font-size: 1.65rem;">{about.data.title}</h1>
-        <div>{SITE.author} (<strong>{SITE.handle}</strong>) · 🌠 Hoshimachi Suisei oshi</div>
+        <div>{SITE.author} (<strong>{SITE.handle}</strong>) · Security Engineer &amp; CTF Player · 🌠 Hoshimachi Suisei oshi</div>
       </div>
     </div>
+
+    <!-- Live Cybersecurity Profile & Credentials Showcase -->
+    <section class="cyber-profile-grid animate-in" aria-label="Cybersecurity Profiles & Archive Mastery">
+      <a class="cp-card holo-card tone-thm" href="https://tryhackme.com/p/LiliaKawaii" target="_blank" rel="noopener noreferrer">
+        <div class="cp-head">
+          <span class="cp-badge thm">☁️ TryHackMe</span>
+          <span class="cp-ext">Profile ↗</span>
+        </div>
+        <strong class="cp-handle">@LiliaKawaii</strong>
+        <p class="cp-sub">Offensive &amp; Defensive Labs · Red/Blue Rooms</p>
+        <div class="cp-metric"><span>Archive Write-ups</span><b>{thmCount} rooms</b></div>
+      </a>
+
+      <a class="cp-card holo-card tone-htb" href="https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3" target="_blank" rel="noopener noreferrer">
+        <div class="cp-head">
+          <span class="cp-badge htb">📦 Hack The Box</span>
+          <span class="cp-ext">Profile ↗</span>
+        </div>
+        <strong class="cp-handle">SuiiKawaii</strong>
+        <p class="cp-sub">Machines, Active Directory &amp; CTF Challenges</p>
+        <div class="cp-metric"><span>Archive Write-ups</span><b>{htbCount} labs</b></div>
+      </a>
+
+      <a class="cp-card holo-card tone-gh" href="https://github.com/NguenDung" target="_blank" rel="noopener noreferrer">
+        <div class="cp-head">
+          <span class="cp-badge gh">✦ GitHub</span>
+          <span class="cp-ext">Repos ↗</span>
+        </div>
+        <strong class="cp-handle">@NguenDung</strong>
+        <p class="cp-sub">Exploit PoCs, Security Tooling &amp; Blog Source</p>
+        <div class="cp-metric"><span>Published Archive</span><b>{allPosts.length} posts · {playbooksCount} playbooks</b></div>
+      </a>
+
+      <div class="cp-card holo-card tone-mastery">
+        <div class="cp-head">
+          <span class="cp-badge gold">🏅 Live Progress</span>
+          <span class="cp-ext" id="about-solved-pct" data-total-posts={allPosts.length}>0%</span>
+        </div>
+        <strong class="cp-handle">{picoCount}+ picoCTF &amp; {seriesStats.length} Tracks</strong>
+        <p class="cp-sub">Synced locally &amp; via Cloudflare D1 Cloud Code</p>
+        <div class="cp-metric">
+          <span>✓ Solved: <b id="about-solved-cnt">0</b></span>
+          <span>★ Saved: <b id="about-saved-cnt">0</b></span>
+        </div>
+      </div>
+    </section>
+
+    <CloudSyncBar compact={true} />
 
     <StatsShowcase posts={allPosts} compact={true} />
 

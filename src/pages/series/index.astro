@@ -13,18 +13,102 @@ const grouped = platforms.map((platform) => ({
   items: seriesList.filter((s) => s.platform === platform),
   totalSolved: seriesList.filter((s) => s.platform === platform).reduce((acc, s) => acc + s.levelCount, 0),
 }));
+
+// Guided CTF Learning Roadmaps built directly from real published posts (0 stale links!)
+const nonIndex = allPosts.filter((p) => !p.data.pinned && !p.data.isSeriesIndex);
+const pickSteps = (predicate: (p: (typeof nonIndex)[number]) => boolean, limit = 6) => {
+  const rank = { Beginner: 0, Intermediate: 1, Advanced: 2 } as const;
+  return nonIndex
+    .filter(predicate)
+    .sort((a, b) => rank[a.data.difficulty] - rank[b.data.difficulty] || a.data.title.localeCompare(b.data.title))
+    .slice(0, limit);
+};
+
+const roadmaps = [
+  {
+    id: 'web-pentest',
+    icon: '🌐',
+    title: 'Web Pentest Path',
+    accent: '#38bdf8',
+    tagline: 'Cookies & HTTP → JWT Auditing → Upload Polyglots → CSP & Modern Web Attacks',
+    steps: pickSteps((p) => p.data.category === 'Web'),
+  },
+  {
+    id: 'pwn-binary',
+    icon: '💥',
+    title: 'Binary Exploitation / Pwn',
+    accent: '#f472b6',
+    tagline: 'GDB & Pwntools → Stack Overflow → Format Strings → PIE / ASLR → Heap Tcache',
+    steps: pickSteps((p) => p.data.category === 'Pwn'),
+  },
+  {
+    id: 'crypto-mastery',
+    icon: '🔐',
+    title: 'Cryptography Mastery',
+    accent: '#fde047',
+    tagline: 'Classical Ciphers → AES Modes (ECB/CBC/GCM) → RSA Pitfalls → ECC & Lattices',
+    steps: pickSteps((p) => p.data.category === 'Crypto'),
+  },
+  {
+    id: 'blueteam-ai',
+    icon: '🛡️',
+    title: 'Blue Team & AI Security 2026',
+    accent: '#34d399',
+    tagline: 'Detection Sigma/YARA → Cloud IAM → OWASP LLM Top 10 → MCP & Agentic Defense',
+    steps: pickSteps((p) => p.data.category === 'Playbooks' && (p.data.slug.includes('ai') || p.data.slug.includes('sigma') || p.data.slug.includes('cloud') || p.data.slug.includes('llm'))),
+  },
+];
 ---
 
 <BaseLayout
   title="Wargame & CTF Series"
-  description="OverTheWire wargames and picoCTF challenge write-ups grouped by platform."
+  description="Guided CTF learning roadmaps, OverTheWire wargames, picoCTF, CryptoHack, PortSwigger, TryHackMe, and Hack The Box tracks."
 >
   <header class="post-header">
-    <h1 class="post-title">Series &amp; Tracks</h1>
+    <h1 class="post-title">Series &amp; Learning Paths</h1>
   </header>
 
   <StatsShowcase posts={allPosts} />
   <CloudSyncBar compact={true} />
+
+  <!-- Guided CTF Learning Roadmaps (Live Progress via ✓ Solved!) -->
+  <section class="section-block animate-in" id="learning-roadmaps">
+    <div class="section-header">
+      <h2>🧭 Guided Learning Roadmaps</h2>
+      <span class="section-hint">Mark write-ups ✓ Solved to fill each roadmap</span>
+    </div>
+    <div class="roadmap-grid">
+      {roadmaps.map((rm) => (
+        <div class="roadmap-card holo-card" style={`--rm-accent:${rm.accent};`}>
+          <div class="rm-head">
+            <span class="rm-ic" aria-hidden="true">{rm.icon}</span>
+            <div>
+              <h3 class="rm-title">{rm.title}</h3>
+              <p class="rm-tag">{rm.tagline}</p>
+            </div>
+          </div>
+
+          <div class="track-prog" data-track-slugs={rm.steps.map((s) => s.data.slug).join(',')}>
+            <div class="tp-bar"><span class="tp-fill" style={`background:${rm.accent};`}></span></div>
+            <span class="tp-label">0/{rm.steps.length} solved</span>
+          </div>
+
+          <ol class="rm-steps">
+            {rm.steps.map((st, idx) => (
+              <li class="rm-step-row" data-roadmap-step={st.data.slug}>
+                <span class="rm-step-ic" aria-hidden="true">○</span>
+                <a class="rm-step-link" href={`/posts/${st.data.slug}/`}>
+                  <span class="rm-step-num">{String(idx + 1).padStart(2, '0')}</span>
+                  <span class="rm-step-title">{st.data.title}</span>
+                </a>
+                <span class:list={['st-diff', `diff-${st.data.difficulty.toLowerCase()}`]}>{st.data.difficulty}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </div>
+  </section>
 
   {grouped.map((g) => (
     <section class="section-block">

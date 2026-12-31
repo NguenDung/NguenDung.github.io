@@ -426,3 +426,385 @@ export const STELLAR_FORTUNES: StellarFortune[] = [
     ctfBuff: 'Calm Debugging · GDB behaves nicely and prints exact symbols.',
   },
 ];
+
+
+export interface AlbumTrack {
+  no: number;
+  title: string;
+  credit: string;
+  vid: string;
+}
+
+export interface AlbumVaultEntry {
+  id: string;
+  album: string;
+  era: string;
+  releaseDate: string;
+  label: string;
+  accent: string;
+  coverVid: string;
+  summary: string;
+  tracks: AlbumTrack[];
+}
+
+export interface SuiseiUnit {
+  id: string;
+  name: string;
+  jp: string;
+  members: string;
+  tag: string;
+  accent: string;
+  desc: string;
+  songTitle: string;
+  vid: string;
+}
+
+export interface SuiseiRecord {
+  year: string;
+  badge: string;
+  title: string;
+  detail: string;
+  accent: string;
+}
+
+export interface HoshiyomiTerm {
+  term: string;
+  jp?: string;
+  meaning: string;
+  category: 'Catchphrase' | 'Lore' | 'Meme' | 'Unit';
+}
+
+export interface SuiseiQuizQuestion {
+  q: string;
+  options: string[];
+  answer: number;
+  explain: string;
+}
+
+export const SUISEI_BIO_DEEP = [
+  { k: 'Full Name', v: '星街すいせい (Hoshimachi Suisei)' },
+  { k: 'Agency / Gen', v: 'hololive production · Generation 0 (Indie → INNK → Main Branch)' },
+  { k: 'Debut / Birthday', v: 'March 22, 2018 · Birthday March 22 · Height 160 cm' },
+  { k: 'Design & Rigging', v: 'Original avatar self-designed & self-rigged; refined by Teshima Nari (手島nari) & Live2D by rariemonn' },
+  { k: 'Fan Name / Mark', v: '星詠み (Hoshiyomi / Stargazers) · Oshi Mark ☄️' },
+  { k: 'Family & Allies', v: 'Older sister “Anemachi” (co-hosts stories & early supporter) · Gen 0 (Sora, Roboco, Miko, AZKi)' },
+  { k: 'Favorites', v: 'Singing, Apple Juice (Ringo juice 🍎), Tetris 99 / TETR.IO, Mario Kart, salty snacks & horror games' },
+  { k: 'Iconic Greeting', v: '“Suisei no gotoku arawareta star no genseki! Idol VTuber no Hoshimachi Suisei desu! Sui-chan wa~ kyou mo kawaii!!”' },
+  { k: 'Lifelong Dream', v: 'Headlining Nippon Budokan — declared in 2018 as an indie VTuber and fulfilled on Feb 1, 2025 (“SuperNova”)' },
+  { k: 'Record Label', v: 'hololive RECORDS (Solo) · TOY’S FACTORY (Midnight Grand Orchestra)' },
+];
+
+export const SUISEI_UNITS: SuiseiUnit[] = [
+  {
+    id: 'unit-micomet',
+    name: 'miComet',
+    jp: 'みこめっと',
+    members: 'Hoshimachi Suisei × Sakura Miko',
+    tag: 'BUSINESS PARTNERS',
+    accent: '#f472b6',
+    desc: 'Hololive’s most chaotic Gen 0 duo — famously insisting they are strictly “business partners” while constantly dominating collabs, GTA/Minecraft chaos, radio shows, and viral duets.',
+    songTitle: 'Sugar Rush / miComet',
+    vid: 'gtgME6MJpk4',
+  },
+  {
+    id: 'unit-mgo',
+    name: 'Midnight Grand Orchestra',
+    jp: 'ミドグラ',
+    members: 'Hoshimachi Suisei × TAKU INOUE',
+    tag: 'MAJOR LABEL · TOY’S FACTORY',
+    accent: '#a78bfa',
+    desc: 'Major-label sci-fi synth-pop & orchestral unit formed after “3:12” and “Stellar Stellar”. Released acclaimed mini-albums “Overture” and “Starpeggio” with cinematic virtual concerts.',
+    songTitle: 'SOS / Midnight Grand Orchestra',
+    vid: 'gjQugctqXt0',
+  },
+  {
+    id: 'unit-startend',
+    name: 'Startend',
+    jp: 'スタテン',
+    members: 'Hoshimachi Suisei × Minato Aqua × Tokoyami Towa',
+    tag: 'LEGENDARY TRIO',
+    accent: '#38bdf8',
+    desc: 'Born from the 2022 Apex Legends VSaikyou tournament, their intense training arc and heartfelt teamwork forged one of the most beloved trios in VTuber history, immortalized in emotional group covers.',
+    songTitle: 'Kaisei / Startend (Cover)',
+    vid: '_T-1Vvm1fPA',
+  },
+  {
+    id: 'unit-shiraken',
+    name: 'Shiranui Construction (Shiraken)',
+    jp: '不知火建設',
+    members: 'Flare · Polka · Miko · Suisei · Noel',
+    tag: 'HOLOLIVE COMPANY',
+    accent: '#fb923c',
+    desc: 'Started as a Minecraft building company led by Shiranui Flare and evolved into a full-fledged comedy/music ensemble with official manga, pop-up cafés, and energetic original MVs.',
+    songTitle: 'Scrap & Build! / Shiraken',
+    vid: 'hABJ6skZeMI',
+  },
+  {
+    id: 'unit-hoshimatic',
+    name: 'Hoshimatic Project',
+    jp: '星マティック',
+    members: 'Suisei + 9 hololive Dance Members',
+    tag: '3D DANCE UNIT',
+    accent: '#22d3ee',
+    desc: 'High-precision 3D idol dance & vocal showcase initiated by Suisei, bringing together cross-gen hololive talents for synchronized choreography and original dance anthem “BEEP BEEP”.',
+    songTitle: 'BEEP BEEP / Hoshimatic Project',
+    vid: 'kPqmld3_lSs',
+  },
+  {
+    id: 'unit-azki',
+    name: 'AS_tar (INNK Roots)',
+    jp: 'イノナカ組',
+    members: 'Hoshimachi Suisei × AZKi',
+    tag: 'GEN 0 DUO',
+    accent: '#fde047',
+    desc: 'The two former INNK Music vocal powerhouses whose shared early struggles culminated in the tear-jerking duet “The Last Frontier” and “Going My Way”.',
+    songTitle: 'The Last Frontier / AZKi × Suisei',
+    vid: '-9wUbw5qevU',
+  },
+];
+
+export const SUISEI_RECORDS: SuiseiRecord[] = [
+  {
+    year: '2025.02',
+    badge: 'BUDOKAN',
+    title: 'Headlined Nippon Budokan Solo Live “SuperNova”',
+    detail: 'Fulfilled her 2018 indie debut dream by selling out Japan’s iconic Nippon Budokan alongside 3rd Album “SHINSEI MOKUROKU”.',
+    accent: '#fde047',
+  },
+  {
+    year: '2024.11',
+    badge: '100M+ MV',
+    title: '“Bibbidiba” Fastest VTuber Original to 100M+ Views',
+    detail: 'Shattered VTuber music records on YouTube, swept Billboard Japan Hot 100, and sparked a nationwide dance craze.',
+    accent: '#f472b6',
+  },
+  {
+    year: '2023.01',
+    badge: 'FIRST EVER',
+    title: 'First VTuber Ever on THE FIRST TAKE',
+    detail: 'Premiered acoustic “Stellar Stellar” to 160,000+ live viewers (#1 trending worldwide), followed by “Michizure”.',
+    accent: '#38bdf8',
+  },
+  {
+    year: '2025',
+    badge: 'ANIME TIE-IN',
+    title: 'Gundam GQuuuuuuX & Mainstream Anime Themes',
+    detail: 'Performed “Mou Dou Natte mo Ii ya” and “Orbital Period”, cementing virtual vocalists in top-tier anime OSTs.',
+    accent: '#22d3ee',
+  },
+  {
+    year: '2024',
+    badge: 'ARENA TOUR',
+    title: 'First Nationwide Solo Live Arena Tour “Spectra of Nova”',
+    detail: 'Packed Saitama Super Arena, Osaka-jo Hall, and Fukuoka Sunpalace before conquering ROCK IN JAPAN & COUNTDOWN JAPAN.',
+    accent: '#a78bfa',
+  },
+  {
+    year: '2021–2025',
+    badge: 'CHART #1',
+    title: 'Triple #1 Oricon / Billboard Japan Digital Albums',
+    detail: '“Still Still Stellar” (2021), “Specter” (2023), and “SHINSEI MOKUROKU” (2025) all debuted at the top of Japanese charts.',
+    accent: '#34d399',
+  },
+];
+
+export const HOSHIYOMI_DICTIONARY: HoshiyomiTerm[] = [
+  { term: 'Sui-chan wa~ kyou mo kawaii!!', jp: 'すいちゃんはー？今日もかわいいー！', meaning: 'Her iconic call-and-response intro — fans shout “Kyou mo kawaii!” (Cute today too!). Calling her “kyou mo chiisai” summons the golden axe.', category: 'Catchphrase' },
+  { term: 'Otsumachi!', jp: 'おつまち！', meaning: 'Signature sign-off at the end of streams (and at the end of every write-up on this blog!).', category: 'Catchphrase' },
+  { term: 'Hoshiyomi', jp: '星詠み', meaning: 'Official fandom name (“Stargazers”), originally called Comet-tomo before evolving into Hoshiyomi.', category: 'Lore' },
+  { term: 'Suicopath', jp: 'サイコパスいせい', meaning: 'Playful nickname born from Project Winter, Hitman, and GTA streams where she eliminates targets with a cheerful idol smile and a golden axe 🪓.', category: 'Meme' },
+  { term: 'Tetris Queen', jp: 'テトリス女王', meaning: 'Notorious Tetris 99 / TETR.IO monster who casually T-Spin Doubles opponents while holding a full karaoke or zatsudan stream.', category: 'Lore' },
+  { term: 'Ringo Juice', jp: 'りんごジュース', meaning: 'Her legendary love for apple juice — famously stocked by the crate and celebrated in fan art & merch.', category: 'Lore' },
+  { term: 'Anemachi', jp: '姉街', meaning: 'Suisei’s real-life older sister who lived with her, supported her indie days, and occasionally hijacks stream mics with hilarious banter.', category: 'Lore' },
+  { term: 'Business Teetee', jp: 'ビジネスてぇてぇ', meaning: 'The eternal miComet running gag — insisting their bond with Sakura Miko is strictly professional while being inseparable.', category: 'Unit' },
+  { term: 'Kyou mo Chiisai 🪓', jp: '今日も小さい', meaning: 'Forbidden joke about her chest size — guaranteed to get your comment bonked with an axe.', category: 'Meme' },
+  { term: 'Kon-sui~!', jp: 'こんすいー！', meaning: 'Warm comet-themed greeting used by Hoshiyomi when entering chat.', category: 'Catchphrase' },
+];
+
+export const ALBUM_VAULT: AlbumVaultEntry[] = [
+  {
+    id: 'vault-shinsei',
+    album: 'SHINSEI MOKUROKU',
+    era: '3rd Album · 2025',
+    releaseDate: 'January 22, 2025',
+    label: 'hololive RECORDS',
+    accent: '#38bdf8',
+    coverVid: 'UYEZL13MUFk',
+    summary: 'Revolutionary 3rd studio album paired with her Nippon Budokan solo live “SuperNova” — uniting Giga, TeddyLoid, Tsumiki, Natori, Enon Kawatani, TAKU INOUE, and Suisei’s own songwriting.',
+    tracks: [
+      { no: 1, title: 'Senkusha (先駆者)', credit: 'Atsushi Horie', vid: 'RpvCh0EhAZM' },
+      { no: 2, title: 'BIBBIDIBA', credit: 'Tsumiki', vid: '8ZP5eqm4JqM' },
+      { no: 3, title: 'AWAKE', credit: 'Giga & TeddyLoid', vid: 'UYEZL13MUFk' },
+      { no: 4, title: 'Venus Bug (ビーナスバグ)', credit: 'Enon Kawatani', vid: 'JXvOlJOGU5Y' },
+      { no: 5, title: 'Caramel Pain', credit: 'Deu (PEOPLE 1)', vid: 'UpEPkPg8YP4' },
+      { no: 6, title: 'Moonlight (ムーンライト)', credit: 'Natori', vid: 'UmN7Fr_Kf-8' },
+      { no: 7, title: 'DEADPOOL', credit: 'TAKU INOUE', vid: 'Fg5-55vZwp0' },
+      { no: 8, title: 'Requiem (Suisei ver.)', credit: 'Kanaria', vid: '-7zY0TkIFG4' },
+      { no: 9, title: 'XION (ザイオン)', credit: 'Kairiki Bear', vid: 'liCsjACEeJA' },
+      { no: 10, title: 'Mayu to Kokoro (繭と心)', credit: 'Tatsuya Kitani', vid: '3cQakZcvBBg' },
+      { no: 11, title: 'Kireigoto (綺麗事)', credit: 'Hoshimachi Suisei', vid: 'VPhLXeU25KA' },
+    ],
+  },
+  {
+    id: 'vault-specter',
+    album: 'Specter',
+    era: '2nd Album · 2023',
+    releaseDate: 'January 25, 2023',
+    label: 'hololive RECORDS',
+    accent: '#f472b6',
+    coverVid: 'mBuHQeL-OO8',
+    summary: 'Raw alternative-rock & dark pop masterpiece featuring Ayase (YOASOBI), Tatsuya Kitani, Tomoya Tabuchi, Jin, and Syudou — performed live at Tokyo Garden Theater (“Shout in Crisis”).',
+    tracks: [
+      { no: 1, title: 'Shakunetsu nite Junjou (wii-wii-woo)', credit: 'Tomoya Tabuchi', vid: 'r1ZVPTCOCSQ' },
+      { no: 2, title: 'Housoushitsu (放送室)', credit: 'MI8k', vid: 'BP59Bm6T3_I' },
+      { no: 3, title: 'Aseta Hanamidori', credit: 'Miyata “Lefty” Ryo', vid: 'Y6Ybz_yjQ6U' },
+      { no: 4, title: 'Michizure (みちづれ)', credit: 'Ayase (YOASOBI)', vid: '4uqONJT6G-M' },
+      { no: 5, title: 'Debutante Ball', credit: 'Sakurai Hidero', vid: 'lBM2j13sdOs' },
+      { no: 6, title: '7days', credit: 'Syudou', vid: 'PcH8jff5kO0' },
+      { no: 7, title: 'Damn Good Day', credit: 'Police Piccadilly', vid: 'PUJ9qXbLyfE' },
+      { no: 8, title: 'Soirée (ソワレ)', credit: 'Nanahoshi Orchestra', vid: 'mRgslQ5Z-kU' },
+      { no: 9, title: 'Newton', credit: 'Jin', vid: 'oE6NCqdebn4' },
+      { no: 10, title: 'TEMPLATE', credit: 'Tatsuya Kitani', vid: 'mBuHQeL-OO8' },
+      { no: 11, title: 'TRUE GIRL SHOW', credit: 'Ino / Kitani', vid: 'hD0TxCx5Ew0' },
+    ],
+  },
+  {
+    id: 'vault-sss',
+    album: 'Still Still Stellar',
+    era: '1st Album · 2021',
+    releaseDate: 'September 29, 2021',
+    label: 'hololive RECORDS',
+    accent: '#fde047',
+    coverVid: 'a51VH9BYzZA',
+    summary: 'The timeless debut album that defined Hoshimachi Suisei’s cosmic identity — anchored by “Stellar Stellar”, “GHOST”, “NEXT COLOR PLANET”, and her indie origin track “comet”.',
+    tracks: [
+      { no: 1, title: 'Stellar Stellar', credit: 'TAKU INOUE · Lyrics: Suisei', vid: 'a51VH9BYzZA' },
+      { no: 2, title: 'NEXT COLOR PLANET', credit: 'Takuya Sakai · Lyrics: Suisei', vid: 'vQHVGXdcqEQ' },
+      { no: 3, title: 'Tenkyuu, Suisei wa Yoru wo Mataide', credit: 'Tatsuya Kitani', vid: 'zLak0dxBKpM' },
+      { no: 4, title: 'GHOST', credit: 'Junichi Sato (fhána)', vid: 'IKKar5SS29E' },
+      { no: 5, title: 'Bye Bye Rainy', credit: 'Shota Horie', vid: '3DrYQMK4hJE' },
+      { no: 6, title: 'Jibunkatte Dazzling', credit: 'R Sound Design', vid: 'Mm87JgTx2Ao' },
+      { no: 7, title: 'Bluerose', credit: 'Natsushiro Takaaki', vid: 'ZfDYRy17CBY' },
+      { no: 8, title: 'comet', credit: '*Luna (1st Original)', vid: '3cqV5BKJHyk' },
+      { no: 9, title: 'Andromeda', credit: 'Nanahoshi Orchestra', vid: 'tQRk5OFsGXo' },
+      { no: 10, title: 'Je t’aime。', credit: 'Takuya Sakai', vid: 'X9sc0kxuo6I' },
+      { no: 11, title: 'Starry Jet', credit: 'Hiroki Saito', vid: 'rth4htqJ1ZQ' },
+      { no: 12, title: 'Kakero (駆けろ)', credit: 'Mikito-P', vid: 'IqT6cHCT1TE' },
+    ],
+  },
+  {
+    id: 'vault-mgo',
+    album: 'Midnight Grand Orchestra',
+    era: 'Overture & Starpeggio',
+    releaseDate: '2022 – 2024',
+    label: 'TOY’S FACTORY',
+    accent: '#a78bfa',
+    coverVid: 'gjQugctqXt0',
+    summary: 'Cinematic cyberpunk-orchestral collaboration with TAKU INOUE spanning “Overture” (2022), “Starpeggio” (2023), and live virtual concerts.',
+    tracks: [
+      { no: 1, title: 'SOS', credit: 'TAKU INOUE · Overture', vid: 'gjQugctqXt0' },
+      { no: 2, title: 'Highway', credit: 'TAKU INOUE · Overture', vid: '5qwPLurdPsk' },
+      { no: 3, title: 'Moonlightspeed', credit: 'TAKU INOUE · Overture', vid: 'NI8KqzCvFsc' },
+      { no: 4, title: 'Midnight Mission', credit: 'TAKU INOUE · Starpeggio', vid: 'h0JrFYBqgEU' },
+      { no: 5, title: 'Allegro', credit: 'TAKU INOUE · Starpeggio', vid: '1ltwIC3oTBg' },
+      { no: 6, title: 'Yoru wo Matsu yo (夜を待つよ)', credit: 'TAKU INOUE · Starpeggio', vid: 'kX7ldIKFD60' },
+      { no: 7, title: 'Igniter', credit: 'TAKU INOUE · Starpeggio', vid: 'p_jdrqhPSV4' },
+      { no: 8, title: 'Soliloquy (ソリロキー)', credit: 'TAKU INOUE · Starpeggio', vid: 'Ap9ymdj1QXE' },
+      { no: 9, title: 'Hyper Vip', credit: 'TAKU INOUE · MGO', vid: 'FcNJfwfW52A' },
+    ],
+  },
+];
+
+export const SUISEI_QUIZ_QUESTIONS: SuiseiQuizQuestion[] = [
+  {
+    q: 'On what exact date did Hoshimachi Suisei debut as an independent VTuber (also her birthday)?',
+    options: ['March 22, 2018', 'December 1, 2019', 'May 19, 2019', 'September 29, 2021'],
+    answer: 0,
+    explain: 'She debuted completely independently on March 22, 2018 with a self-illustrated & self-rigged Live2D avatar!',
+  },
+  {
+    q: 'What was Hoshimachi Suisei’s very first original song?',
+    options: ['NEXT COLOR PLANET', 'comet', 'Stellar Stellar', 'GHOST'],
+    answer: 1,
+    explain: '“comet” (composed by *Luna) premiered in November 2018 while she was still an indie VTuber.',
+  },
+  {
+    q: 'Which iconic song did Suisei perform as the VERY FIRST VTuber on THE FIRST TAKE?',
+    options: ['Bibbidiba', 'TEMPLATE', 'Stellar Stellar', 'AWAKE'],
+    answer: 2,
+    explain: 'Her acoustic “Stellar Stellar” on January 20, 2023 drew over 160,000 live viewers and trended #1 worldwide!',
+  },
+  {
+    q: 'Which producer partnered with Suisei to form Midnight Grand Orchestra under TOY’S FACTORY?',
+    options: ['Ayase', 'Tsumiki', 'Tatsuya Kitani', 'TAKU INOUE'],
+    answer: 3,
+    explain: 'TAKU INOUE teamed up with Suisei after “3:12” and “Stellar Stellar” to launch Midnight Grand Orchestra in 2022.',
+  },
+  {
+    q: 'What is the title of Suisei’s historic Nippon Budokan solo concert on February 1, 2025?',
+    options: ['Shout in Crisis', 'SuperNova', 'STELLAR into the GALAXY', 'Spectra of Nova'],
+    answer: 1,
+    explain: '“SuperNova” at Nippon Budokan fulfilled the dream she had carried since her 2018 indie debut!',
+  },
+  {
+    q: 'Which song became the fastest VTuber original MV in history to surpass 100 million views?',
+    options: ['Bibbidiba', 'Michizure', 'Soirée', 'Caramel Pain'],
+    answer: 0,
+    explain: 'Produced by Tsumiki and released on her 6th anniversary (March 22, 2024), “Bibbidiba” went mega-viral!',
+  },
+  {
+    q: 'Who are Suisei’s teammates in the legendary Apex trio “Startend”?',
+    options: ['Sakura Miko & Shirakami Fubuki', 'Minato Aqua & Tokoyami Towa', 'Shiranui Flare & Omaru Polka', 'AZKi & Tokino Sora'],
+    answer: 1,
+    explain: 'Suisei, Minato Aqua, and Tokoyami Towa formed Startend for the 2022 Apex VSaikyou tournament.',
+  },
+  {
+    q: 'What is the famous “forbidden” response to “Sui-chan wa~” that summons the golden axe?',
+    options: ['Kyou mo kawaii!', 'Kyou mo chiisai!', 'Otsumachi!', 'Kon-sui!'],
+    answer: 1,
+    explain: 'Always answer “Kyou mo kawaii!!” — joking “kyou mo chiisai” activates Suicopath mode 🪓.',
+  },
+  {
+    q: 'Who composed “Michizure” (みちづれ) on her 2nd studio album “Specter”?',
+    options: ['Ayase (YOASOBI)', 'Natori', 'Giga & TeddyLoid', 'Kanaria'],
+    answer: 0,
+    explain: 'Ayase of YOASOBI wrote & produced “Michizure”, which Suisei also sang on her second THE FIRST TAKE!',
+  },
+  {
+    q: 'Which drink is universally associated with Hoshimachi Suisei?',
+    options: ['Matcha Latte', 'Apple Juice (Ringo Juice)', 'Orange Soda', 'Black Coffee'],
+    answer: 1,
+    explain: 'Ringo juice (apple juice 🍎) is Suisei’s all-time signature favorite drink!',
+  },
+  {
+    q: 'What was the name of the Cover Corp music label Suisei joined before transferring to hololive Gen 0?',
+    options: ['DEV_IS', 'INNK Music', 'holo*27', 'Blue Journey'],
+    answer: 1,
+    explain: 'She joined INNK Music in May 2019 alongside AZKi before transferring into main hololive Gen 0 on Dec 1, 2019.',
+  },
+  {
+    q: 'Which track on her 3rd album “SHINSEI MOKUROKU” was written & composed by Suisei herself?',
+    options: ['AWAKE', 'Kireigoto (綺麗事)', 'Venus Bug', 'DEADPOOL'],
+    answer: 1,
+    explain: '“Kireigoto” (綺麗事) showcases Suisei’s own lyrics and composition on her 3rd studio album!',
+  },
+];
+
+export const INTRO_QUIZ_POOL = [
+  { title: 'Stellar Stellar', vid: 'a51VH9BYzZA', album: 'Still Still Stellar' },
+  { title: 'BIBBIDIBA', vid: '8ZP5eqm4JqM', album: 'SHINSEI MOKUROKU' },
+  { title: 'AWAKE', vid: 'UYEZL13MUFk', album: 'SHINSEI MOKUROKU' },
+  { title: 'TEMPLATE', vid: 'mBuHQeL-OO8', album: 'Specter' },
+  { title: 'NEXT COLOR PLANET', vid: 'vQHVGXdcqEQ', album: 'Still Still Stellar' },
+  { title: 'GHOST', vid: 'IKKar5SS29E', album: 'Still Still Stellar' },
+  { title: 'Soirée (ソワレ)', vid: 'mRgslQ5Z-kU', album: 'Specter' },
+  { title: 'Michizure (みちづれ)', vid: '4uqONJT6G-M', album: 'Specter' },
+  { title: 'SOS (Midnight Grand Orchestra)', vid: 'gjQugctqXt0', album: 'Overture' },
+  { title: 'Caramel Pain', vid: 'UpEPkPg8YP4', album: 'SHINSEI MOKUROKU' },
+  { title: 'Moonlight (ムーンライト)', vid: 'UmN7Fr_Kf-8', album: 'SHINSEI MOKUROKU' },
+  { title: 'comet', vid: '3cqV5BKJHyk', album: 'Still Still Stellar' },
+  { title: 'Tenkyuu, Suisei wa Yoru wo Mataide', vid: 'zLak0dxBKpM', album: 'Still Still Stellar' },
+  { title: 'Shakunetsu nite Junjou (wii-wii-woo)', vid: 'r1ZVPTCOCSQ', album: 'Specter' },
+  { title: 'Midnight Mission (MGO)', vid: 'h0JrFYBqgEU', album: 'Starpeggio' },
+  { title: 'Bluerose', vid: 'ZfDYRy17CBY', album: 'Still Still Stellar' },
+];

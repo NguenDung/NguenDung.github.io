@@ -1118,19 +1118,20 @@ export default {
         const payload = await readJsonLimited(req, 64 * 1024);
         const solved = sanitizeSolvedList(payload.solved);
         const badges = sanitizeBadgesMap(payload.badges);
+        const bookmarks = sanitizeSolvedList(payload.bookmarks);
         const code = generateSyncCode();
         const codeHash = await hashSyncCode(normalizeSyncCode(code));
         const nowIso = new Date().toISOString();
 
         await env.DB.prepare(
-          'INSERT INTO progress_sync (code_hash, solved_json, badges_json, updated_at) VALUES (?, ?, ?, ?)'
+          'INSERT INTO progress_sync (code_hash, solved_json, badges_json, bookmarks_json, updated_at) VALUES (?, ?, ?, ?, ?)'
         )
-          .bind(codeHash, JSON.stringify(solved), JSON.stringify(badges), nowIso)
+          .bind(codeHash, JSON.stringify(solved), JSON.stringify(badges), JSON.stringify(bookmarks), nowIso)
           .run();
 
         return json(
           req,
-          { code, solvedCount: solved.length, badgeCount: Object.keys(badges).length, updatedAt: nowIso },
+          { code, solvedCount: solved.length, badgeCount: Object.keys(badges).length, bookmarkCount: bookmarks.length, updatedAt: nowIso },
           201
         );
       }
@@ -1150,14 +1151,15 @@ export default {
 
         const solved = sanitizeSolvedList(payload.solved);
         const badges = sanitizeBadgesMap(payload.badges);
+        const bookmarks = sanitizeSolvedList(payload.bookmarks);
         const nowIso = new Date().toISOString();
         await env.DB.prepare(
-          'UPDATE progress_sync SET solved_json = ?, badges_json = ?, updated_at = ? WHERE code_hash = ?'
+          'UPDATE progress_sync SET solved_json = ?, badges_json = ?, bookmarks_json = ?, updated_at = ? WHERE code_hash = ?'
         )
-          .bind(JSON.stringify(solved), JSON.stringify(badges), nowIso, codeHash)
+          .bind(JSON.stringify(solved), JSON.stringify(badges), JSON.stringify(bookmarks), nowIso, codeHash)
           .run();
 
-        return json(req, { ok: true, solvedCount: solved.length, badgeCount: Object.keys(badges).length, updatedAt: nowIso });
+        return json(req, { ok: true, solvedCount: solved.length, badgeCount: Object.keys(badges).length, bookmarkCount: bookmarks.length, updatedAt: nowIso });
       }
 
       if (req.method === 'POST' && pathname === '/api/sync/pull') {
@@ -1169,17 +1171,19 @@ export default {
         if (!norm) return json(req, { error: 'Invalid Sync Code format' }, 400);
         const codeHash = await hashSyncCode(norm);
         const row = await env.DB.prepare(
-          'SELECT solved_json, badges_json, updated_at FROM progress_sync WHERE code_hash = ?'
+          'SELECT solved_json, badges_json, bookmarks_json, updated_at FROM progress_sync WHERE code_hash = ?'
         )
           .bind(codeHash)
-          .first<{ solved_json: string; badges_json: string; updated_at: string }>();
+          .first<{ solved_json: string; badges_json: string; bookmarks_json: string; updated_at: string }>();
         if (!row) return json(req, { error: 'Sync Code not found' }, 404);
 
         let solved: string[] = [];
         let badges: Record<string, string> = {};
+        let bookmarks: string[] = [];
         try { solved = JSON.parse(row.solved_json || '[]'); } catch {}
         try { badges = JSON.parse(row.badges_json || '{}'); } catch {}
-        return json(req, { solved, badges, updatedAt: row.updated_at });
+        try { bookmarks = JSON.parse(row.bookmarks_json || '[]'); } catch {}
+        return json(req, { solved, badges, bookmarks, updatedAt: row.updated_at });
       }
 
       return json(req, { error: 'Not found' }, 404);

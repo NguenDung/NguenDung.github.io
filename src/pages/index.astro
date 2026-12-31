@@ -313,6 +313,18 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
     <div class="recent-header">
       <h2>Articles</h2>
       <div class="articles-controls">
+        <select id="diff-select" class="year-select" aria-label="Filter by difficulty">
+          <option value="all">All Levels</option>
+          <option value="Beginner">Easy (Beginner)</option>
+          <option value="Intermediate">Medium</option>
+          <option value="Advanced">Hard (Advanced)</option>
+        </select>
+        <select id="status-select" class="year-select" aria-label="Filter by status">
+          <option value="all">All Status</option>
+          <option value="unsolved">○ Unsolved</option>
+          <option value="solved">✓ Solved</option>
+          <option value="saved">★ Saved</option>
+        </select>
         <select id="year-select" class="year-select" aria-label="Filter by year">
           <option value="all">All Years</option>
           {yearStats.map((y) => (
@@ -325,6 +337,9 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           placeholder="Filter list…"
           aria-label="Filter articles"
         />
+        <button type="button" class="random-post-btn" id="random-post-btn" title="Jump to a random CTF write-up!">
+          🎲 Random
+        </button>
       </div>
     </div>
 
@@ -351,10 +366,12 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
         return (
           <div
             class:list={['post-link-wrapper article-item', isPinned && 'is-pinned-post']}
+            data-slug={post.data.slug}
             data-cat={post.data.category}
+            data-diff={post.data.difficulty}
             data-year={isPinned ? 'pinned' : yearStr}
             data-pinned={isPinned ? '1' : '0'}
-            data-search={`${post.data.title} ${post.data.series ?? ''} ${yearStr} ${post.data.tags.join(' ')}`.toLowerCase()}
+            data-search={`${post.data.title} ${post.data.series ?? ''} ${post.data.difficulty} ${yearStr} ${post.data.tags.join(' ')}`.toLowerCase()}
             style={idx >= 12 ? 'display:none;' : ''}
           >
             <div class="post-row-main">
@@ -369,13 +386,25 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
                 </a>
               </div>
               <div class="post-meta">
+                <span class:list={['row-diff-pill', `diff-${post.data.difficulty.toLowerCase()}`]}>{post.data.difficulty}</span>
                 {post.data.tags.map((tag) => (
                   <a class="tag" href={`/tag/${tag}/`}>#{tag}</a>
                 ))}
               </div>
             </div>
             <div class="post-row-aside">
-              <span class="post-date-chip">{formatDate(post.data.pubDate)}</span>
+              <div class="post-aside-top">
+                <span class="post-date-chip">{formatDate(post.data.pubDate)}</span>
+                <button
+                  type="button"
+                  class="row-bm-btn"
+                  data-row-bookmark={post.data.slug}
+                  aria-pressed="false"
+                  title="Save to Read Later"
+                >
+                  ☆
+                </button>
+              </div>
               <span class="post-read-chip">{post.data.readingTime}m</span>
             </div>
           </div>
@@ -822,27 +851,49 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
 
         const PER_PAGE = 12;
         const pills = Array.from(document.querySelectorAll('#category-pills .cat-pill'));
+        const diffSelect = document.getElementById('diff-select');
+        const statusSelect = document.getElementById('status-select');
         const yearSelect = document.getElementById('year-select');
+        const randomBtn = document.getElementById('random-post-btn');
         const rows = Array.from(document.querySelectorAll('#articles-list .article-item'));
         const input = document.getElementById('article-search');
         const summaryEl = document.getElementById('page-summary');
         const pagBar = document.getElementById('pagination-bar');
 
         let activeCat = 'all';
+        let activeDiff = 'all';
+        let activeStatus = 'all';
         let activeYear = 'all';
         let currentPage = 1;
 
+        function readLocalSet(key) {
+          try {
+            const arr = JSON.parse(localStorage.getItem(key) || '[]');
+            return new Set(Array.isArray(arr) ? arr : []);
+          } catch {
+            return new Set();
+          }
+        }
+
         function getFiltered() {
           const terms = (input?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const solvedSet = readLocalSet('sui-solved-posts-v1');
+          const savedSet = readLocalSet('sui-bookmarks-v1');
           return rows.filter((row) => {
+            const slug = row.dataset.slug || '';
             const isPinned = row.dataset.pinned === '1';
             const catOk = activeCat === 'all' || row.dataset.cat === activeCat;
+            const diffOk = activeDiff === 'all' || row.dataset.diff === activeDiff;
             const yearOk = activeYear === 'all' || row.dataset.year === activeYear;
-            // Keep pinned post visible on All/All Years (or if explicitly searched)
-            if (isPinned && activeYear !== 'all' && !terms.length) return false;
+            let statusOk = true;
+            if (activeStatus === 'solved') statusOk = solvedSet.has(slug);
+            else if (activeStatus === 'unsolved') statusOk = !solvedSet.has(slug) && !isPinned;
+            else if (activeStatus === 'saved') statusOk = savedSet.has(slug);
+            // Keep pinned post visible on All/All Years/All Status (or when explicitly Saved / searched)
+            if (isPinned && activeStatus !== 'saved' && (activeYear !== 'all' || activeDiff !== 'all' || activeStatus !== 'all') && !terms.length) return false;
             const hay = row.dataset.search || '';
             const qOk = !terms.length || terms.every((t) => hay.includes(t));
-            return catOk && yearOk && qOk;
+            return catOk && diffOk && yearOk && statusOk && qOk;
           });
         }
 
@@ -917,10 +968,39 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           });
         });
 
+        diffSelect?.addEventListener('change', () => {
+          activeDiff = diffSelect.value || 'all';
+          currentPage = 1;
+          render();
+          window.suiseiSfx?.play('tab');
+        });
+
+        statusSelect?.addEventListener('change', () => {
+          activeStatus = statusSelect.value || 'all';
+          currentPage = 1;
+          render();
+          window.suiseiSfx?.play('tab');
+        });
+
         yearSelect?.addEventListener('change', () => {
           activeYear = yearSelect.value || 'all';
           currentPage = 1;
           render();
+        });
+
+        randomBtn?.addEventListener('click', (e) => {
+          const pool = getFiltered().filter((r) => r.dataset.pinned !== '1');
+          const list = pool.length ? pool : rows.filter((r) => r.dataset.pinned !== '1');
+          if (!list.length) return;
+          const pick = list[Math.floor(Math.random() * list.length)];
+          const link = pick.querySelector('a.post-link');
+          window.burstSparklesAt?.(e.clientX, e.clientY, 18);
+          window.suiseiSfx?.play('gacha');
+          if (link) link.click();
+        });
+
+        window.addEventListener('suisei:progress-changed', () => {
+          if (activeStatus !== 'all') render();
         });
 
         input?.addEventListener('input', () => { currentPage = 1; render(); });

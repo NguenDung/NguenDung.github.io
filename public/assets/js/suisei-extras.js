@@ -13,6 +13,7 @@
   window.__suiseiExtrasLoaded = true;
 
   const SOLVED_KEY = 'sui-solved-posts-v1';
+  const BOOKMARKS_KEY = 'sui-bookmarks-v1';
   const ACH_KEY = 'sui-achievements-v1';
   const FONT_KEY = 'sui-prose-scale-v1';
   const SYNC_CODE_KEY = 'sui-cloud-sync-code-v1';
@@ -215,6 +216,82 @@
     } catch {}
   }
 
+  function getBookmarkSet() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '[]');
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveBookmarkSet(set) {
+    try {
+      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...set]));
+    } catch {}
+  }
+
+  function notifyProgressChanged() {
+    window.dispatchEvent(new CustomEvent('suisei:progress-changed'));
+  }
+
+  function toggleBookmark(slug, originEl) {
+    if (!slug) return false;
+    const set = getBookmarkSet();
+    const nowSaved = !set.has(slug);
+    if (nowSaved) set.add(slug);
+    else set.delete(slug);
+    saveBookmarkSet(set);
+    syncBookmarkUI();
+    notifyProgressChanged();
+    scheduleAutoCloudPush();
+    if (nowSaved) {
+      window.suiseiSfx?.play('pop');
+      if (originEl) {
+        const r = originEl.getBoundingClientRect();
+        window.burstSparklesAt?.(r.left + r.width / 2, r.top + r.height / 2, 12);
+      }
+    } else {
+      window.suiseiSfx?.play('unpop');
+    }
+    return nowSaved;
+  }
+
+  function syncBookmarkUI() {
+    const bset = getBookmarkSet();
+    const postBm = document.getElementById('post-bookmark-btn');
+    if (postBm) {
+      const slug = postBm.getAttribute('data-bookmark-slug') || '';
+      const saved = bset.has(slug);
+      postBm.classList.toggle('is-saved', saved);
+      postBm.setAttribute('aria-pressed', String(saved));
+      postBm.textContent = saved ? '★ Saved' : '☆ Save';
+    }
+    document.querySelectorAll('[data-row-bookmark]').forEach((btn) => {
+      const slug = btn.getAttribute('data-row-bookmark') || '';
+      const saved = bset.has(slug);
+      btn.classList.toggle('is-saved', saved);
+      btn.setAttribute('aria-pressed', String(saved));
+      btn.textContent = saved ? '★' : '☆';
+      btn.title = saved ? 'Saved to Read Later (click to remove)' : 'Save to Read Later';
+    });
+    const aboutSaved = document.getElementById('about-saved-cnt');
+    if (aboutSaved) aboutSaved.textContent = String(bset.size);
+    const hdrSaved = document.getElementById('saved-filter-cnt');
+    if (hdrSaved) hdrSaved.textContent = bset.size ? ` (${bset.size})` : '';
+  }
+
+  window.suiseiBookmarks = {
+    getSet: getBookmarkSet,
+    toggle: toggleBookmark,
+    sync: syncBookmarkUI,
+  };
+  window.suiseiSolved = {
+    getSet: getSolvedSet,
+    toggle: toggleSolved,
+    sync: syncSolvedUI,
+  };
+
   function toggleSolved(slug, originEl) {
     if (!slug) return false;
     const set = getSolvedSet();
@@ -223,6 +300,7 @@
     else set.delete(slug);
     saveSolvedSet(set);
     syncSolvedUI();
+    notifyProgressChanged();
     scheduleAutoCloudPush();
     if (nowSolved) {
       unlockAchievement('flag-hunter');
@@ -274,6 +352,24 @@
       el.classList.toggle('has-progress', done > 0);
       el.classList.toggle('is-complete', done === total);
     });
+
+    // 4d. Learning Roadmap step checkmarks (/series/) & About Live Mastery Counters
+    document.querySelectorAll('[data-roadmap-step]').forEach((el) => {
+      const slug = el.getAttribute('data-roadmap-step') || '';
+      const solved = set.has(slug);
+      el.classList.toggle('is-done', solved);
+      const ic = el.querySelector('.rm-step-ic');
+      if (ic) ic.textContent = solved ? '✓' : '○';
+    });
+
+    const aboutSolved = document.getElementById('about-solved-cnt');
+    if (aboutSolved) aboutSolved.textContent = String(set.size);
+    const aboutPct = document.getElementById('about-solved-pct');
+    if (aboutPct) {
+      const total = Number(aboutPct.getAttribute('data-total-posts') || 500);
+      aboutPct.textContent = `${Math.round((set.size / Math.max(1, total)) * 100)}%`;
+    }
+    syncBookmarkUI();
   }
 
   /* ==================== 5. ACTIVITY HEATMAP RENDERER ==================== */
@@ -440,6 +536,43 @@
       setTimeout(() => document.getElementById('ctb-codec-in')?.focus(), 40);
     }
     window.openCtfToolbox = openToolbox;
+
+    window.openCtfToolboxWithText = (rawText) => {
+      const txt = String(rawText || '').trim();
+      openToolbox();
+      if (!txt) return;
+      const jwtMatch = txt.match(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/);
+      if (jwtMatch) {
+        modal.querySelector('[data-ctb-tab="jwt"]')?.click();
+        const jIn = document.getElementById('ctb-jwt-in');
+        if (jIn) {
+          jIn.value = jwtMatch[0];
+          jIn.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        return;
+      }
+      modal.querySelector('[data-ctb-tab="codec"]')?.click();
+      const opSel = document.getElementById('ctb-codec-op');
+      const cIn = document.getElementById('ctb-codec-in');
+      const hexMatch = txt.match(/\b(?:0x)?([0-9a-fA-F]{16,})\b/);
+      const b64Match = txt.match(/\b([A-Za-z0-9+/]{16,}={0,2})\b/);
+      let sample = txt.slice(0, 1800);
+      if (opSel) {
+        if (hexMatch && hexMatch[1].length % 2 === 0) {
+          opSel.value = 'hex-dec';
+          sample = hexMatch[1];
+        } else if (b64Match && b64Match[1].length % 4 === 0 && /[A-Z]/.test(b64Match[1]) && /[a-z0-9+/=]/.test(b64Match[1])) {
+          opSel.value = 'b64-dec';
+          sample = b64Match[1];
+        } else {
+          opSel.value = 'b64-enc';
+        }
+      }
+      if (cIn) {
+        cIn.value = sample;
+        cIn.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
 
     ['open-ctf-toolbox', 'open-ctf-toolbox-footer', 'post-toolbox-btn'].forEach((id) => {
       const btn = document.getElementById(id);
@@ -730,14 +863,17 @@
         incBtn.addEventListener('click', () => applyScale(scale + 7));
       }
 
-      // 7b. Code block wrap toggle + line-count badge
+      // 7b. Upgraded Code Blocks: Line Numbers, Wrap, Collapse (>14L) & Send to CTF Toolbox!
       prose.querySelectorAll('pre').forEach((pre) => {
         if (pre.dataset.wrapEnhanced) return;
         pre.dataset.wrapEnhanced = '1';
         const code = pre.querySelector('code');
         if (!code) return;
-        const lines = (code.textContent || '').replace(/\n$/, '').split('\n').length;
+        const rawText = (code.textContent || '').replace(/\n$/, '');
+        const lines = rawText.split('\n').length;
+
         if (lines >= 2) {
+          if (code.querySelector('.line')) pre.classList.add('has-line-nums');
           const wrapBtn = document.createElement('button');
           wrapBtn.type = 'button';
           wrapBtn.className = 'code-wrap-btn';
@@ -749,6 +885,34 @@
             window.suiseiSfx?.play('pop');
           });
           pre.appendChild(wrapBtn);
+        }
+
+        // Send selected snippet (or detected JWT/Base64/Hex/code) straight to CTF Toolbox!
+        const tbBtn = document.createElement('button');
+        tbBtn.type = 'button';
+        tbBtn.className = 'code-tb-btn';
+        if (lines < 2) tbBtn.style.right = '4.9rem';
+        tbBtn.textContent = '🧰';
+        tbBtn.title = 'Send snippet or selection to CTF Toolbox (Alt+T)';
+        tbBtn.addEventListener('click', () => {
+          const sel = window.getSelection?.()?.toString?.().trim();
+          window.openCtfToolboxWithText?.(sel || rawText);
+        });
+        pre.appendChild(tbBtn);
+
+        // Collapsible drawer for long exploit scripts / logs (>= 14 lines)
+        if (lines >= 14) {
+          const colBtn = document.createElement('button');
+          colBtn.type = 'button';
+          colBtn.className = 'code-collapse-btn';
+          colBtn.textContent = `▾ ${lines}L`;
+          colBtn.title = 'Collapse or expand long code block';
+          colBtn.addEventListener('click', () => {
+            const collapsed = pre.classList.toggle('is-collapsed');
+            colBtn.textContent = collapsed ? `▸ Expand (${lines}L)` : `▾ ${lines}L`;
+            window.suiseiSfx?.play('tab');
+          });
+          pre.appendChild(colBtn);
         }
       });
     }
@@ -773,11 +937,16 @@
       }
     }
 
-    // 7d. Solve button bindings
+    // 7d. Solve & Bookmark button bindings
     const postBtn = document.getElementById('post-solve-btn');
     if (postBtn && !postBtn.dataset.bound) {
       postBtn.dataset.bound = '1';
       postBtn.addEventListener('click', () => toggleSolved(postBtn.getAttribute('data-solve-slug'), postBtn));
+    }
+    const postBmBtn = document.getElementById('post-bookmark-btn');
+    if (postBmBtn && !postBmBtn.dataset.bound) {
+      postBmBtn.dataset.bound = '1';
+      postBmBtn.addEventListener('click', () => toggleBookmark(postBmBtn.getAttribute('data-bookmark-slug'), postBmBtn));
     }
     document.querySelectorAll('[data-row-solve]').forEach((btn) => {
       if (btn.dataset.bound) return;
@@ -786,6 +955,15 @@
         e.preventDefault();
         e.stopPropagation();
         toggleSolved(btn.getAttribute('data-row-solve'), btn);
+      });
+    });
+    document.querySelectorAll('[data-row-bookmark]').forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleBookmark(btn.getAttribute('data-row-bookmark'), btn);
       });
     });
 
@@ -884,7 +1062,12 @@
         await fetch(`${base}/api/sync/push`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, solved: [...getSolvedSet()], badges: getUnlockedMap() }),
+          body: JSON.stringify({
+            code,
+            solved: [...getSolvedSet()],
+            badges: getUnlockedMap(),
+            bookmarks: [...getBookmarkSet()],
+          }),
         });
       } catch {}
     }, 1500);
@@ -910,11 +1093,12 @@
       function refreshSyncBar() {
         const code = getSavedSyncCode();
         const solvedCnt = getSolvedSet().size;
+        const savedCnt = getBookmarkSet().size;
         const badgeCnt = Object.keys(getUnlockedMap()).length;
         if (summaryEl) {
           summaryEl.textContent = code
-            ? `Linked · ${solvedCnt} solved · ${badgeCnt}/${BADGES.length} badges (auto-sync ON)`
-            : `${solvedCnt} solved · ${badgeCnt}/${BADGES.length} badges · Sync across PC, laptop & mobile`;
+            ? `Linked · ${solvedCnt} solved · ${savedCnt} saved · ${badgeCnt}/${BADGES.length} badges (auto-sync ON)`
+            : `${solvedCnt} solved · ${savedCnt} saved · ${badgeCnt}/${BADGES.length} badges · Sync across devices`;
         }
         if (unlinkedBox) unlinkedBox.hidden = Boolean(code);
         if (linkedBox) linkedBox.hidden = !code;
@@ -937,7 +1121,11 @@
           const r = await fetch(`${base}/api/sync/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ solved: [...getSolvedSet()], badges: getUnlockedMap() }),
+            body: JSON.stringify({
+              solved: [...getSolvedSet()],
+              badges: getUnlockedMap(),
+              bookmarks: [...getBookmarkSet()],
+            }),
           });
           const d = await r.json().catch(() => ({}));
           if (!r.ok || !d.code) throw new Error(d.error || 'Could not create sync code');
@@ -970,13 +1158,16 @@
           // Merge cloud + local cleanly so nothing is ever lost
           const mergedSolved = new Set([...getSolvedSet(), ...(Array.isArray(d.solved) ? d.solved : [])]);
           saveSolvedSet(mergedSolved);
+          const mergedBookmarks = new Set([...getBookmarkSet(), ...(Array.isArray(d.bookmarks) ? d.bookmarks : [])]);
+          saveBookmarkSet(mergedBookmarks);
           const mergedBadges = { ...getUnlockedMap(), ...(d.badges || {}) };
           try { localStorage.setItem(ACH_KEY, JSON.stringify(mergedBadges)); } catch {}
           setSavedSyncCode(code);
           syncSolvedUI();
+          notifyProgressChanged();
           renderAchievementWall();
           refreshSyncBar();
-          setMsg(`⬇ Synced! ${mergedSolved.size} solved posts & ${Object.keys(mergedBadges).length}/${BADGES.length} badges loaded.`, 'ok');
+          setMsg(`⬇ Synced! ${mergedSolved.size} solved · ${mergedBookmarks.size} saved · ${Object.keys(mergedBadges).length}/${BADGES.length} badges.`, 'ok');
           window.suiseiSfx?.play('celebrate');
         } catch (err) {
           setMsg(err?.message || 'Restore failed', 'err');
@@ -995,12 +1186,17 @@
           const r = await fetch(`${base}/api/sync/push`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, solved: [...getSolvedSet()], badges: getUnlockedMap() }),
+            body: JSON.stringify({
+              code,
+              solved: [...getSolvedSet()],
+              badges: getUnlockedMap(),
+              bookmarks: [...getBookmarkSet()],
+            }),
           });
           const d = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(d.error || 'Push failed');
           refreshSyncBar();
-          setMsg(`⬆ Pushed ${d.solvedCount} solved posts & ${d.badgeCount} badges to Cloudflare D1!`, 'ok');
+          setMsg(`⬆ Pushed ${d.solvedCount} solved · ${d.bookmarkCount ?? getBookmarkSet().size} saved · ${d.badgeCount} badges to Cloudflare D1!`, 'ok');
           window.suiseiSfx?.play('pop');
         } catch (err) {
           setMsg(err?.message || 'Push failed', 'err');

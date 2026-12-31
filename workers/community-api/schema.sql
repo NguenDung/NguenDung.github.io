@@ -94,5 +94,6 @@ CREATE TABLE IF NOT EXISTS progress_sync (
   code_hash TEXT PRIMARY KEY,
   solved_json TEXT NOT NULL DEFAULT '[]',
   badges_json TEXT NOT NULL DEFAULT '{}',
+  bookmarks_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );

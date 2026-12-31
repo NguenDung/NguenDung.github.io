@@ -885,6 +885,20 @@
 
     let summonDrop = null;
 
+    const showShimejiSleepToast = () => {
+      let el = document.getElementById('shm-sleep-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'shm-sleep-toast';
+        el.className = 'shm-sleep-toast';
+        document.body.appendChild(el);
+      }
+      el.textContent = '🐾 Suisei Shimeji sleeping — click 🐾 in header or footer anytime to wake her!';
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 3600);
+    };
+
     const syncShimejiVis = () => {
       if (pet && !pet.isConnected && document.body) {
         document.body.appendChild(pet);
@@ -892,32 +906,54 @@
       // Independent from Star Trail FX toggle so clicking Shimeji ALWAYS shows her!
       pet.classList.toggle('is-hidden', !enabled);
       const footBtn = document.getElementById('toggle-shimeji-btn');
-      if (footBtn) footBtn.classList.toggle('is-on', enabled);
+      if (footBtn) {
+        footBtn.classList.toggle('is-on', enabled);
+        footBtn.setAttribute('aria-pressed', String(enabled));
+      }
+      const hdrBtn = document.getElementById('header-shimeji-btn');
+      if (hdrBtn) {
+        hdrBtn.classList.toggle('is-active', enabled);
+        hdrBtn.setAttribute('aria-pressed', String(enabled));
+        hdrBtn.title = enabled ? 'Suisei Shimeji: ON (click to sleep)' : 'Suisei Shimeji: OFF (click to summon!)';
+      }
     };
+
+    const setShimejiEnabled = (next, opts = {}) => {
+      enabled = Boolean(next);
+      try { localStorage.setItem(SHIMEJI_KEY, enabled ? '1' : '0'); } catch {}
+      syncShimejiVis();
+      if (enabled) {
+        if (opts.summon !== false) summonDrop?.();
+        window.suiseiSfx?.play('pop');
+      } else if (opts.toast) {
+        showShimejiSleepToast();
+        window.suiseiSfx?.play('unpop');
+      }
+    };
+    window.toggleSuiseiShimeji = () => setShimejiEnabled(!enabled, { summon: true });
+    window.setSuiseiShimeji = setShimejiEnabled;
+
     syncShimejiVis();
 
-    const bindFooterBtn = () => {
+    const bindToggleBtns = () => {
       if (pet && !pet.isConnected && document.body) {
         document.body.appendChild(pet);
       }
-      const footBtn = document.getElementById('toggle-shimeji-btn');
-      if (footBtn && !footBtn.dataset.bound) {
-        footBtn.dataset.bound = '1';
-        footBtn.addEventListener('click', () => {
-          enabled = !enabled;
-          try { localStorage.setItem(SHIMEJI_KEY, enabled ? '1' : '0'); } catch {}
-          syncShimejiVis();
-          if (enabled) {
-            summonDrop?.();
-            window.suiseiSfx?.play('pop');
-          }
-        });
-      }
+      ['toggle-shimeji-btn', 'header-shimeji-btn'].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (btn && !btn.dataset.shmBound) {
+          btn.dataset.shmBound = '1';
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setShimejiEnabled(!enabled, { summon: true });
+          });
+        }
+      });
       syncShimejiVis();
     };
     document.addEventListener('astro:after-swap', syncShimejiVis);
-    document.addEventListener('astro:page-load', bindFooterBtn);
-    bindFooterBtn();
+    document.addEventListener('astro:page-load', bindToggleBtns);
+    bindToggleBtns();
 
     if (pet.dataset.bound) return;
     pet.dataset.bound = '1';
@@ -985,9 +1021,8 @@
 
     hideBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      enabled = false;
-      try { localStorage.setItem(SHIMEJI_KEY, '0'); } catch {}
-      syncShimejiVis();
+      e.preventDefault();
+      setShimejiEnabled(false, { toast: true });
     });
 
     pet.addEventListener('pointerdown', (e) => {

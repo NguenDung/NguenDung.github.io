@@ -1,18 +1,24 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import SuiseiTetris from '../components/SuiseiTetris.astro';
+import SuiseiQuiz from '../components/SuiseiQuiz.astro';
 import GuestbookWall from '../components/GuestbookWall.astro';
 import CloudSyncBar from '../components/CloudSyncBar.astro';
 import { getInitialFeeds, getSuiseiMusic, formatVnTime } from '../lib/feeds';
 import { getPublishedPosts } from '../lib/posts';
 import {
   SUISEI_OUTFITS,
-  VINYL_ALBUMS,
   SUISEI_MILESTONES,
   STELLAR_FORTUNES,
-  SUISEI_PROFILE,
+  SUISEI_BIO_DEEP,
+  SUISEI_UNITS,
+  SUISEI_RECORDS,
+  HOSHIYOMI_DICTIONARY,
+  ALBUM_VAULT,
   SUISEI_CONCERTS,
   SUISEI_SOUNDBOARD,
+  SUISEI_QUIZ_QUESTIONS,
+  INTRO_QUIZ_POOL,
 } from '../data/suisei';
 
 function safeJsonForHtml(value: unknown): string {
@@ -38,15 +44,18 @@ const shrineBootJson = safeJsonForHtml({
   STELLAR_FORTUNES,
   SUISEI_MILESTONES,
   SUISEI_CONCERTS,
+  ALBUM_VAULT,
+  SUISEI_QUIZ_QUESTIONS,
+  INTRO_QUIZ_POOL,
   questPool,
 });
 ---
 
 <BaseLayout
   title="Hoshiyomi Shrine ☄️"
-  description="Hoshimachi Suisei (星街すいせい) Wikipedia & live shrine: profile, solo concerts, live updates, soundboard, 8 outfits, vinyl discography, official merch, and Omikuji."
+  description="Hoshimachi Suisei (星街すいせい) Suisei-pedia & live shrine: 4-tab encyclopedia, full album discography vault, solo concerts, TETR.IO Tetris, Hoshiyomi quiz, Paint guestbook, and interactive timeline."
 >
-  <!-- Shrine Hero Banner -->
+  <!-- Shrine Hero Banner + Live March 22 Birthday / Debut Countdown -->
   <section class="shrine-banner holo-card animate-in">
     <div class="hero-prism-bg" aria-hidden="true"></div>
     <div class="hero-watermark" aria-hidden="true">
@@ -59,7 +68,19 @@ const shrineBootJson = safeJsonForHtml({
     <span class="reticle br" aria-hidden="true"></span>
 
     <div class="shrine-banner-inner">
-      <h1 class="shrine-title">Hoshiyomi Shrine ☄️</h1>
+      <div class="shrine-head-row">
+        <h1 class="shrine-title">Hoshiyomi Shrine ☄️</h1>
+        <div class="shrine-countdown" id="suisei-bday-countdown" title="Countdown to March 22 — Hoshimachi Suisei Birthday & Debut Anniversary!">
+          <span class="scd-label" id="scd-label">🎂 Next 03.22 Birthday &amp; Debut</span>
+          <div class="scd-digits">
+            <span><b id="scd-d">--</b>d</span>
+            <span><b id="scd-h">--</b>h</span>
+            <span><b id="scd-m">--</b>m</span>
+            <span><b id="scd-s">--</b>s</span>
+          </div>
+        </div>
+      </div>
+
       <div class="shrine-kpis">
         <div class="dossier-cell">
           <span class="dossier-k">DEBUT</span>
@@ -67,7 +88,7 @@ const shrineBootJson = safeJsonForHtml({
         </div>
         <div class="dossier-cell">
           <span class="dossier-k">DAYS SHINING</span>
-          <span class="dossier-v cyan">{debutDays.toLocaleString()}d</span>
+          <span class="dossier-v cyan" id="shrine-debut-days">{debutDays.toLocaleString()}d</span>
         </div>
         <div class="dossier-cell">
           <span class="dossier-k">OFFICIAL DECK</span>
@@ -78,6 +99,7 @@ const shrineBootJson = safeJsonForHtml({
           <span class="dossier-v">星詠み (Hoshiyomi)</span>
         </div>
       </div>
+
       <div class="shrine-links">
         <a href="https://www.youtube.com/@HoshimachiSuisei" target="_blank" rel="noopener noreferrer">▶ YouTube Ch. ↗</a>
         <a href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer">𝕏 @suisei_hosimati ↗</a>
@@ -88,18 +110,95 @@ const shrineBootJson = safeJsonForHtml({
     </div>
   </section>
 
-  <!-- 1. Suisei Wikipedia: Idol Profile & Dossier -->
-  <section class="section-block animate-in" style="--delay: 25ms;">
+  <!-- 1. Suisei-pedia 4-Tab Encyclopedia Dossier -->
+  <section class="section-block animate-in" id="suisei-pedia" style="--delay: 25ms;">
     <div class="section-header">
-      <h2>Idol Profile</h2>
+      <h2>📖 Suisei-pedia Dossier</h2>
+      <div class="pedia-tabs" id="pedia-tabs" role="tablist" aria-label="Suisei-pedia sections">
+        <button type="button" class="pedia-tab active" data-pedia-tab="bio" role="tab" aria-selected="true">📋 Bio &amp; Lore</button>
+        <button type="button" class="pedia-tab" data-pedia-tab="units" role="tab" aria-selected="false">👯 Units &amp; Collabs</button>
+        <button type="button" class="pedia-tab" data-pedia-tab="records" role="tab" aria-selected="false">🏆 Records</button>
+        <button type="button" class="pedia-tab" data-pedia-tab="dict" role="tab" aria-selected="false">💬 Dictionary</button>
+      </div>
     </div>
-    <div class="wiki-dossier-grid holo-card">
-      {SUISEI_PROFILE.map((row) => (
-        <div class="wiki-row">
-          <span class="wiki-k">{row.k}</span>
-          <span class="wiki-v">{row.v}</span>
+
+    <!-- Tab 1: Deep Bio & Lore -->
+    <div class="pedia-pane active" data-pedia-pane="bio">
+      <div class="wiki-dossier-grid holo-card">
+        {SUISEI_BIO_DEEP.map((row) => (
+          <div class="wiki-row">
+            <span class="wiki-k">{row.k}</span>
+            <span class="wiki-v">{row.v}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <!-- Tab 2: Iconic Units & Collabs -->
+    <div class="pedia-pane" data-pedia-pane="units" hidden>
+      <div class="units-grid">
+        {SUISEI_UNITS.map((u) => (
+          <div class="unit-card holo-card" style={`--u-accent:${u.accent};`}>
+            <div class="unit-head">
+              <div>
+                <strong class="unit-name">{u.name}</strong>
+                <span class="unit-jp">{u.jp}</span>
+              </div>
+              <span class="unit-tag">{u.tag}</span>
+            </div>
+            <div class="unit-members">{u.members}</div>
+            <p class="unit-desc">{u.desc}</p>
+            <div class="unit-foot">
+              <button
+                type="button"
+                class="unit-play-btn"
+                data-play-vid={u.vid}
+                data-play-title={u.songTitle}
+              >
+                ▶ Play “{u.songTitle}”
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <!-- Tab 3: Records & Awards Hall -->
+    <div class="pedia-pane" data-pedia-pane="records" hidden>
+      <div class="records-grid">
+        {SUISEI_RECORDS.map((r) => (
+          <div class="record-card holo-card" style={`--r-accent:${r.accent};`}>
+            <div class="rec-top">
+              <span class="rec-badge">{r.badge}</span>
+              <span class="rec-year">{r.year}</span>
+            </div>
+            <strong class="rec-title">{r.title}</strong>
+            <p class="rec-detail">{r.detail}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <!-- Tab 4: Hoshiyomi Dictionary (Searchable Memes & Lore) -->
+    <div class="pedia-pane" data-pedia-pane="dict" hidden>
+      <div class="dict-shell holo-card">
+        <div class="dict-bar">
+          <input type="search" id="dict-search" class="dict-search" placeholder="Search Hoshiyomi terms, memes, catchphrases…" aria-label="Search Hoshiyomi dictionary" />
+          <span class="dict-cnt" id="dict-cnt">{HOSHIYOMI_DICTIONARY.length} entries</span>
         </div>
-      ))}
+        <div class="dict-grid" id="dict-grid">
+          {HOSHIYOMI_DICTIONARY.map((d) => (
+            <div class="dict-card" data-dict-hay={`${d.term} ${d.jp || ''} ${d.meaning} ${d.category}`.toLowerCase()}>
+              <div class="dict-head">
+                <strong>{d.term}</strong>
+                <span class:list={['dict-cat', `dc-${d.category.toLowerCase()}`]}>{d.category}</span>
+              </div>
+              {d.jp && <div class="dict-jp">{d.jp}</div>}
+              <p class="dict-meaning">{d.meaning}</p>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   </section>
 
@@ -225,25 +324,25 @@ const shrineBootJson = safeJsonForHtml({
     </div>
   </section>
 
-  <!-- 5. Spinning Vinyl Discography -->
-  <section class="section-block animate-in" style="--delay: 95ms;">
+  <!-- 5. Spinning Vinyl Discography Vault (Full Album Tracklists + Producer Credits!) -->
+  <section class="section-block animate-in" id="discography-vault" style="--delay: 90ms;">
     <div class="section-header">
-      <h2>Discography</h2>
+      <h2>💿 Discography Vault</h2>
+      <span class="section-hint">Click any vinyl to inspect full tracklist &amp; credits</span>
     </div>
-    <div class="vinyl-grid">
-      {VINYL_ALBUMS.map((alb) => (
+    <div class="vinyl-grid" id="vault-vinyl-grid">
+      {ALBUM_VAULT.map((alb, idx) => (
         <button
           type="button"
-          class="vinyl-card holo-card"
-          data-vinyl-vid={alb.vid}
-          data-vinyl-title={`${alb.track} — ${alb.album}`}
+          class:list={['vinyl-card holo-card', idx === 0 && 'is-selected']}
+          data-vault-idx={idx}
           style={`--alb-accent: ${alb.accent};`}
         >
           <div class="vinyl-stage">
             <div class="vinyl-disc" aria-hidden="true"><div class="vinyl-label"></div></div>
             <div class="vinyl-sleeve">
-              <img src={`https://i.ytimg.com/vi/${alb.vid}/hqdefault.jpg`} alt={alb.album} loading="lazy" />
-              <span class="vinyl-play-chip">▶ {alb.track}</span>
+              <img src={`https://i.ytimg.com/vi/${alb.coverVid}/hqdefault.jpg`} alt={alb.album} loading="lazy" />
+              <span class="vinyl-play-chip">💿 {alb.tracks.length} tracks</span>
             </div>
           </div>
           <div class="vinyl-meta">
@@ -253,7 +352,26 @@ const shrineBootJson = safeJsonForHtml({
         </button>
       ))}
     </div>
+
+    <!-- Interactive Full Album Tracklist Drawer -->
+    <div class="vault-drawer holo-card" id="vault-drawer" style={`--alb-accent:${ALBUM_VAULT[0].accent};`}>
+      <div class="vd-head">
+        <div>
+          <div class="vd-badges">
+            <span class="vd-era" id="vd-era">{ALBUM_VAULT[0].era}</span>
+            <span class="vd-meta" id="vd-meta">{ALBUM_VAULT[0].releaseDate} · {ALBUM_VAULT[0].label}</span>
+          </div>
+          <h3 class="vd-title" id="vd-title">{ALBUM_VAULT[0].album}</h3>
+          <p class="vd-summary" id="vd-summary">{ALBUM_VAULT[0].summary}</p>
+        </div>
+        <button type="button" class="tet-btn primary vd-play-lead" id="vd-play-lead">▶ Play Lead Track</button>
+      </div>
+      <ol class="vd-tracklist" id="vd-tracklist"></ol>
+    </div>
   </section>
+
+  <!-- 5B. Hoshiyomi Trivia & Intro Song Quiz Arena -->
+  <SuiseiQuiz />
 
   <!-- 6. Stellar Fortune Omikuji Gacha -->
   <section class="section-block animate-in" style="--delay: 110ms;">
@@ -307,7 +425,7 @@ const shrineBootJson = safeJsonForHtml({
   <!-- 6C. Suisei Prism Tetris Arcade + Global D1 Leaderboard -->
   <SuiseiTetris />
 
-  <!-- 6D. Hoshiyomi Starlight Guestbook Wall -->
+  <!-- 6D. Hoshiyomi Starlight Guestbook Wall + Paint Signature Pad -->
   <GuestbookWall />
 
   <!-- 7. Live Official Suisei Merch (Expanded with Price & Availability) -->
@@ -431,12 +549,23 @@ const shrineBootJson = safeJsonForHtml({
   <script type="application/json" id="shrine-boot-data" set:html={shrineBootJson}></script>
   <script is:inline>
     (() => {
+      let bdayInterval = null;
+
       function initShrinePage() {
         const grid = document.getElementById('shrine-wardrobe-grid');
         if (!grid || grid.dataset.bound) return;
         grid.dataset.bound = '1';
 
-        let boot = { SUISEI_OUTFITS: [], STELLAR_FORTUNES: [], SUISEI_MILESTONES: [], SUISEI_CONCERTS: [], questPool: [] };
+        let boot = {
+          SUISEI_OUTFITS: [],
+          STELLAR_FORTUNES: [],
+          SUISEI_MILESTONES: [],
+          SUISEI_CONCERTS: [],
+          ALBUM_VAULT: [],
+          SUISEI_QUIZ_QUESTIONS: [],
+          INTRO_QUIZ_POOL: [],
+          questPool: [],
+        };
         try {
           boot = JSON.parse(document.getElementById('shrine-boot-data')?.textContent || '{}');
         } catch {}
@@ -444,8 +573,111 @@ const shrineBootJson = safeJsonForHtml({
         const STELLAR_FORTUNES = boot.STELLAR_FORTUNES || [];
         const SUISEI_MILESTONES = boot.SUISEI_MILESTONES || [];
         const SUISEI_CONCERTS = boot.SUISEI_CONCERTS || [];
+        const ALBUM_VAULT = boot.ALBUM_VAULT || [];
+        const QUIZ_QS = boot.SUISEI_QUIZ_QUESTIONS || [];
+        const INTRO_POOL = boot.INTRO_QUIZ_POOL || [];
         const questPool = boot.questPool || [];
 
+        /* ---- 0. Live Birthday / Debut Anniversary Countdown (March 22 JST) ---- */
+        const scdBox = document.getElementById('suisei-bday-countdown');
+        const scdLbl = document.getElementById('scd-label');
+        const scdD = document.getElementById('scd-d');
+        const scdH = document.getElementById('scd-h');
+        const scdM = document.getElementById('scd-m');
+        const scdS = document.getElementById('scd-s');
+
+        function tickCountdown() {
+          if (!scdBox || !scdBox.isConnected) {
+            clearInterval(bdayInterval);
+            return;
+          }
+          const now = new Date();
+          // Convert to JST (UTC+9)
+          const jst = new Date(now.getTime() + 9 * 3600000);
+          const y = jst.getUTCFullYear();
+          const m = jst.getUTCMonth(); // 2 = March
+          const d = jst.getUTCDate();
+
+          if (m === 2 && d === 22) {
+            scdBox.classList.add('is-birthday');
+            if (scdLbl) scdLbl.textContent = `🎂 HAPPY BIRTHDAY & ${y - 2018}TH ANNIVERSARY SUI-CHAN!! ☄️`;
+            if (scdD) scdD.textContent = '00';
+            if (scdH) scdH.textContent = '00';
+            if (scdM) scdM.textContent = '00';
+            if (scdS) scdS.textContent = '00';
+            if (!scdBox.dataset.celebrated) {
+              scdBox.dataset.celebrated = '1';
+              setTimeout(() => window.launchSuiseiFireworks?.(window.innerWidth / 2, 220, 6), 500);
+            }
+            return;
+          }
+
+          let targetYear = y;
+          const targetThisYear = Date.UTC(y, 2, 22, -9, 0, 0);
+          if (now.getTime() >= targetThisYear) targetYear = y + 1;
+          const targetMs = Date.UTC(targetYear, 2, 22, -9, 0, 0);
+          const diff = Math.max(0, targetMs - now.getTime());
+          const days = Math.floor(diff / 86400000);
+          const hrs = Math.floor((diff % 86400000) / 3600000);
+          const mins = Math.floor((diff % 3600000) / 60000);
+          const secs = Math.floor((diff % 60000) / 1000);
+          if (scdLbl) scdLbl.textContent = `🎂 ${targetYear - 2018}th Anniversary · 03.22`;
+          if (scdD) scdD.textContent = String(days).padStart(2, '0');
+          if (scdH) scdH.textContent = String(hrs).padStart(2, '0');
+          if (scdM) scdM.textContent = String(mins).padStart(2, '0');
+          if (scdS) scdS.textContent = String(secs).padStart(2, '0');
+        }
+        tickCountdown();
+        clearInterval(bdayInterval);
+        bdayInterval = setInterval(tickCountdown, 1000);
+
+        /* ---- 1. Suisei-pedia 4-Tab Dossier ---- */
+        const pediaTabs = Array.from(document.querySelectorAll('#pedia-tabs .pedia-tab'));
+        const pediaPanes = Array.from(document.querySelectorAll('[data-pedia-pane]'));
+        pediaTabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            const target = tab.getAttribute('data-pedia-tab');
+            pediaTabs.forEach((t) => {
+              const on = t === tab;
+              t.classList.toggle('active', on);
+              t.setAttribute('aria-selected', String(on));
+            });
+            pediaPanes.forEach((p) => {
+              const match = p.getAttribute('data-pedia-pane') === target;
+              p.hidden = !match;
+              p.classList.toggle('active', match);
+            });
+            window.suiseiSfx?.play('tab');
+          });
+        });
+
+        document.querySelectorAll('[data-play-vid]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            const vid = btn.getAttribute('data-play-vid');
+            const title = btn.getAttribute('data-play-title');
+            if (vid) window.suiseiDeck?.playById?.(vid, title);
+            window.suiseiAchievements?.unlock('music-lover');
+            window.burstSparklesAt?.(e.clientX, e.clientY, 16);
+            window.suiseiSfx?.play('pop');
+          });
+        });
+
+        // Dictionary live filter
+        const dictSearch = document.getElementById('dict-search');
+        const dictCards = Array.from(document.querySelectorAll('#dict-grid .dict-card'));
+        const dictCnt = document.getElementById('dict-cnt');
+        dictSearch?.addEventListener('input', () => {
+          const q = (dictSearch.value || '').trim().toLowerCase();
+          let shown = 0;
+          dictCards.forEach((c) => {
+            const ok = !q || (c.getAttribute('data-dict-hay') || '').includes(q);
+            c.style.display = ok ? '' : 'none';
+            if (ok) shown++;
+          });
+          if (dictCnt) dictCnt.textContent = `${shown} ${shown === 1 ? 'entry' : 'entries'}`;
+        });
+
+        /* ---- 2. Wardrobe & Soundboard ---- */
         const img = document.getElementById('shrine-outfit-img');
         const nameEl = document.getElementById('shrine-outfit-name');
         const eraEl = document.getElementById('shrine-outfit-era');
@@ -478,7 +710,6 @@ const shrineBootJson = safeJsonForHtml({
           window.suiseiSfx?.play('model');
         });
 
-        // Soundboard buttons
         document.querySelectorAll('#shrine-soundboard .sb-btn').forEach((btn) => {
           btn.addEventListener('click', (e) => {
             const sfx = btn.getAttribute('data-sfx') || 'chime';
@@ -490,21 +721,314 @@ const shrineBootJson = safeJsonForHtml({
           });
         });
 
-        // Vinyl cards
-        document.querySelectorAll('.vinyl-card').forEach((card) => {
+        /* ---- 3. Full Discography Vault Drawer ---- */
+        const vaultDrawer = document.getElementById('vault-drawer');
+        const vdEra = document.getElementById('vd-era');
+        const vdMeta = document.getElementById('vd-meta');
+        const vdTitle = document.getElementById('vd-title');
+        const vdSummary = document.getElementById('vd-summary');
+        const vdPlayLead = document.getElementById('vd-play-lead');
+        const vdList = document.getElementById('vd-tracklist');
+        const vaultCards = Array.from(document.querySelectorAll('#vault-vinyl-grid .vinyl-card'));
+        let activeVaultIdx = 0;
+
+        function renderVaultAlbum(idx, autoplay = false) {
+          const alb = ALBUM_VAULT[idx];
+          if (!alb || !vdList) return;
+          activeVaultIdx = idx;
+          vaultCards.forEach((c, i) => {
+            c.classList.toggle('is-selected', i === idx);
+            c.classList.toggle('spinning', autoplay && i === idx);
+          });
+          if (vaultDrawer) vaultDrawer.style.setProperty('--alb-accent', alb.accent);
+          if (vdEra) vdEra.textContent = alb.era;
+          if (vdMeta) vdMeta.textContent = `${alb.releaseDate} · ${alb.label}`;
+          if (vdTitle) vdTitle.textContent = alb.album;
+          if (vdSummary) vdSummary.textContent = alb.summary;
+
+          vdList.textContent = '';
+          alb.tracks.forEach((tr) => {
+            const li = document.createElement('li');
+            li.className = 'vd-track-row';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'vd-track-btn';
+            const num = document.createElement('span');
+            num.className = 'vd-num';
+            num.textContent = String(tr.no).padStart(2, '0');
+            const name = document.createElement('span');
+            name.className = 'vd-name';
+            name.textContent = tr.title;
+            const cred = document.createElement('span');
+            cred.className = 'vd-credit';
+            cred.textContent = tr.credit;
+            const play = document.createElement('span');
+            play.className = 'vd-play-ic';
+            play.textContent = '▶';
+            btn.append(num, name, cred, play);
+            btn.addEventListener('click', (e) => {
+              vdList.querySelectorAll('.vd-track-btn').forEach((b) => b.classList.remove('playing'));
+              btn.classList.add('playing');
+              vaultCards.forEach((c, i) => c.classList.toggle('spinning', i === idx));
+              window.suiseiDeck?.playById?.(tr.vid, `${tr.title} — ${alb.album}`);
+              window.suiseiAchievements?.unlock('music-lover');
+              window.burstSparklesAt?.(e.clientX, e.clientY, 16);
+              window.suiseiSfx?.play('tab');
+            });
+            li.appendChild(btn);
+            vdList.appendChild(li);
+          });
+        }
+
+        vaultCards.forEach((card) => {
           card.addEventListener('click', (e) => {
-            const vid = card.getAttribute('data-vinyl-vid');
-            const title = card.getAttribute('data-vinyl-title');
-            document.querySelectorAll('.vinyl-card').forEach((c) => c.classList.remove('spinning'));
-            card.classList.add('spinning');
-            if (vid) window.suiseiDeck?.playById?.(vid, title);
-            window.suiseiAchievements?.unlock('music-lover');
-            window.burstSparklesAt?.(e.clientX, e.clientY, 22);
+            const idx = Number(card.getAttribute('data-vault-idx') || 0);
+            renderVaultAlbum(idx, false);
+            window.burstSparklesAt?.(e.clientX, e.clientY, 16);
             window.suiseiSfx?.play('tab');
           });
         });
 
-        // Omikuji Fortune Gacha + Daily CTF Quest
+        vdPlayLead?.addEventListener('click', (e) => {
+          const alb = ALBUM_VAULT[activeVaultIdx];
+          const lead = alb?.tracks?.find((t) => t.vid === alb.coverVid) || alb?.tracks?.[0];
+          if (!lead) return;
+          vaultCards.forEach((c, i) => c.classList.toggle('spinning', i === activeVaultIdx));
+          window.suiseiDeck?.playById?.(lead.vid, `${lead.title} — ${alb.album}`);
+          window.suiseiAchievements?.unlock('music-lover');
+          window.burstSparklesAt?.(e.clientX, e.clientY, 20);
+          window.suiseiSfx?.play('pop');
+        });
+        renderVaultAlbum(0, false);
+
+        /* ---- 4. Hoshiyomi Trivia & Intro Song Quiz Arena ---- */
+        const qzModeTabs = Array.from(document.querySelectorAll('[data-qz-mode]'));
+        const qzTriviaPanel = document.getElementById('qz-trivia-panel');
+        const qzIntroPanel = document.getElementById('qz-intro-panel');
+        qzModeTabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            const mode = tab.getAttribute('data-qz-mode');
+            qzModeTabs.forEach((t) => {
+              const on = t === tab;
+              t.classList.toggle('active', on);
+              t.setAttribute('aria-selected', String(on));
+            });
+            if (qzTriviaPanel) qzTriviaPanel.hidden = mode !== 'trivia';
+            if (qzIntroPanel) qzIntroPanel.hidden = mode !== 'intro';
+            window.suiseiSfx?.play('tab');
+          });
+        });
+
+        // 4A. Trivia 10Q Engine
+        const qzProg = document.getElementById('qz-prog');
+        const qzScoreEl = document.getElementById('qz-score');
+        const qzStreakEl = document.getElementById('qz-streak');
+        const qzBarFill = document.getElementById('qz-bar-fill');
+        const qzActiveBox = document.getElementById('qz-active-box');
+        const qzResultBox = document.getElementById('qz-result');
+        const qzQuestionEl = document.getElementById('qz-question');
+        const qzOptionsEl = document.getElementById('qz-options');
+        const qzExplainEl = document.getElementById('qz-explain');
+        const qzNextBtn = document.getElementById('qz-next-btn');
+        const qzRestartBtn = document.getElementById('qz-restart-btn');
+        const qzPlayAgain = document.getElementById('qz-play-again');
+
+        let qzDeck = [];
+        let qzIdx = 0;
+        let qzScore = 0;
+        let qzStreak = 0;
+        let qzLocked = false;
+
+        function startTrivia() {
+          if (!QUIZ_QS.length) return;
+          qzDeck = QUIZ_QS.slice().sort(() => Math.random() - 0.5).slice(0, 10);
+          qzIdx = 0;
+          qzScore = 0;
+          qzStreak = 0;
+          if (qzActiveBox) qzActiveBox.hidden = false;
+          if (qzResultBox) qzResultBox.hidden = true;
+          renderTriviaQuestion();
+        }
+
+        function renderTriviaQuestion() {
+          const item = qzDeck[qzIdx];
+          if (!item) return;
+          qzLocked = false;
+          if (qzProg) qzProg.textContent = `Question ${qzIdx + 1} / ${qzDeck.length}`;
+          if (qzScoreEl) qzScoreEl.textContent = String(qzScore);
+          if (qzStreakEl) qzStreakEl.textContent = String(qzStreak);
+          if (qzBarFill) qzBarFill.style.width = `${(qzIdx / qzDeck.length) * 100}%`;
+          if (qzQuestionEl) qzQuestionEl.textContent = item.q;
+          if (qzExplainEl) qzExplainEl.hidden = true;
+          if (qzNextBtn) qzNextBtn.hidden = true;
+
+          if (qzOptionsEl) {
+            qzOptionsEl.textContent = '';
+            item.options.forEach((opt, optIdx) => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'qz-opt';
+              const tag = document.createElement('span');
+              tag.className = 'qz-opt-k';
+              tag.textContent = ['A', 'B', 'C', 'D'][optIdx] || String(optIdx + 1);
+              const txt = document.createElement('span');
+              txt.textContent = opt;
+              b.append(tag, txt);
+              b.addEventListener('click', (e) => {
+                if (qzLocked) return;
+                qzLocked = true;
+                const right = optIdx === item.answer;
+                const allBtns = Array.from(qzOptionsEl.querySelectorAll('.qz-opt'));
+                allBtns.forEach((ob, i) => {
+                  ob.disabled = true;
+                  if (i === item.answer) ob.classList.add('is-correct');
+                  else if (i === optIdx && !right) ob.classList.add('is-wrong');
+                });
+                if (right) {
+                  qzScore++;
+                  qzStreak++;
+                  window.burstSparklesAt?.(e.clientX, e.clientY, 18);
+                  window.suiseiSfx?.play('pop');
+                } else {
+                  qzStreak = 0;
+                  window.suiseiSfx?.play('unpop');
+                }
+                if (qzScoreEl) qzScoreEl.textContent = String(qzScore);
+                if (qzStreakEl) qzStreakEl.textContent = String(qzStreak);
+                if (qzExplainEl) {
+                  qzExplainEl.textContent = `${right ? '✓ Stellar!! ' : '✕ Almost! '}${item.explain}`;
+                  qzExplainEl.className = `qz-explain ${right ? 'ok' : 'err'}`;
+                  qzExplainEl.hidden = false;
+                }
+                if (qzNextBtn) {
+                  qzNextBtn.textContent = qzIdx + 1 >= qzDeck.length ? 'See Final Rank 🏆' : 'Next Question →';
+                  qzNextBtn.hidden = false;
+                }
+              });
+              qzOptionsEl.appendChild(b);
+            });
+          }
+        }
+
+        function finishTrivia() {
+          if (qzActiveBox) qzActiveBox.hidden = true;
+          if (qzResultBox) qzResultBox.hidden = false;
+          if (qzBarFill) qzBarFill.style.width = '100%';
+          const rankBadge = document.getElementById('qz-rank-badge');
+          const resTitle = document.getElementById('qz-result-title');
+          const resSub = document.getElementById('qz-result-sub');
+
+          let rank = '🌟 New Stargazer';
+          let sub = 'Keep exploring Suisei-pedia above and try again!';
+          if (qzScore >= 9) {
+            rank = '☄️ TRUE HOSHIYOMI S+';
+            sub = 'Budokan front-row certified — Sui-chan wa kyou mo kawaii!!';
+            const r = qzResultBox?.getBoundingClientRect();
+            window.launchSuiseiFireworks?.(r ? r.left + r.width / 2 : window.innerWidth / 2, r ? r.top + 80 : 280, 6);
+            window.suiseiSfx?.play('celebrate');
+          } else if (qzScore >= 7) {
+            rank = '🎤 BUDOKAN VIP (A)';
+            sub = 'Impressive knowledge! Almost a perfect comet sweep!';
+            window.suiseiSfx?.play('ssr');
+          } else if (qzScore >= 4) {
+            rank = '💙 COMET CHASER (B)';
+            sub = 'Solid Stargazer — spin a few more albums in the Vault!';
+          }
+          if (rankBadge) rankBadge.textContent = rank;
+          if (resTitle) resTitle.textContent = `${qzScore} / ${qzDeck.length} Correct`;
+          if (resSub) resSub.textContent = sub;
+        }
+
+        qzNextBtn?.addEventListener('click', () => {
+          qzIdx++;
+          if (qzIdx >= qzDeck.length) finishTrivia();
+          else renderTriviaQuestion();
+        });
+        qzRestartBtn?.addEventListener('click', startTrivia);
+        qzPlayAgain?.addEventListener('click', startTrivia);
+        startTrivia();
+
+        // 4B. Intro Song Quiz Engine
+        const qziRoundEl = document.getElementById('qzi-round');
+        const qziScoreEl = document.getElementById('qzi-score');
+        const qziComboEl = document.getElementById('qzi-combo');
+        const qziDisc = document.getElementById('qzi-disc');
+        const qziStatus = document.getElementById('qzi-status');
+        const qziPlayBtn = document.getElementById('qzi-play-btn');
+        const qziOptsEl = document.getElementById('qzi-options');
+        const qziFeedback = document.getElementById('qzi-feedback');
+
+        let qziRound = 0;
+        let qziScore = 0;
+        let qziCombo = 0;
+        let qziTarget = null;
+        let qziAnswered = false;
+
+        function nextIntroRound() {
+          if (INTRO_POOL.length < 4) return;
+          qziRound++;
+          qziAnswered = false;
+          const shuffled = INTRO_POOL.slice().sort(() => Math.random() - 0.5);
+          qziTarget = shuffled[0];
+          const choices = shuffled.slice(0, 4).sort(() => Math.random() - 0.5);
+
+          if (qziRoundEl) qziRoundEl.textContent = `Round ${qziRound} · Guess the Suisei Track!`;
+          if (qziStatus) qziStatus.textContent = '🎵 Now playing Mystery Track… Listen closely!';
+          if (qziDisc) qziDisc.classList.add('spinning');
+          if (qziFeedback) qziFeedback.hidden = true;
+          if (qziPlayBtn) qziPlayBtn.textContent = '↻ Replay / Skip';
+
+          window.suiseiDeck?.playById?.(qziTarget.vid, '🎵 ??? Mystery Suisei Track');
+
+          if (qziOptsEl) {
+            qziOptsEl.textContent = '';
+            choices.forEach((ch, idx) => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'qz-opt';
+              const tag = document.createElement('span');
+              tag.className = 'qz-opt-k';
+              tag.textContent = ['A', 'B', 'C', 'D'][idx];
+              const txt = document.createElement('span');
+              txt.textContent = ch.title;
+              b.append(tag, txt);
+              b.addEventListener('click', (e) => {
+                if (qziAnswered) return;
+                qziAnswered = true;
+                const right = ch.vid === qziTarget.vid;
+                Array.from(qziOptsEl.querySelectorAll('.qz-opt')).forEach((ob, i) => {
+                  ob.disabled = true;
+                  if (choices[i].vid === qziTarget.vid) ob.classList.add('is-correct');
+                  else if (i === idx && !right) ob.classList.add('is-wrong');
+                });
+                if (right) {
+                  qziCombo++;
+                  qziScore += 100 + qziCombo * 25;
+                  window.burstSparklesAt?.(e.clientX, e.clientY, 20);
+                  window.suiseiSfx?.play('celebrate');
+                } else {
+                  qziCombo = 0;
+                  window.suiseiSfx?.play('unpop');
+                }
+                if (qziScoreEl) qziScoreEl.textContent = String(qziScore);
+                if (qziComboEl) qziComboEl.textContent = String(qziCombo);
+                if (qziStatus) qziStatus.textContent = `Answer: ${qziTarget.title} (${qziTarget.album})`;
+                if (qziFeedback) {
+                  qziFeedback.textContent = right
+                    ? `✓ Spot on!! It’s “${qziTarget.title}” from ${qziTarget.album}!`
+                    : `✕ That track was “${qziTarget.title}” (${qziTarget.album}).`;
+                  qziFeedback.className = `qz-explain ${right ? 'ok' : 'err'}`;
+                  qziFeedback.hidden = false;
+                }
+                if (qziPlayBtn) qziPlayBtn.textContent = '▶ Next Mystery Track →';
+              });
+              qziOptsEl.appendChild(b);
+            });
+          }
+        }
+        qziPlayBtn?.addEventListener('click', nextIntroRound);
+
+        /* ---- 5. Omikuji Fortune Gacha + Daily CTF Quest ---- */
         let lastIdx = 0;
         const drawBtn = document.getElementById('omikuji-draw-btn');
         const playBtn = document.getElementById('omikuji-play-btn');
@@ -559,8 +1083,7 @@ const shrineBootJson = safeJsonForHtml({
           window.burstSparklesAt?.(e.clientX, e.clientY, 16);
         });
 
-        // Interactive Suisei-pedia Encyclopedia Modal (Timeline Milestones & Solo Live Concerts)
-        // Portal modal to document.body so backdrop-filter on <main> never traps position:fixed!
+        /* ---- 6. Interactive Suisei-pedia Encyclopedia Modal (Portaled to <body>) ---- */
         const wikiModal = document.querySelector('main #suisei-wiki-modal') || document.getElementById('suisei-wiki-modal');
         if (wikiModal && wikiModal.parentElement !== document.body) {
           document.querySelectorAll('body > #suisei-wiki-modal').forEach((old) => {
@@ -725,6 +1248,7 @@ const shrineBootJson = safeJsonForHtml({
       if (!window.__suiShrineBound) {
         window.__suiShrineBound = true;
         document.addEventListener('astro:before-swap', () => {
+          clearInterval(bdayInterval);
           document.querySelectorAll('body > #suisei-wiki-modal').forEach((el) => el.remove());
           document.body.classList.remove('modal-open');
         });

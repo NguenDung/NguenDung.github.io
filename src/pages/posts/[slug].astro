@@ -98,6 +98,16 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
               ○ Mark Solved
             </button>
           )}
+          <button
+            type="button"
+            class="post-bm-btn"
+            id="post-bookmark-btn"
+            data-bookmark-slug={post.data.slug}
+            aria-pressed="false"
+            title="Save this post to your Read Later list (synced via Cloud Sync)"
+          >
+            ☆ Save
+          </button>
           <button type="button" class="post-tool-btn" id="post-toolbox-btn" title="Open CTF Swiss-Army Toolbox (Alt+T)">🧰</button>
           <button type="button" class="post-tool-btn" id="prose-font-dec" aria-label="Decrease font size" title="Smaller text">A-</button>
           <button type="button" class="post-tool-btn" id="prose-font-inc" aria-label="Increase font size" title="Larger text">A+</button>

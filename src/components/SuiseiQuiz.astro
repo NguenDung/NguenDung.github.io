@@ -1,0 +1,65 @@
+---
+// Interactive Hoshiyomi Trivia (10 Questions) + Intro Song Quiz Mini-Game
+---
+<section class="section-block animate-in" id="hoshiyomi-quiz" style="--delay: 98ms;">
+  <div class="section-header">
+    <h2>🧠 Hoshiyomi Quiz Arena</h2>
+    <div class="quiz-mode-tabs" role="tablist" aria-label="Quiz mode">
+      <button type="button" class="qz-tab active" data-qz-mode="trivia" role="tab" aria-selected="true">📝 Trivia (10Q)</button>
+      <button type="button" class="qz-tab" data-qz-mode="intro" role="tab" aria-selected="false">🎵 Intro Song Quiz</button>
+    </div>
+  </div>
+
+  <!-- MODE 1: HOSHIYOMI TRIVIA -->
+  <div class="quiz-shell holo-card" id="qz-trivia-panel">
+    <div class="qz-top">
+      <span class="qz-prog" id="qz-prog">Question 1 / 10</span>
+      <div class="qz-stats">
+        <span class="qz-pill gold">Score <b id="qz-score">0</b></span>
+        <span class="qz-pill cyan">Streak <b id="qz-streak">0</b></span>
+      </div>
+    </div>
+
+    <div class="qz-bar-track"><div class="qz-bar-fill" id="qz-bar-fill"></div></div>
+
+    <div id="qz-active-box">
+      <h3 class="qz-question" id="qz-question">Ready to prove your Hoshiyomi power level?</h3>
+      <div class="qz-options" id="qz-options"></div>
+      <div class="qz-explain" id="qz-explain" hidden></div>
+      <div class="qz-foot">
+        <button type="button" class="tet-btn primary" id="qz-next-btn" hidden>Next Question →</button>
+        <button type="button" class="tet-btn" id="qz-restart-btn">↻ New 10Q Run</button>
+      </div>
+    </div>
+
+    <div class="qz-result" id="qz-result" hidden>
+      <div class="qz-rank-badge" id="qz-rank-badge">☄️ TRUE HOSHIYOMI S+</div>
+      <h3 id="qz-result-title">10 / 10 Perfect!!</h3>
+      <p id="qz-result-sub"></p>
+      <button type="button" class="tet-btn primary" id="qz-play-again">✨ Play Again</button>
+    </div>
+  </div>
+
+  <!-- MODE 2: INTRO SONG QUIZ (Plays verified Suisei song on Music Deck!) -->
+  <div class="quiz-shell holo-card" id="qz-intro-panel" hidden>
+    <div class="qz-top">
+      <span class="qz-prog" id="qzi-round">Round 1 · Guess the Suisei Track!</span>
+      <div class="qz-stats">
+        <span class="qz-pill gold">Score <b id="qzi-score">0</b></span>
+        <span class="qz-pill pink">Combo <b id="qzi-combo">0</b></span>
+      </div>
+    </div>
+
+    <div class="qzi-stage">
+      <div class="qzi-disc" id="qzi-disc" aria-hidden="true">💿</div>
+      <div class="qzi-copy">
+        <strong id="qzi-status">Press Play Mystery Track to start listening!</strong>
+        <span id="qzi-hint">Plays directly on the Suisei Music Deck — pick the matching song title below.</span>
+      </div>
+      <button type="button" class="tet-btn primary" id="qzi-play-btn">▶ Play Mystery Track</button>
+    </div>
+
+    <div class="qz-options" id="qzi-options"></div>
+    <div class="qz-explain" id="qzi-feedback" hidden></div>
+  </div>
+</section>
