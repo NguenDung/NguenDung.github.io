@@ -164,6 +164,9 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
         <span class="deck-total">{totalSongs}</span>
       </div>
       <div class="deck-ctrls" id="deck-ctrls">
+        <button type="button" class="deck-ic deck-repeat" id="deck-repeat" title="Repeat 1 song: OFF" aria-label="Repeat 1 song" aria-pressed="false">
+          🔁
+        </button>
         <button type="button" class="deck-ic" id="deck-shuffle" title="Shuffle Suisei song" aria-label="Shuffle song">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
         </button>
@@ -210,6 +213,12 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
         <span class="eq-bars" id="deck-eq" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="now-title" id="deck-now-title">{firstTrack?.title ?? 'Hoshimachi Suisei'}</span>
       </div>
+
+      <button type="button" class="upnext-bar" id="deck-upnext-btn" title="Click to play Up Next track">
+        <span class="upnext-lbl" id="deck-upnext-lbl">NEXT</span>
+        <span class="upnext-title" id="deck-upnext-title">Loading…</span>
+        <span class="upnext-go" aria-hidden="true">⏭</span>
+      </button>
 
       <div class="deck-search-wrap">
         <svg class="deck-search-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -1171,10 +1180,13 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
 
     const SPOTIFY_SRC = 'https://open.spotify.com/embed/playlist/4ko0VggVCeSzyeJiEsuRC0?utm_source=generator&theme=0';
     const LIKE_KEY = 'sui-liked-v1';
+    const REPEAT_KEY = 'sui-repeat-one-v1';
     let likedIds = new Set();
+    let repeatOne = false;
     try {
       const saved = JSON.parse(localStorage.getItem(LIKE_KEY) || '[]');
       if (Array.isArray(saved)) likedIds = new Set(saved);
+      repeatOne = localStorage.getItem(REPEAT_KEY) === '1';
     } catch {}
 
     function saveLikes() {
@@ -1301,8 +1313,45 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       renderSongList();
     }
 
+    function getNextTrack() {
+      const list = getCurrentList();
+      if (!list.length) return currentTrack || null;
+      if (repeatOne && currentTrack) return currentTrack;
+      const idx = list.findIndex((t) => currentTrack && t.id === currentTrack.id);
+      const nextIdx = idx < 0 ? 0 : (idx + 1) % list.length;
+      return list[nextIdx] || null;
+    }
+
+    function syncRepeatAndUpNextUI() {
+      const nextTr = getNextTrack();
+      const upLbl = document.getElementById('deck-upnext-lbl');
+      const upTitle = document.getElementById('deck-upnext-title');
+      if (upLbl) upLbl.textContent = repeatOne ? 'LOOP 1' : 'UP NEXT';
+      if (upTitle) upTitle.textContent = nextTr ? nextTr.title : '—';
+
+      const deckRep = document.getElementById('deck-repeat');
+      const dockRep = document.getElementById('dock-repeat-btn');
+      [deckRep, dockRep].forEach((btn) => {
+        if (!btn) return;
+        btn.classList.toggle('is-active', repeatOne);
+        btn.setAttribute('aria-pressed', String(repeatOne));
+        btn.textContent = repeatOne ? '🔂' : '🔁';
+        btn.title = repeatOne ? 'Repeat 1 song: ON (click to disable)' : 'Repeat 1 song: OFF (click to loop track)';
+      });
+    }
+
+    function toggleRepeatOne() {
+      repeatOne = !repeatOne;
+      try { localStorage.setItem(REPEAT_KEY, repeatOne ? '1' : '0'); } catch {}
+      syncRepeatAndUpNextUI();
+      syncBottomDock();
+      window.suiseiSfx?.play(repeatOne ? 'pop' : 'unpop');
+      return repeatOne;
+    }
+
     function syncBottomDock() {
       const dock = document.getElementById('suisei-music-dock');
+      syncRepeatAndUpNextUI();
       if (!dock) return;
       dock.classList.toggle('visible', isMounted && Boolean(currentTrack));
       if (!currentTrack) return;
@@ -1316,6 +1365,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       const miniEq = document.getElementById('dock-mini-eq');
       const dockViz = document.getElementById('dock-viz');
       const likeBtn = document.getElementById('dock-like-btn');
+      const nextTr = getNextTrack();
 
       if (thumb) {
         thumb.src = currentTrack.thumb || `https://i.ytimg.com/vi/${currentTrack.id}/mqdefault.jpg`;
@@ -1323,7 +1373,14 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       }
       if (title) title.textContent = currentTrack.title;
       if (miniTitle) miniTitle.textContent = currentTrack.title;
-      if (sub) sub.textContent = `${currentTrack.plLabel || 'Suisei Music'} · ${isPaused ? 'Paused' : 'Playing'}`;
+      if (sub) {
+        const upHint = repeatOne
+          ? '🔂 Looping 1'
+          : nextTr && nextTr.id !== currentTrack.id
+            ? `Next: ${nextTr.title}`
+            : currentTrack.plLabel || 'Suisei Music';
+        sub.textContent = `${isPaused ? 'Paused' : 'Playing'} · ${upHint}`;
+      }
       if (ppIc) ppIc.textContent = isPaused ? '▶' : '⏸';
       dockEq?.classList.toggle('playing', !isPaused);
       miniEq?.classList.toggle('playing', !isPaused);
@@ -1403,6 +1460,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       document.getElementById('dock-prev-btn')?.addEventListener('click', () => stepTrack(-1));
       document.getElementById('dock-next-btn')?.addEventListener('click', () => stepTrack(1));
       document.getElementById('dock-shuffle-btn')?.addEventListener('click', shuffleAny);
+      document.getElementById('dock-repeat-btn')?.addEventListener('click', toggleRepeatOne);
       document.getElementById('dock-like-btn')?.addEventListener('click', (e) => {
         if (currentTrack) toggleLikeTrack(currentTrack.id, e);
       });
@@ -1448,6 +1506,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
     }
 
     function renderSongList() {
+      syncRepeatAndUpNextUI();
       if (!songListEl) return;
       const items = getCurrentList();
       if (!items.length) {
@@ -1587,6 +1646,14 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
                 syncBottomDock();
                 renderSongList();
               } else if (ev.data === YTState.ENDED) {
+                if (repeatOne && ytPlayer && ytReady) {
+                  try {
+                    ytPlayer.seekTo(0, true);
+                    ytPlayer.playVideo();
+                    updateSeekVisual(0, ytPlayer.getDuration?.() || 0);
+                    return;
+                  } catch {}
+                }
                 // Auto-advance seamlessly to the next track in the current playlist!
                 stepTrack(1);
               }
@@ -1674,6 +1741,11 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
 
     document.getElementById('deck-prev')?.addEventListener('click', () => stepTrack(-1));
     document.getElementById('deck-next')?.addEventListener('click', () => stepTrack(1));
+    document.getElementById('deck-repeat')?.addEventListener('click', toggleRepeatOne);
+    document.getElementById('deck-upnext-btn')?.addEventListener('click', () => {
+      const nextTr = getNextTrack();
+      if (nextTr) playTrack(nextTr);
+    });
     document.getElementById('deck-shuffle')?.addEventListener('click', () => {
       const list = getCurrentList();
       if (!list.length) return;
@@ -1681,7 +1753,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
     });
     document.getElementById('deck-playall')?.addEventListener('click', playFullPlaylist);
 
-    window.suiseiDeck = { shuffle: shuffleAny, playTrack, playById, togglePlayPause };
+    window.suiseiDeck = { shuffle: shuffleAny, playTrack, playById, togglePlayPause, toggleRepeatOne, getNextTrack };
 
     // Initialize everything cleanly!
     if (likedCntEl) likedCntEl.textContent = String(likedIds.size);
@@ -1690,6 +1762,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
     renderHololive();
     renderCtfs();
     renderSongList();
+    syncRepeatAndUpNextUI();
     fetchLiveFeeds();
 
     document.addEventListener('DOMContentLoaded', () => {

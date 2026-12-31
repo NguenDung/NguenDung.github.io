@@ -9334,3 +9334,57 @@ body.modal-open #suisei-shimeji {
   background: linear-gradient(180deg, transparent, rgba(5, 11, 28, 0.96));
   pointer-events: none;
 }
+
+
+/* 9. Music Deck & Bottom Dock — Loop 1 Song & Up Next Bar */
+.deck-repeat.is-active,
+.dock-repeat.is-active {
+  border-color: var(--gold-bright) !important;
+  background: rgba(253, 224, 71, 0.2) !important;
+  color: var(--gold-bright) !important;
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.35);
+}
+.upnext-bar {
+  width: 100%;
+  margin: 0.32rem 0 0.48rem;
+  padding: 0.32rem 0.56rem;
+  border-radius: 0.56rem;
+  border: 1px dashed rgba(148, 197, 255, 0.22);
+  background: rgba(4, 10, 26, 0.68);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.upnext-bar:hover {
+  border-color: var(--gold-bright);
+  background: rgba(14, 28, 66, 0.8);
+  color: #fff;
+}
+.upnext-lbl {
+  padding: 0.08rem 0.38rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--blue-bright);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+}
+.upnext-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upnext-go {
+  font-size: 0.72rem;
+  color: var(--gold-bright);
+  flex-shrink: 0;
+}
