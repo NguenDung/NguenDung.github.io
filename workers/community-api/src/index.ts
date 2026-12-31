@@ -93,6 +93,12 @@ function isValidId(s: string): boolean {
   return /^[a-zA-Z0-9_-]{1,80}$/.test(s);
 }
 
+function isReservedOwnerName(name: string, env: Env): boolean {
+  const norm = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ownerNorm = (env.OWNER_NAME || 'SuiiKawaii').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return norm === ownerNorm || norm === 'suiikawaii' || norm === 'nguyentiendung';
+}
+
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160 && !/[\r\n]/.test(email);
 }
@@ -432,7 +438,9 @@ export default {
         const body = await readJsonLimited(req, 16 * 1024);
         const key = cleanStr(body.key, 24);
         const clientId = cleanStr(body.clientId, 64);
-        const actorName = cleanStr(body.actorName, 40) || 'A reader';
+        const admin = isAdminRequest(req, env);
+        const rawActor = cleanStr(body.actorName, 40) || 'A reader';
+        const actorName = admin ? (env.OWNER_NAME || 'SuiiKawaii') : (isReservedOwnerName(rawActor, env) ? 'A reader' : rawActor);
         const postTitle = cleanStr(body.postTitle, 140) || slug;
 
         if (!VALID_POST_REACTIONS.has(key) || !clientId) {
@@ -512,7 +520,8 @@ export default {
         const admin = isAdminRequest(req, env);
         const authorName = admin ? env.OWNER_NAME || 'SuiiKawaii' : cleanStr(payload.authorName, 48);
         const authorEmail = cleanStr(payload.authorEmail, 160);
-        const clientId = cleanStr(payload.clientId, 64) || crypto.randomUUID();
+        const rawCid = cleanStr(payload.clientId, 64);
+        const clientId = rawCid.length >= 16 && /^[a-zA-Z0-9_-]+$/.test(rawCid) ? rawCid : crypto.randomUUID();
         const postTitle = cleanStr(payload.postTitle, 140) || slug;
         const parentId = cleanStr(payload.parentId, 64) || null;
         const replyToId = cleanStr(payload.replyToId, 64) || parentId;
@@ -522,6 +531,9 @@ export default {
 
         if (!authorName || authorName.length < 1) {
           return json(req, { error: 'Please enter your name' }, 400);
+        }
+        if (!admin && isReservedOwnerName(authorName, env)) {
+          return json(req, { error: 'That name is reserved for the blog author — unlock 🔑 Author or choose another name.' }, 403);
         }
         if (!text && !media.url) {
           return json(req, { error: 'Write a comment or attach a GIF/image' }, 400);
@@ -668,7 +680,9 @@ export default {
 
         const payload = await readJsonLimited(req, 16 * 1024);
         const clientId = cleanStr(payload.clientId, 64);
-        const actorName = cleanStr(payload.actorName, 40) || 'Someone';
+        const admin = isAdminRequest(req, env);
+        const rawActor = cleanStr(payload.actorName, 40) || 'Someone';
+        const actorName = admin ? (env.OWNER_NAME || 'SuiiKawaii') : (isReservedOwnerName(rawActor, env) ? 'Someone' : rawActor);
         const reqKey = cleanStr(payload.reactionKey, 16) || 'like';
         const key = VALID_CMT_REACTIONS.has(reqKey) ? reqKey : 'like';
         if (!clientId) return json(req, { error: 'Missing clientId' }, 400);
@@ -762,7 +776,12 @@ export default {
             return json(req, { error: 'Unauthorized' }, 401);
           }
         }
-        await env.DB.prepare('DELETE FROM comments WHERE id = ? OR parent_id = ?').bind(commentId, commentId).run();
+        // Clean up comment, its child replies, and any orphaned likes / notifications
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM comment_likes WHERE comment_id = ? OR comment_id IN (SELECT id FROM comments WHERE parent_id = ?)').bind(commentId, commentId),
+          env.DB.prepare('DELETE FROM notifications WHERE comment_id = ? OR comment_id IN (SELECT id FROM comments WHERE parent_id = ?)').bind(commentId, commentId),
+          env.DB.prepare('DELETE FROM comments WHERE id = ? OR parent_id = ?').bind(commentId, commentId),
+        ]);
         return json(req, { ok: true });
       }
 

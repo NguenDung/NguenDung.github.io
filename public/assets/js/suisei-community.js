@@ -147,16 +147,25 @@
     return (document.body?.getAttribute('data-community-api') || '').replace(/\/+$/, '');
   }
 
+  let memClientId = '';
+  function makeSecureClientId() {
+    if (crypto?.randomUUID) return crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
   function getClientId() {
     try {
       let id = localStorage.getItem(CLIENT_ID_KEY);
-      if (!id) {
-        id = crypto?.randomUUID?.() || `u-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      if (!id || id.length < 16) {
+        id = makeSecureClientId();
         localStorage.setItem(CLIENT_ID_KEY, id);
       }
       return id;
     } catch {
-      return 'anon-client';
+      if (!memClientId) memClientId = makeSecureClientId();
+      return memClientId;
     }
   }
 
@@ -392,9 +401,12 @@
       const actorName = getAdminKey() ? 'SuiiKawaii' : (prof.name || 'A reader');
 
       if (base) {
+        const headers = { 'Content-Type': 'application/json' };
+        const adminKey = getAdminKey();
+        if (adminKey) headers['X-Admin-Key'] = adminKey;
         const res = await fetch(`${base}/api/posts/${encodeURIComponent(slug)}/react`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ key, clientId, actorName, postTitle }),
         });
         if (!res.ok) throw new Error('Failed to react');
@@ -528,9 +540,12 @@
       const actorName = getAdminKey() ? 'SuiiKawaii' : (prof.name || 'Someone');
 
       if (base) {
+        const headers = { 'Content-Type': 'application/json' };
+        const adminKey = getAdminKey();
+        if (adminKey) headers['X-Admin-Key'] = adminKey;
         const res = await fetch(`${base}/api/comments/${encodeURIComponent(commentId)}/like`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ clientId, actorName, reactionKey }),
         });
         if (!res.ok) throw new Error('Failed to react to comment');
