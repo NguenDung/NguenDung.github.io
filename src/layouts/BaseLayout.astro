@@ -50,7 +50,7 @@ function isActive(href: string) {
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content={`default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; connect-src 'self' https://api.giphy.com https://api.otakugifs.xyz https://*.goatcounter.com https://*.workers.dev${SITE.communityApiUrl ? ` ${new URL(SITE.communityApiUrl).origin}` : ''}; object-src 'none'; base-uri 'self'; form-action 'self' https://api.follow.it;`}
+      content={`default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://gc.zgo.at; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; connect-src 'self' https://api.giphy.com https://api.otakugifs.xyz https://*.goatcounter.com https://*.workers.dev${SITE.communityApiUrl ? ` ${new URL(SITE.communityApiUrl).origin}` : ''}; object-src 'none'; base-uri 'self'; form-action 'self' https://api.follow.it https://follow.it;`}
     />
 
     <!-- Astro SPA ClientRouter keeps RightSidebar music playing across EVERY page transition! -->
@@ -167,6 +167,12 @@ function isActive(href: string) {
                 <div class="notif-list" id="notif-list">
                   <div class="notif-empty">Loading…</div>
                 </div>
+                <div class="notif-email-bar">
+                  <button type="button" class="notif-email-cta" id="notif-email-cta">
+                    <span>✉ Email alerts for new posts</span>
+                    <span class="notif-email-pill">Subscribe ☄️</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -262,17 +268,33 @@ function isActive(href: string) {
               <span>☄️ Oshi Notes</span>
             </div>
 
-            <form class="sub-form sub-pill-form" id="sub-email-form" novalidate>
+            <form
+              class="sub-form sub-pill-form"
+              id="sub-email-form"
+              action={SITE.followItAction}
+              method="POST"
+              target="_blank"
+              rel="noopener"
+              novalidate
+            >
               <label for="sub-email" class="sr-only">Email address</label>
-              <input id="sub-email" name="email" type="email" placeholder="you@example.com" required />
+              <input
+                id="sub-email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                inputmode="email"
+                placeholder="you@example.com"
+                required
+              />
               <button type="submit" class="submit-btn" id="sub-submit-btn">Subscribe ☄️</button>
             </form>
 
             <div class="sub-celebrate-box" id="sub-celebrate-box" hidden>
               <img class="sub-celeb-gif" src="/assets/images/advice/suihi.gif" alt="Suisei cheering" loading="lazy" />
               <div class="sub-celeb-copy">
-                <strong>Subscribed! Otsumachi!! 💙☄️</strong>
-                <span id="sub-celeb-email">You're on the list for new posts.</span>
+                <strong>Almost done! Confirm on follow.it 💙☄️</strong>
+                <span id="sub-celeb-email">Check the follow.it tab &amp; your inbox to activate alerts.</span>
               </div>
               <button type="button" class="sub-firework-btn" id="sub-firework-again" title="More fireworks!">🎆</button>
             </div>
@@ -281,16 +303,24 @@ function isActive(href: string) {
               <img class="sub-celeb-gif" src="/assets/wah.gif" alt="Suisei waving goodbye" loading="lazy" />
               <div class="sub-celeb-copy">
                 <strong>See you under the stars again 💙</strong>
-                <span id="sub-farewell-email">Unsubscribed cleanly. Come back anytime!</span>
+                <span id="sub-farewell-email">Manage or cancel your alert in the follow.it tab.</span>
               </div>
+              <a
+                class="sub-firework-btn farewell"
+                href="https://follow.it/suiikawaii?action=manage"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Manage ↗
+              </a>
             </div>
 
             <div class="sub-foot">
-              <span>Direct Email</span>
+              <span>Email Alerts</span>
               <div class="sub-foot-links">
-                <button type="button" class="sub-unsub-btn" id="sub-unsub-btn">Unsubscribe</button>
+                <button type="button" class="sub-unsub-btn" id="sub-unsub-btn">Manage / Unsubscribe</button>
                 <span class="foot-sep">·</span>
-                <a href="/rss.xml" target="_blank" rel="noopener noreferrer">RSS ↗</a>
+                <a href="/feed.xml" target="_blank" rel="noopener noreferrer">RSS ↗</a>
                 <span class="foot-sep">·</span>
                 <a href="https://follow.it/suiikawaii" target="_blank" rel="noopener noreferrer">follow.it ↗</a>
               </div>
@@ -616,66 +646,68 @@ function isActive(href: string) {
           }
           if (subForm && !subForm.dataset.bound) {
             subForm.dataset.bound = '1';
-            subForm.addEventListener('submit', async (e) => {
-              e.preventDefault();
+            subForm.addEventListener('submit', (e) => {
               const entered = (subEmailInput?.value || '').trim().toLowerCase();
               if (!entered || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entered)) {
+                e.preventDefault();
                 subEmailInput?.focus();
                 subEmailInput?.setAttribute('placeholder', 'Please enter a valid email…');
                 window.suiseiSfx?.play('unpop');
                 return;
               }
-              if (subSubmitBtn) { subSubmitBtn.disabled = true; subSubmitBtn.textContent = 'Joining…'; }
-              try {
-                const res = await window.suiseiCommunity?.subscribe(entered);
-                try { localStorage.setItem(SUB_EMAIL_KEY, entered); } catch {}
-                subDialog?.classList.remove('is-farewell');
-                subDialog?.classList.add('is-celebrating');
-                if (subFarewell) subFarewell.hidden = true;
-                if (subCeleb) subCeleb.hidden = false;
-                if (subCelebEmail) {
-                  subCelebEmail.textContent = res?.mode === 'local'
-                    ? `${entered} is subscribed!`
-                    : `${entered} is subscribed — welcome email sent!`;
-                }
-                if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_01.png';
-                if (subAva) subAva.src = '/assets/wink.gif';
-                const rect = subDialog?.getBoundingClientRect();
-                const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-                const cy = rect ? rect.top + rect.height * 0.35 : window.innerHeight * 0.35;
-                window.launchSuiseiFireworks?.(cx, cy, 7);
-                window.suiseiSfx?.play('celebrate');
-              } catch (err) {
-                if (subCeleb) subCeleb.hidden = true;
-                if (subFarewell) subFarewell.hidden = false;
-                if (subFarewellEmail) subFarewellEmail.textContent = err?.message || 'Could not subscribe right now.';
-              } finally {
-                if (subSubmitBtn) { subSubmitBtn.disabled = false; subSubmitBtn.textContent = 'Subscribe ☄️'; }
+              if (subEmailInput) subEmailInput.value = entered;
+              // Allow native POST to follow.it (target="_blank") so real email alerts activate immediately!
+              try { localStorage.setItem(SUB_EMAIL_KEY, entered); } catch {}
+              window.suiseiCommunity?.subscribe(entered).catch(() => {});
+
+              subDialog?.classList.remove('is-farewell');
+              subDialog?.classList.add('is-celebrating');
+              if (subFarewell) subFarewell.hidden = true;
+              if (subCeleb) subCeleb.hidden = false;
+              if (subCelebEmail) {
+                subCelebEmail.textContent = `Confirm ${entered} in the follow.it tab & inbox to receive new posts!`;
+              }
+              if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_01.png';
+              if (subAva) subAva.src = '/assets/wink.gif';
+              const rect = subDialog?.getBoundingClientRect();
+              const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+              const cy = rect ? rect.top + rect.height * 0.35 : window.innerHeight * 0.35;
+              window.launchSuiseiFireworks?.(cx, cy, 7);
+              window.suiseiSfx?.play('celebrate');
+              if (subSubmitBtn) {
+                setTimeout(() => {
+                  subSubmitBtn.disabled = true;
+                  subSubmitBtn.textContent = 'Sent ☄️';
+                  setTimeout(() => {
+                    subSubmitBtn.disabled = false;
+                    subSubmitBtn.textContent = 'Subscribe ☄️';
+                  }, 1800);
+                }, 0);
               }
             });
           }
           if (subUnsubBtn && !subUnsubBtn.dataset.bound) {
             subUnsubBtn.dataset.bound = '1';
-            subUnsubBtn.addEventListener('click', async () => {
+            subUnsubBtn.addEventListener('click', () => {
               let targetEmail = (subEmailInput?.value || '').trim().toLowerCase();
               if (!targetEmail) {
                 try { targetEmail = localStorage.getItem(SUB_EMAIL_KEY) || ''; } catch {}
               }
-              if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-                subEmailInput?.focus();
-                if (subEmailInput) subEmailInput.placeholder = 'Enter your email to unsubscribe…';
-                window.suiseiSfx?.play('unpop');
-                return;
+              const validUnsubEmail = targetEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail);
+              if (validUnsubEmail) {
+                window.suiseiCommunity?.unsubscribe(targetEmail).catch(() => {});
               }
-              try {
-                await window.suiseiCommunity?.unsubscribe(targetEmail);
-                try { localStorage.removeItem(SUB_EMAIL_KEY); } catch {}
-              } catch {}
+              try { localStorage.removeItem(SUB_EMAIL_KEY); } catch {}
+              window.open('https://follow.it/suiikawaii?action=manage', '_blank', 'noopener,noreferrer');
               subDialog?.classList.remove('is-celebrating');
               subDialog?.classList.add('is-farewell');
               if (subCeleb) subCeleb.hidden = true;
               if (subFarewell) subFarewell.hidden = false;
-              if (subFarewellEmail) subFarewellEmail.textContent = `Unsubscribed ${targetEmail}. Come back anytime!`;
+              if (subFarewellEmail) {
+                subFarewellEmail.textContent = validUnsubEmail
+                  ? `Opened follow.it to manage or unsubscribe ${targetEmail}.`
+                  : 'Opened follow.it to manage or unsubscribe your alerts.';
+              }
               if (subModel) subModel.src = 'https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_04.png';
               if (subAva) subAva.src = '/assets/wah.gif';
               window.launchFarewellStars?.();

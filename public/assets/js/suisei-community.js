@@ -776,6 +776,7 @@
     const moreMenu = document.getElementById('notif-more-menu');
     const markAll = document.getElementById('notif-mark-all');
     const openEmailBtn = document.getElementById('notif-open-email');
+    const emailCtaBtn = document.getElementById('notif-email-cta');
 
     if (bellBtn && !bellBtn.dataset.bound) {
       bellBtn.dataset.bound = '1';
@@ -825,6 +826,15 @@
     if (openEmailBtn && !openEmailBtn.dataset.bound) {
       openEmailBtn.dataset.bound = '1';
       openEmailBtn.addEventListener('click', () => {
+        if (moreMenu) moreMenu.hidden = true;
+        pop?.classList.remove('open');
+        window.openSubscribeModal?.();
+      });
+    }
+
+    if (emailCtaBtn && !emailCtaBtn.dataset.bound) {
+      emailCtaBtn.dataset.bound = '1';
+      emailCtaBtn.addEventListener('click', () => {
         if (moreMenu) moreMenu.hidden = true;
         pop?.classList.remove('open');
         window.openSubscribeModal?.();
