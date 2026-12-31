@@ -48,11 +48,19 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       <div class="suisei-live-sub" id="suisei-live-sub"></div>
     </div>
 
+    <div class="suisei-room-tabs" id="suisei-room-tabs" role="tablist" aria-label="Suisei channel feeds">
+      <button type="button" class="srt-tab active" data-sui-tab="streams" role="tab" aria-selected="true">📺 Streams</button>
+      <button type="button" class="srt-tab" data-sui-tab="videos" role="tab" aria-selected="false">🎬 Videos</button>
+      <button type="button" class="srt-tab" data-sui-tab="shorts" role="tab" aria-selected="false">📱 Shorts</button>
+      <button type="button" class="srt-tab" data-sui-tab="posts" role="tab" aria-selected="false">💬 Posts</button>
+    </div>
+
     <div class="suisei-mini-list" id="suisei-mini-list"></div>
 
     <div class="widget-foot">
       <a id="suisei-freechat-link" href="https://www.youtube.com/watch?v=O9V_EFbgpKQ" target="_blank" rel="noopener noreferrer">💬 Free Chat ↗</a>
-      <a href="https://www.youtube.com/@HoshimachiSuisei" target="_blank" rel="noopener noreferrer">Suisei Ch ↗</a>
+      <a href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer">𝕏 @suisei ↗</a>
+      <a href="https://www.youtube.com/@HoshimachiSuisei" target="_blank" rel="noopener noreferrer">YouTube ↗</a>
     </div>
   </section>
 
@@ -141,7 +149,9 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       <div class="chip-row" id="ctf-filters">
         <button type="button" class="chip active" data-ctf-filter="all">All</button>
         <button type="button" class="chip" data-ctf-filter="CTFtime">CTFtime</button>
-        <button type="button" class="chip" data-ctf-filter="HTB">Hack The Box</button>
+        <button type="button" class="chip" data-ctf-filter="HTB">HTB</button>
+        <button type="button" class="chip" data-ctf-filter="Dreamhack">Dreamhack</button>
+        <button type="button" class="chip" data-ctf-filter="PortSwigger">PortSwigger</button>
       </div>
 
       <div class="agenda-scroll" id="ctf-agenda"></div>
@@ -149,8 +159,10 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       <div class="widget-foot">
         <a href="https://ctftime.org/event/list/upcoming" target="_blank" rel="noopener noreferrer">CTFtime ↗</a>
         <a href="https://ctf.hackthebox.com/events" target="_blank" rel="noopener noreferrer">HTB ↗</a>
+        <a href="https://dreamhack.io/ctf" target="_blank" rel="noopener noreferrer">Dreamhack ↗</a>
         <a href="https://tryhackme.com/challenges" target="_blank" rel="noopener noreferrer">THM ↗</a>
         <a href="https://picoctf.org/" target="_blank" rel="noopener noreferrer">picoCTF ↗</a>
+        <a href="https://www.root-me.org/" target="_blank" rel="noopener noreferrer">Root-Me ↗</a>
       </div>
     </div>
   </section>
@@ -268,6 +280,7 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
 
     let selectedSuiseiVid = null;
     let suiseiInlinePlaying = false;
+    let suiseiRoomTab = 'streams'; // 'streams' | 'videos' | 'shorts' | 'posts'
 
     const suiseiWidget = document.getElementById('suisei-live-widget');
     const suiseiBadge = document.getElementById('suisei-live-badge');
@@ -712,43 +725,100 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
       }
 
       if (suiseiMiniEl) {
-        const othersAll = list.filter((s) => s.vid !== active.vid);
-        if (!othersAll.length) {
-          suiseiMiniEl.innerHTML = '';
-        } else {
-          suiseiMiniEl.innerHTML = othersAll
-            .map((st) => {
-              const sState = st._status;
-              const timeLabel = sState === 'live'
-                ? 'LIVE'
-                : sState === 'upcoming'
-                  ? (fmtTime(st.start) || st.relLabel || 'Soon')
-                  : (st.start ? fmtPublishedAgo(st.start) : (st.relLabel || 'VOD'));
-              return `
-                <button type="button" class="suisei-mini-item" data-suisei-vid="${esc(safeYtId(st.vid))}">
-                  <img class="mini-thumb" src="${esc(safeHttpsUrl(st.thumb, ''))}" alt="" loading="lazy" width="46" height="26" />
-                  <span class="mini-dot ${sState}"></span>
-                  <span class="mini-title">${esc(st.title)}</span>
-                  <span class="mini-time">${esc(timeLabel)}</span>
-                </button>`;
-            })
-            .join('');
-
-          suiseiMiniEl.querySelectorAll('.suisei-mini-item').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const vid = btn.getAttribute('data-suisei-vid');
-              const target = list.find((s) => s.vid === vid);
-              if (target) {
-                selectedSuiseiVid = target.vid;
-                suiseiInlinePlaying = false;
-                renderSuiseiRoom(false);
-                mountSuiseiInlinePlayer(target);
-              }
+        if (suiseiRoomTab === 'videos' || suiseiRoomTab === 'shorts') {
+          const mediaItems = suiseiRoomTab === 'shorts' ? (feeds?.suisei?.shorts || []) : (feeds?.suisei?.videos || []);
+          const mKind = suiseiRoomTab === 'shorts' ? 'short' : 'video';
+          if (!mediaItems.length) {
+            suiseiMiniEl.innerHTML = `<div class="agenda-empty">Syncing Suisei ${suiseiRoomTab}…</div>`;
+          } else {
+            suiseiMiniEl.innerHTML = mediaItems
+              .map((v) => `
+                <button type="button" class="suisei-mini-item" data-sui-media-vid="${esc(safeYtId(v.vid))}" data-sui-media-title="${esc(v.title)}" data-sui-media-url="${esc(safeHttpsUrl(v.url))}" data-sui-media-kind="${mKind}">
+                  <img class="mini-thumb" src="${esc(safeHttpsUrl(v.thumb, ''))}" alt="" loading="lazy" width="46" height="26" />
+                  <span class="mini-dot ${mKind === 'short' ? 'live' : 'upcoming'}"></span>
+                  <span class="mini-title">${esc(v.title)}</span>
+                  <span class="mini-time">${esc(v.duration || v.relLabel || (mKind === 'short' ? 'Short' : 'MV'))}</span>
+                </button>`)
+              .join('');
+            suiseiMiniEl.querySelectorAll('[data-sui-media-vid]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                openHoloMedia({
+                  vid: btn.getAttribute('data-sui-media-vid'),
+                  title: btn.getAttribute('data-sui-media-title'),
+                  url: btn.getAttribute('data-sui-media-url'),
+                  kind: btn.getAttribute('data-sui-media-kind') || 'video',
+                  status: 'ended',
+                  startMode: 'theater',
+                });
+              });
             });
-          });
+          }
+        } else if (suiseiRoomTab === 'posts') {
+          const posts = feeds?.suisei?.posts || [];
+          const xCard = `<a class="suisei-post-x-link" href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer"><span>𝕏 @suisei_hosimati · Official Timeline</span><span>Open ↗</span></a>`;
+          if (!posts.length) {
+            suiseiMiniEl.innerHTML = `${xCard}<div class="agenda-empty">Check Suisei’s YouTube Community &amp; X above ☄️</div>`;
+          } else {
+            suiseiMiniEl.innerHTML = xCard + posts
+              .map((p) => `
+                <a class="suisei-post-mini" href="${esc(safeHttpsUrl(p.url, 'https://www.youtube.com/@HoshimachiSuisei/posts'))}" target="_blank" rel="noopener noreferrer">
+                  <div class="spm-meta"><span>💬 YouTube Post</span><span>${esc(p.time || '')}${p.likes ? ' · ♥ ' + esc(p.likes) : ''}</span></div>
+                  <div class="spm-text">${esc(p.text)}</div>
+                </a>`)
+              .join('');
+          }
+        } else {
+          const othersAll = list.filter((s) => s.vid !== active.vid);
+          if (!othersAll.length) {
+            suiseiMiniEl.innerHTML = '';
+          } else {
+            suiseiMiniEl.innerHTML = othersAll
+              .map((st) => {
+                const sState = st._status;
+                const timeLabel = sState === 'live'
+                  ? 'LIVE'
+                  : sState === 'upcoming'
+                    ? (fmtTime(st.start) || st.relLabel || 'Soon')
+                    : (st.start ? fmtPublishedAgo(st.start) : (st.relLabel || 'VOD'));
+                return `
+                  <button type="button" class="suisei-mini-item" data-suisei-vid="${esc(safeYtId(st.vid))}">
+                    <img class="mini-thumb" src="${esc(safeHttpsUrl(st.thumb, ''))}" alt="" loading="lazy" width="46" height="26" />
+                    <span class="mini-dot ${sState}"></span>
+                    <span class="mini-title">${esc(st.title)}</span>
+                    <span class="mini-time">${esc(timeLabel)}</span>
+                  </button>`;
+              })
+              .join('');
+
+            suiseiMiniEl.querySelectorAll('.suisei-mini-item').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const vid = btn.getAttribute('data-suisei-vid');
+                const target = list.find((s) => s.vid === vid);
+                if (target) {
+                  selectedSuiseiVid = target.vid;
+                  suiseiInlinePlaying = false;
+                  renderSuiseiRoom(false);
+                  mountSuiseiInlinePlayer(target);
+                }
+              });
+            });
+          }
         }
       }
     }
+
+    document.querySelectorAll('#suisei-room-tabs .srt-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        suiseiRoomTab = btn.getAttribute('data-sui-tab') || 'streams';
+        document.querySelectorAll('#suisei-room-tabs .srt-tab').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', String(on));
+        });
+        renderSuiseiRoom(true);
+        window.suiseiSfx?.play('tab');
+      });
+    });
 
     document.getElementById('open-suisei-theater')?.addEventListener('click', () => {
       const st = getActiveSuiseiStream();
@@ -1054,15 +1124,31 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
         return;
       }
 
-      const ongoing = list.filter((e) => e.status === 'Ongoing' || new Date(e.start).getTime() <= Date.now());
-      const upcoming = list.filter((e) => !ongoing.includes(e));
+      const ongoing = list.filter((e) => e.status === 'Ongoing');
+      const upcoming = list.filter((e) => e.status === 'Upcoming' || (!e.status && new Date(e.start).getTime() > Date.now()));
+      const research = list.filter((e) => e.status === 'Research');
+      const ended = list.filter((e) => e.status === 'Ended');
+
+      const srcBadgeClass = (src) => {
+        if (src === 'HTB') return 'badge-htb';
+        if (src === 'Dreamhack') return 'badge-dh';
+        if (src === 'PortSwigger') return 'badge-ps';
+        return 'badge-ctftime';
+      };
 
       const renderGroup = (title, items, cls) => {
         if (!items.length) return '';
-        let out = `<div class="agenda-group"><div class="agenda-group-label ${cls}">${title}</div>`;
+        let out = `<div class="agenda-group"><div class="agenda-group-label ${cls}">${title} (${items.length})</div>`;
         for (const ev of items) {
           const tile = fmtCalTile(ev.start);
-          const isNow = ev.status === 'Ongoing' || new Date(ev.start).getTime() <= Date.now();
+          const isNow = ev.status === 'Ongoing';
+          const cdLabel = isNow
+            ? 'Running Now'
+            : ev.status === 'Research'
+              ? fmtPublishedAgo(ev.start)
+              : ev.status === 'Ended'
+                ? 'Archive'
+                : fmtRelTime(ev.start, 'upcoming');
           out += `
             <a href="${esc(safeHttpsUrl(ev.url, 'https://ctftime.org/'))}" target="_blank" rel="noopener noreferrer" class="ctf-row">
               <div class="cal-tile${isNow ? ' now' : ''}">
@@ -1072,8 +1158,8 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
               <div class="ctf-info">
                 <div class="ctf-title">${esc(ev.title)}</div>
                 <div class="ctf-meta">
-                  <span class="${ev.source === 'HTB' ? 'badge-htb' : 'badge-ctftime'}">${esc(ev.source)}</span>
-                  <span class="stream-cd">${isNow ? 'Running Now' : esc(fmtRelTime(ev.start, 'upcoming'))}</span>
+                  <span class="${srcBadgeClass(ev.source)}">${esc(ev.source)}</span>
+                  <span class="stream-cd">${esc(cdLabel)}</span>
                   ${ev.weight > 0 ? `<span class="ctf-w">★ ${ev.weight.toFixed(1)}</span>` : ''}
                 </div>
               </div>
@@ -1082,21 +1168,62 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
         return out + `</div>`;
       };
 
-      ctfEl.innerHTML = renderGroup('⚡ Ongoing', ongoing, 'is-gold') + renderGroup('📅 Upcoming', upcoming, 'is-cyan');
+      ctfEl.innerHTML =
+        renderGroup('⚡ Ongoing', ongoing, 'is-gold') +
+        renderGroup('📅 Upcoming', upcoming, 'is-cyan') +
+        renderGroup('🔬 Web Research & Labs', research, 'is-dim') +
+        renderGroup('📼 Recent Archive', ended, 'is-dim');
     }
 
-    async function fetchLiveFeeds() {
+    async function fetchLiveFeeds(forceFresh = false) {
       const btn1 = document.getElementById('sync-now-btn');
       const btn2 = document.getElementById('suisei-sync-btn');
       btn1?.classList.add('spinning');
       btn2?.classList.add('spinning');
-      try {
-        const res = await fetch(`/feeds.json?t=${Date.now()}`, { cache: 'no-store' });
-        if (res.ok) {
-          const fresh = await res.json();
-          if (fresh && (fresh.hololive || fresh.suisei || fresh.ctfs)) feeds = fresh;
+
+      const apiBase = (document.body?.getAttribute('data-community-api') || '').replace(/\/+$/, '');
+      const [staticRes, edgeRes] = await Promise.all([
+        fetch(`/feeds.json?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        apiBase
+          ? fetch(`${apiBase}/api/live-feeds${forceFresh ? '?fresh=1' : ''}`, { cache: 'no-store' })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (staticRes && (staticRes.hololive || staticRes.suisei || staticRes.ctfs)) {
+        feeds = staticRes;
+      }
+
+      // Overlay real-time 2-minute Cloudflare Edge data (Suisei live, Holodule all 6 branches, CTFtime+HTB+Dreamhack)
+      if (edgeRes && edgeRes.realtime) {
+        feeds.updatedAt = edgeRes.updatedAt || feeds.updatedAt;
+        if (Array.isArray(edgeRes.hololive) && edgeRes.hololive.length > 0) {
+          const prevTitleMap = new Map((feeds.hololive || []).map((s) => [s.vid, s]));
+          feeds.hololive = edgeRes.hololive.map((s) => {
+            const old = prevTitleMap.get(s.vid);
+            return old ? { ...s, title: s.title || old.title, isMember: Boolean(s.isMember || old.isMember) } : s;
+          });
         }
-      } catch {}
+        if (Array.isArray(edgeRes.suiseiStreams) && edgeRes.suiseiStreams.length > 0) {
+          const existing = feeds.suisei?.streams || [];
+          const edgeVids = new Set(edgeRes.suiseiStreams.map((s) => s.vid));
+          const mergedSui = [
+            ...edgeRes.suiseiStreams.map((s) => {
+              const old = existing.find((x) => x.vid === s.vid);
+              return old && s.title === '星街すいせい Stream / Live' ? { ...s, title: old.title } : s;
+            }),
+            ...existing.filter((s) => !edgeVids.has(s.vid)),
+          ];
+          feeds.suisei = { ...(feeds.suisei || {}), streams: mergedSui.slice(0, 24) };
+        }
+        if (Array.isArray(edgeRes.ctfs) && edgeRes.ctfs.length > 0) {
+          const psOnly = (feeds.ctfs || []).filter((c) => c.source === 'PortSwigger');
+          const edgeIds = new Set(edgeRes.ctfs.map((c) => c.id));
+          feeds.ctfs = [...edgeRes.ctfs, ...psOnly.filter((c) => !edgeIds.has(c.id))];
+        }
+      }
+
       renderSyncAge();
       renderSuiseiRoom(true);
       renderHololive();
@@ -1895,7 +2022,8 @@ const sidebarBootJson = safeJsonForHtml({ initialFeeds, playlists });
     bindMediaControls();
     bindDockControls();
 
+    document.getElementById('sync-now-btn')?.addEventListener('click', () => fetchLiveFeeds(true));
     setInterval(() => { renderSyncAge(); renderSuiseiRoom(true); renderHololive(); renderCtfs(); }, 60000);
-    setInterval(fetchLiveFeeds, 300000);
+    setInterval(() => fetchLiveFeeds(false), 120000);
   })();
 </script>

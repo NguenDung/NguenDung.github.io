@@ -13,6 +13,7 @@ import {
   SUISEI_BIO_DEEP,
   SUISEI_UNITS,
   SUISEI_RECORDS,
+  SUISEI_LEGENDARY_STREAMS,
   HOSHIYOMI_DICTIONARY,
   ALBUM_VAULT,
   SUISEI_CONCERTS,
@@ -33,6 +34,8 @@ function safeJsonForHtml(value: unknown): string {
 const feeds = getInitialFeeds();
 const merchItems = feeds.merch;
 const newsItems = feeds.news;
+const communityPosts = feeds.suisei?.posts || [];
+const suiseiShorts = feeds.suisei?.shorts || [];
 const totalTracks = getSuiseiMusic().playlists.reduce((sum, p) => sum + p.tracks.length, 0);
 const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
 const questPool = (await getPublishedPosts())
@@ -111,14 +114,15 @@ const shrineBootJson = safeJsonForHtml({
     </div>
   </section>
 
-  <!-- 1. Suisei-pedia 4-Tab Encyclopedia Dossier -->
+  <!-- 1. Suisei-pedia 5-Tab Encyclopedia Dossier -->
   <section class="section-block animate-in" id="suisei-pedia" style="--delay: 25ms;">
     <div class="section-header">
       <h2>📖 Suisei-pedia Dossier</h2>
       <div class="pedia-tabs" id="pedia-tabs" role="tablist" aria-label="Suisei-pedia sections">
         <button type="button" class="pedia-tab active" data-pedia-tab="bio" role="tab" aria-selected="true">📋 Bio &amp; Lore</button>
-        <button type="button" class="pedia-tab" data-pedia-tab="units" role="tab" aria-selected="false">👯 Units &amp; Collabs</button>
+        <button type="button" class="pedia-tab" data-pedia-tab="units" role="tab" aria-selected="false">👯 Units</button>
         <button type="button" class="pedia-tab" data-pedia-tab="records" role="tab" aria-selected="false">🏆 Records</button>
+        <button type="button" class="pedia-tab" data-pedia-tab="streams" role="tab" aria-selected="false">📺 Iconic Lives</button>
         <button type="button" class="pedia-tab" data-pedia-tab="dict" role="tab" aria-selected="false">💬 Dictionary</button>
       </div>
     </div>
@@ -180,7 +184,45 @@ const shrineBootJson = safeJsonForHtml({
       </div>
     </div>
 
-    <!-- Tab 4: Hoshiyomi Dictionary (Searchable Memes & Lore) -->
+    <!-- Tab 4: Legendary 3D Lives, THE FIRST TAKE & Singing Streams (Watch In-Web!) -->
+    <div class="pedia-pane" data-pedia-pane="streams" hidden>
+      <div class="legend-streams-grid">
+        {SUISEI_LEGENDARY_STREAMS.map((st) => (
+          <div class="legend-stream-card holo-card" style={`--ls-accent:${st.accent};`}>
+            <div class="ls-thumb-wrap">
+              <img src={`https://i.ytimg.com/vi/${st.vid}/hqdefault.jpg`} alt={st.title} loading="lazy" />
+              <span class="ls-cat-pill">{st.category}</span>
+            </div>
+            <div class="ls-body">
+              <span class="ls-era">{st.era}</span>
+              <strong class="ls-title">{st.title}</strong>
+              <p class="ls-note">{st.note}</p>
+              <div class="ls-acts">
+                <button
+                  type="button"
+                  class="unit-play-btn"
+                  data-watch-vid={st.vid}
+                  data-watch-title={st.title}
+                >
+                  📺 Watch In-Web
+                </button>
+                <button
+                  type="button"
+                  class="ls-audio-btn"
+                  data-play-vid={st.vid}
+                  data-play-title={st.title}
+                  title="Play on Music Deck"
+                >
+                  ♪ Deck
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <!-- Tab 5: Hoshiyomi Dictionary (Searchable Memes & Lore) -->
     <div class="pedia-pane" data-pedia-pane="dict" hidden>
       <div class="dict-shell holo-card">
         <div class="dict-bar">
@@ -211,13 +253,23 @@ const shrineBootJson = safeJsonForHtml({
     </div>
 
     <div class="wiki-two-col">
-      <!-- Auto-Updated Official News & Releases Feed -->
+      <!-- Auto-Updated Official Community Posts, X & News Feed -->
       <div class="wiki-panel holo-card">
         <div class="wiki-panel-head">
-          <h3>Latest Updates</h3>
-          <span class="wiki-live-pill">● Auto-Synced</span>
+          <h3>Community, X &amp; News</h3>
+          <a class="wiki-live-pill" href="https://x.com/suisei_hosimati" target="_blank" rel="noopener noreferrer">𝕏 @suisei_hosimati ↗</a>
         </div>
         <div class="wiki-news-list">
+          {communityPosts.map((cp) => (
+            <a class="wiki-community-card" href={cp.url} target="_blank" rel="noopener noreferrer">
+              <div class="wn-top">
+                <span class="wn-badge pink">💬 YouTube Post</span>
+                <span class="wn-meta">{cp.time}{cp.likes ? ` · ♥ ${cp.likes}` : ''}</span>
+              </div>
+              <p class="wcc-text">{cp.text}</p>
+              {cp.image && <img class="wcc-img" src={cp.image} alt="Suisei community post" loading="lazy" />}
+            </a>
+          ))}
           {newsItems.length > 0 ? newsItems.map((n) => (
             <a class="wiki-news-item" href={n.url} target="_blank" rel="noopener noreferrer">
               <div class="wn-top">
@@ -693,6 +745,23 @@ const shrineBootJson = safeJsonForHtml({
             window.suiseiAchievements?.unlock('music-lover');
             window.burstSparklesAt?.(e.clientX, e.clientY, 16);
             window.suiseiSfx?.play('pop');
+          });
+        });
+
+        document.querySelectorAll('[data-watch-vid]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            const vid = btn.getAttribute('data-watch-vid');
+            const title = btn.getAttribute('data-watch-title');
+            if (!vid) return;
+            window.openHoloMedia?.({
+              vid,
+              title: `${title} — Hoshimachi Suisei`,
+              url: `https://www.youtube.com/watch?v=${vid}`,
+              kind: 'video',
+              status: 'ended',
+              startMode: 'theater',
+            });
+            window.burstSparklesAt?.(e.clientX, e.clientY, 14);
           });
         });
 

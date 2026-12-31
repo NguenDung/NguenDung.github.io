@@ -12,8 +12,30 @@ export interface CtfEvent {
   finish: string;
   format: string;
   weight: number;
-  source: 'CTFtime' | 'HTB';
-  status?: 'Ongoing' | 'Upcoming';
+  source: 'CTFtime' | 'HTB' | 'Dreamhack' | 'PortSwigger';
+  status?: 'Ongoing' | 'Upcoming' | 'Research' | 'Ended';
+}
+
+export interface SuiseiVideoItem {
+  vid: string;
+  title: string;
+  url: string;
+  relLabel?: string;
+  duration?: string;
+  thumb: string;
+  kind: 'MV' | 'Short' | 'Video';
+  isMember?: boolean;
+}
+
+export interface SuiseiCommunityPost {
+  id: string;
+  text: string;
+  time: string;
+  likes?: string;
+  image?: string;
+  attachedVid?: string;
+  url: string;
+  source: string;
 }
 
 export interface SuiseiStream {
@@ -91,6 +113,9 @@ export interface LiveFeedsData {
   suisei: {
     freeChatUrl: string;
     streams: SuiseiStream[];
+    videos?: SuiseiVideoItem[];
+    shorts?: SuiseiVideoItem[];
+    posts?: SuiseiCommunityPost[];
   };
   hololive: HoloStream[];
   videos: HoloVideo[];

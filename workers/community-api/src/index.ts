@@ -92,6 +92,255 @@ const REACTION_LABELS: Record<string, string> = {
   wow: '😮 Wow',
 };
 
+/* ==================== REAL-TIME LIVE FEEDS EDGE AGGREGATOR ==================== */
+const LIVE_SUISEI_CHANNEL = 'UC5CwaMl1eIgY8h02uZw7u8A';
+const LIVE_EN_NAMES = ['calli', 'calliope', 'kiara', 'ina', 'inanis', 'gura', 'ame', 'amelia', 'irys', 'kronii', 'mumei', 'bae', 'baelz', 'fauna', 'sana', 'shiori', 'bijou', 'biboo', 'nerissa', 'fuwamoco', 'fuwawa', 'mococo', 'elizabeth', 'erb', 'gigi', 'cecilia', 'cc', 'raora', 'holoen', 'hololive english'];
+const LIVE_ID_NAMES = ['risu', 'moona', 'iofi', 'ollie', 'anya', 'reine', 'zeta', 'kaela', 'kobo', 'holoid', 'hololive indonesia'];
+const LIVE_REGLOSS_RX = /regloss|火威青|音乃瀬奏|一条莉々華|儒烏風亭らでん|轟はじめ|hiodoshi|otonose|ichijou|juufuutei|todoroki/i;
+const LIVE_FLOWGLOW_RX = /flow\s*glow|響咲リオナ|虎金妃笑虎|水宮枢|輪堂千速|綺々羅々ヴィヴィ|isaki|koganei|mizumiya|rindo|kikirara/i;
+const LIVE_ASOBI_RX = /アソビ[★☆]?まわり隊|百灯キョーコ|熱千めら|鈴鳴つづり|宙科そぴあ|asobi|momoto|atsuchi|suzunari|sorashina/i;
+const LIVE_MEMBER_RX = /メン限|メンバー限定|メンバーシップ限定|members?\s*-?\s*only|membership\s*(?:only|stream|exclusive)|member'?s?\s*stream/i;
+
+function detectLiveBranch(talent: string): string {
+  if (LIVE_ASOBI_RX.test(talent)) return 'Asobi';
+  if (LIVE_FLOWGLOW_RX.test(talent)) return 'FLOW GLOW';
+  if (LIVE_REGLOSS_RX.test(talent)) return 'ReGLOSS';
+  const low = talent.trim().toLowerCase();
+  if (LIVE_EN_NAMES.some((n) => low === n || low.includes(n))) return 'EN';
+  if (LIVE_ID_NAMES.some((n) => low === n || low.includes(n))) return 'ID';
+  return 'JP';
+}
+
+async function readTextBounded(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          chunks.push(value.slice(0, Math.max(0, value.byteLength - (total - maxBytes))));
+          await reader.cancel();
+          break;
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {}
+  const out = new Uint8Array(Math.min(total, maxBytes));
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(out);
+}
+
+async function buildRealtimeFeedsPayload() {
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const futureSec = nowSec + 60 * 60 * 24 * 60;
+
+  const [holoRes, suiLiveRes, ctftimeRes, htbRes, dhRes] = await Promise.all([
+    fetch('https://schedule.hololive.tv/lives/hololive', {
+      headers: { 'User-Agent': 'SuiiKawaiiEdge/2.4' },
+      signal: AbortSignal.timeout(6500),
+    }).catch(() => null),
+    fetch(`https://www.youtube.com/channel/${LIVE_SUISEI_CHANNEL}/live`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept-Language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(6500),
+    }).catch(() => null),
+    fetch(`https://ctftime.org/api/v1/events/?limit=20&start=${nowSec}&finish=${futureSec}`, {
+      headers: { 'User-Agent': 'SuiiKawaiiEdge/2.4 (+https://nguendung.github.io)' },
+      signal: AbortSignal.timeout(6500),
+    }).catch(() => null),
+    fetch('https://ctf.hackthebox.com/api/public/ctfs', {
+      headers: { 'User-Agent': 'SuiiKawaiiEdge/2.4' },
+      signal: AbortSignal.timeout(6500),
+    }).catch(() => null),
+    fetch('https://dreamhack.io/api/v1/ctf/ctfs/?limit=8&ordering=-start_date', {
+      headers: { 'User-Agent': 'SuiiKawaiiEdge/2.4' },
+      signal: AbortSignal.timeout(6500),
+    }).catch(() => null),
+  ]);
+
+  interface LiveStreamItem {
+    vid: string;
+    talent?: string;
+    title?: string;
+    branch?: string;
+    url: string;
+    start: string;
+    thumb: string;
+    isLive: boolean;
+    isMember?: boolean;
+    status: 'live' | 'upcoming' | 'ended';
+  }
+
+  const suiseiStreams: LiveStreamItem[] = [];
+  const hololiveStreams: LiveStreamItem[] = [];
+  const seen = new Set<string>();
+
+  if (holoRes?.ok) {
+    const html = await readTextBounded(holoRes, 1_400_000);
+    const blocks = html.split('class="col-6 col-sm-4 col-md-3 schedule-card"').slice(1);
+    for (const block of blocks) {
+      const linkMatch = block.match(/href="(https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11}))"/);
+      if (!linkMatch) continue;
+      const url = linkMatch[1];
+      const vid = linkMatch[2];
+      if (seen.has(vid)) continue;
+      seen.add(vid);
+      const talent =
+        block.match(/event_category':'([^']+)'/)?.[1]?.trim() ||
+        block.match(/class="col text-right name"[^>]*>([\s\S]*?)<\/div>/)?.[1]?.replace(/<[^>]+>/g, '').trim() ||
+        'Hololive';
+      const start = block.match(/data-start-time="([^"]+)"/)?.[1] || '';
+      const startMs = start ? new Date(start).getTime() : nowMs;
+      const isLive = /border:\s*3px\s+(?:solid\s+red|red\s+solid)/i.test(block);
+      const status: 'live' | 'upcoming' | 'ended' = isLive ? 'live' : startMs > nowMs ? 'upcoming' : 'ended';
+      if (/すいせい|suisei/i.test(talent)) {
+        suiseiStreams.push({
+          vid,
+          title: '星街すいせい Stream / Live',
+          url,
+          start,
+          thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          isLive,
+          status,
+        });
+      } else {
+        hololiveStreams.push({
+          vid,
+          talent,
+          branch: detectLiveBranch(talent),
+          url,
+          start,
+          thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+          isLive,
+          status,
+        });
+      }
+    }
+  }
+
+  if (suiLiveRes?.ok) {
+    const html = await readTextBounded(suiLiveRes, 900_000);
+    const vid = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})"/)?.[1];
+    if (vid) {
+      const title = (html.match(/<meta name="title" content="([^"]+)"/)?.[1] || 'Hoshimachi Suisei Live')
+        .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+      const isLiveNow = /"isLiveNow":true/.test(html);
+      const isUpcoming = /"isUpcoming":true/.test(html);
+      const isFreeChat = /フリーチャット|free\s*chat/i.test(title);
+      if ((isLiveNow || isUpcoming) && !(isFreeChat && !isLiveNow)) {
+        const startTs = html.match(/"scheduledStartTime":"(\d+)"/)?.[1];
+        const start = startTs ? new Date(Number(startTs) * 1000).toISOString() : new Date().toISOString();
+        const hit = suiseiStreams.find((s) => s.vid === vid);
+        if (hit) {
+          hit.isLive = isLiveNow;
+          hit.status = isLiveNow ? 'live' : 'upcoming';
+          hit.title = title;
+          hit.isMember = LIVE_MEMBER_RX.test(title);
+        } else {
+          suiseiStreams.unshift({
+            vid,
+            title,
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            start,
+            thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            isLive: isLiveNow,
+            isMember: LIVE_MEMBER_RX.test(title),
+            status: isLiveNow ? 'live' : 'upcoming',
+          });
+        }
+      }
+    }
+  }
+
+  const ctfs: Array<Record<string, unknown>> = [];
+  if (ctftimeRes?.ok) {
+    try {
+      const arr = JSON.parse(await readTextBounded(ctftimeRes, 250_000));
+      if (Array.isArray(arr)) {
+        for (const e of arr) {
+          ctfs.push({
+            id: `ctftime-${e.id}`,
+            title: String(e.title ?? 'CTF Event'),
+            url: String(e.ctftime_url || e.url || 'https://ctftime.org/event/list/upcoming'),
+            start: String(e.start ?? ''),
+            finish: String(e.finish ?? ''),
+            format: String(e.format || 'Jeopardy'),
+            weight: Number(e.weight || 0),
+            source: 'CTFtime',
+            status: new Date(String(e.start || 0)).getTime() <= nowMs ? 'Ongoing' : 'Upcoming',
+          });
+        }
+      }
+    } catch {}
+  }
+
+  if (htbRes?.ok) {
+    try {
+      const arr = JSON.parse(await readTextBounded(htbRes, 200_000));
+      if (Array.isArray(arr)) {
+        for (const e of arr.filter((x: Record<string, unknown>) => x.status === 'Upcoming' || x.status === 'Ongoing').slice(0, 8)) {
+          ctfs.push({
+            id: `htb-${e.id}`,
+            title: String(e.name ?? 'HTB CTF'),
+            url: `https://ctf.hackthebox.com/event/${e.id}`,
+            start: String(e.starts_at ?? ''),
+            finish: String(e.ends_at ?? ''),
+            format: 'HTB CTF',
+            weight: 0,
+            source: 'HTB',
+            status: e.status === 'Ongoing' ? 'Ongoing' : 'Upcoming',
+          });
+        }
+      }
+    } catch {}
+  }
+
+  if (dhRes?.ok) {
+    try {
+      const obj = JSON.parse(await readTextBounded(dhRes, 200_000)) as { results?: Array<Record<string, unknown>> };
+      for (const e of (obj?.results || []).slice(0, 6)) {
+        const st = String(e.start_date || e.created_at || '');
+        const en = String(e.end_date || '');
+        const stMs = st ? new Date(st).getTime() : 0;
+        const enMs = en ? new Date(en).getTime() : 0;
+        ctfs.push({
+          id: `dreamhack-${e.id}`,
+          title: String(e.title ?? 'Dreamhack CTF'),
+          url: `https://dreamhack.io/ctf/${e.id}`,
+          start: st,
+          finish: en,
+          format: 'Dreamhack CTF',
+          weight: 0,
+          source: 'Dreamhack',
+          status: enMs && enMs < nowMs ? 'Ended' : stMs && stMs <= nowMs ? 'Ongoing' : 'Upcoming',
+        });
+      }
+    } catch {}
+  }
+
+  const liveList = hololiveStreams.filter((s) => s.status === 'live').sort((a, b) => new Date(b.start).getTime() - new Date(a.start).getTime());
+  const upList = hololiveStreams.filter((s) => s.status === 'upcoming').sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  const endList = hololiveStreams.filter((s) => s.status === 'ended').sort((a, b) => new Date(b.start).getTime() - new Date(a.start).getTime());
+
+  return {
+    updatedAt: new Date().toISOString(),
+    realtime: true,
+    suiseiStreams,
+    hololive: [...liveList, ...upList, ...endList],
+    ctfs,
+  };
+}
+
 const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -1184,6 +1433,54 @@ export default {
         try { badges = JSON.parse(row.badges_json || '{}'); } catch {}
         try { bookmarks = JSON.parse(row.bookmarks_json || '[]'); } catch {}
         return json(req, { solved, badges, bookmarks, updatedAt: row.updated_at });
+      }
+
+      // 12. Edge-Cached Real-Time Live Feeds Proxy (GET /api/live-feeds — 2m Cloudflare Edge Cache!)
+      if (req.method === 'GET' && pathname === '/api/live-feeds') {
+        const forceFresh = url.searchParams.get('fresh') === '1';
+        const cache = caches.default;
+        const cacheKey = new Request('https://suiikawaii-edge-cache.internal/api/live-feeds/v1', { method: 'GET' });
+        if (!forceFresh) {
+          const hit = await cache.match(cacheKey);
+          if (hit) {
+            const body = await hit.text();
+            return new Response(body, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'public, max-age=60',
+                'X-Edge-Cache': 'HIT',
+                ...SECURITY_HEADERS,
+                ...corsHeaders(req),
+              },
+            });
+          }
+        }
+
+        const payload = await buildRealtimeFeedsPayload();
+        const serialized = JSON.stringify(payload);
+        ctx.waitUntil(
+          cache.put(
+            cacheKey,
+            new Response(serialized, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'public, max-age=120',
+              },
+            })
+          )
+        );
+        return new Response(serialized, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=60',
+            'X-Edge-Cache': 'MISS',
+            ...SECURITY_HEADERS,
+            ...corsHeaders(req),
+          },
+        });
       }
 
       return json(req, { error: 'Not found' }, 404);

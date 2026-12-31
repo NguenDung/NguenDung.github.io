@@ -519,6 +519,109 @@ export interface SuiseiQuizQuestion {
   explain: string;
 }
 
+export interface SuiseiLegendaryStream {
+  id: string;
+  title: string;
+  era: string;
+  category: '3D Live' | 'THE FIRST TAKE' | 'Karaoke' | 'MGO Live';
+  vid: string;
+  accent: string;
+  note: string;
+}
+
+export const SUISEI_LEGENDARY_STREAMS: SuiseiLegendaryStream[] = [
+  {
+    id: 'ls-3d-debut',
+    title: '3D Debut Live — Full Concert Performance',
+    era: '2020.03 · Milestone',
+    category: '3D Live',
+    vid: 'FZnG1t34wCs',
+    accent: '#38bdf8',
+    note: 'The breakout 3D debut live that stunned viewers worldwide with live choreography & powerhouse vocals.',
+  },
+  {
+    id: 'ls-tft-stellar',
+    title: 'Stellar Stellar — THE FIRST TAKE (1st VTuber Ever)',
+    era: '2023.01 · Historic',
+    category: 'THE FIRST TAKE',
+    vid: 'AAsRtnbDs-0',
+    accent: '#fde047',
+    note: '160,000+ concurrent viewers at premiere — one-shot acoustic perfection that made VTuber history.',
+  },
+  {
+    id: 'ls-tft-michizure',
+    title: 'Michizure — THE FIRST TAKE',
+    era: '2023.02 · Historic',
+    category: 'THE FIRST TAKE',
+    vid: 'ee1-BvdeyY4',
+    accent: '#f472b6',
+    note: 'Explosive one-take performance of Ayase’s “Michizure” from 2nd Album “Specter”.',
+  },
+  {
+    id: 'ls-500k',
+    title: 'STARt IN THE SCREEEN! (500K Subs 3D Live)',
+    era: '2020.10 · 3D Live',
+    category: '3D Live',
+    vid: 'JNmmnB4bP0M',
+    accent: '#60a5fa',
+    note: 'Celebratory 500K subscriber concert packed with fan favorites & heartfelt MCs.',
+  },
+  {
+    id: 'ls-3rd-anniv',
+    title: 'SPACE for Virtual GHOST (3rd Anniversary 3D Live)',
+    era: '2021.04 · 3D Live',
+    category: '3D Live',
+    vid: 'Ajwv4ANSSg0',
+    accent: '#a78bfa',
+    note: 'Unveiled the emotional anthem “GHOST” in a stunning cosmic virtual stage.',
+  },
+  {
+    id: 'ls-4th-anniv',
+    title: 'Selfish of a Rough Stone (4th Anniversary 3D Live)',
+    era: '2022.03 · 3D Live',
+    category: '3D Live',
+    vid: 'RDHf9Tmdvpk',
+    accent: '#f472b6',
+    note: 'High-octane rock & idol setlist featuring guest duets and major album teasers.',
+  },
+  {
+    id: 'ls-5th-anniv',
+    title: 'Shining Memory (5th Anniversary 3D Live)',
+    era: '2023.03 · 3D Live',
+    category: '3D Live',
+    vid: 'GbIIr3waYzI',
+    accent: '#fde047',
+    note: 'Celebrated 5 years since her 2018 indie debut with full band energy and surprise announcements.',
+  },
+  {
+    id: 'ls-mgo-overture',
+    title: 'Midnight Grand Orchestra — 1st Virtual Live “Overture”',
+    era: '2022 · MGO Live',
+    category: 'MGO Live',
+    vid: '4gg6su4afSY',
+    accent: '#818cf8',
+    note: 'Cinematic cyberpunk virtual live with TAKU INOUE on YouTube Music Weekend 7.0.',
+  },
+  {
+    id: 'ls-karaoke-acapella',
+    title: 'Pure A Capella Singing Stream (アカペラ歌枠)',
+    era: 'Singing Stream',
+    category: 'Karaoke',
+    vid: 'n0ieG2D_qaU',
+    accent: '#22d3ee',
+    note: 'Raw, zero-backing-track a capella session showcasing her insane vocal control and pitch.',
+  },
+  {
+    id: 'ls-karaoke-ringo',
+    title: 'Shiina Ringo Tribute Singing Stream (椎名林檎縛り)',
+    era: 'Singing Stream',
+    category: 'Karaoke',
+    vid: 'OsocHv-2IJc',
+    accent: '#fb7185',
+    note: 'Beloved jazz-rock themed karaoke stream proving her range beyond pop & idol music.',
+  },
+];
+
 export const SUISEI_BIO_DEEP = [
   { k: 'Full Name', v: '星街すいせい (Hoshimachi Suisei)' },
   { k: 'Agency / Gen', v: 'hololive production · Generation 0 (Indie → INNK → Main Branch)' },
@@ -529,7 +632,8 @@ export const SUISEI_BIO_DEEP = [
   { k: 'Favorites', v: 'Singing, Apple Juice (Ringo juice 🍎), Tetris 99 / TETR.IO, Mario Kart, salty snacks & horror games' },
   { k: 'Iconic Greeting', v: '“Suisei no gotoku arawareta star no genseki! Idol VTuber no Hoshimachi Suisei desu! Sui-chan wa~ kyou mo kawaii!!”' },
   { k: 'Lifelong Dream', v: 'Headlining Nippon Budokan — declared in 2018 as an indie VTuber and fulfilled on Feb 1, 2025 (“SuperNova”)' },
-  { k: 'Record Label', v: 'hololive RECORDS (Solo) · TOY’S FACTORY (Midnight Grand Orchestra)' },
+  { k: '2026 Milestone', v: 'Major Debut Single “Because I Am... (だって僕は)” — spiritual sequel to “Stellar Stellar” launching her new chapter' },
+  { k: 'Record Labels', v: 'Major Solo / hololive RECORDS · TOY’S FACTORY (Midnight Grand Orchestra)' },
 ];
 
 export const SUISEI_UNITS: SuiseiUnit[] = [
@@ -603,6 +707,13 @@ export const SUISEI_UNITS: SuiseiUnit[] = [
 
 export const SUISEI_RECORDS: SuiseiRecord[] = [
   {
+    year: '2026',
+    badge: 'MAJOR DEBUT',
+    title: 'Major Debut Single “Because I Am... (だって僕は)”',
+    detail: 'Released her landmark major-label solo single answering the iconic “Stellar Stellar” motif alongside a wave of 2025–2026 hits.',
+    accent: '#22d3ee',
+  },
+  {
     year: '2025.02',
     badge: 'BUDOKAN',
     title: 'Headlined Nippon Budokan Solo Live “SuperNova”',
@@ -628,20 +739,13 @@ export const SUISEI_RECORDS: SuiseiRecord[] = [
     badge: 'ANIME TIE-IN',
     title: 'Gundam GQuuuuuuX & Mainstream Anime Themes',
     detail: 'Performed “Mou Dou Natte mo Ii ya” and “Orbital Period”, cementing virtual vocalists in top-tier anime OSTs.',
-    accent: '#22d3ee',
-  },
-  {
-    year: '2024',
-    badge: 'ARENA TOUR',
-    title: 'First Nationwide Solo Live Arena Tour “Spectra of Nova”',
-    detail: 'Packed Saitama Super Arena, Osaka-jo Hall, and Fukuoka Sunpalace before conquering ROCK IN JAPAN & COUNTDOWN JAPAN.',
     accent: '#a78bfa',
   },
   {
     year: '2021–2025',
-    badge: 'CHART #1',
+    badge: 'TRIPLE #1',
     title: 'Triple #1 Oricon / Billboard Japan Digital Albums',
-    detail: '“Still Still Stellar” (2021), “Specter” (2023), and “SHINSEI MOKUROKU” (2025) all debuted at the top of Japanese charts.',
+    detail: '“Still Still Stellar” (2021), “Specter” (2023), and “SHINSEI MOKUROKU” (2025) all debuted at #1 on Japanese charts.',
     accent: '#34d399',
   },
 ];
@@ -657,9 +761,37 @@ export const HOSHIYOMI_DICTIONARY: HoshiyomiTerm[] = [
   { term: 'Business Teetee', jp: 'ビジネスてぇてぇ', meaning: 'The eternal miComet running gag — insisting their bond with Sakura Miko is strictly professional while being inseparable.', category: 'Unit' },
   { term: 'Kyou mo Chiisai 🪓', jp: '今日も小さい', meaning: 'Forbidden joke about her chest size — guaranteed to get your comment bonked with an axe.', category: 'Meme' },
   { term: 'Kon-sui~!', jp: 'こんすいー！', meaning: 'Warm comet-themed greeting used by Hoshiyomi when entering chat.', category: 'Catchphrase' },
+  { term: 'Datte Boku wa...', jp: 'だって僕は…', meaning: 'Iconic motif connecting “Stellar Stellar” (“Datte boku wa hoshi dakara”) directly to her 2026 Major Debut Single “Because I Am...”.', category: 'Lore' },
+  { term: 'Hi Honey~!', jp: 'ハイハニー！', meaning: 'Legendary cute voice clip that instantly melts chat and triggers instant TSKR spam.', category: 'Catchphrase' },
+  { term: 'INNK (Inonaka Music)', jp: 'イノナカミュージック', meaning: 'Cover Corp’s original music label where Suisei and AZKi fought together in 2019 before Suisei transferred to hololive Gen 0.', category: 'Lore' },
+  { term: 'Starpeggio / MGO', jp: 'ミドグラ', meaning: 'Short for Midnight Grand Orchestra — her TOY’S FACTORY sci-fi unit with TAKU INOUE.', category: 'Unit' },
 ];
 
 export const ALBUM_VAULT: AlbumVaultEntry[] = [
+  {
+    id: 'vault-2026-era',
+    album: 'Major Era & 2025–2026 Singles',
+    era: 'Singles & Tie-Ins · 2025–2026',
+    releaseDate: '2025 – 2026',
+    label: 'Major Solo / hololive RECORDS',
+    accent: '#22d3ee',
+    coverVid: 'vPuFd6XJcM4',
+    summary: 'Post-Budokan breakout era crowned by her Major Debut Single “Because I Am... (だって僕は)”, Gundam GQuuuuuuX themes, and brand-new solo & duet MVs.',
+    tracks: [
+      { no: 1, title: 'Because I Am... (だって僕は)', credit: 'Major Debut Single · 2026', vid: 'vPuFd6XJcM4' },
+      { no: 2, title: 'Zombie Zombie Zombie', credit: 'Official MV · 2026', vid: 'jSNmQt7QNBc' },
+      { no: 3, title: 'GUM&DROP', credit: 'Official MV · 2026', vid: 'uSDtkV3PXSA' },
+      { no: 4, title: 'Hoshi wo Miru Shoujo (星をみる少女)', credit: 'Official MV', vid: '9ijHd0knEww' },
+      { no: 5, title: 'Going My Way', credit: 'AZKi × Hoshimachi Suisei', vid: '2Z6f4XNNOls' },
+      { no: 6, title: 'Prima Donna (プリマドンナ)', credit: 'Official MV', vid: 'M1GYqy0tHV0' },
+      { no: 7, title: 'Tsuki ni Mukatte Ute (月に向かって撃て)', credit: 'Official MV', vid: 'DeAD2b1x3tQ' },
+      { no: 8, title: 'Suisei (彗星)', credit: 'Official MV', vid: '1YrG2WGeIJo' },
+      { no: 9, title: 'Mou Dou Natte mo Ii ya (もうどうなってもいいや)', credit: 'Gundam GQuuuuuuX Theme', vid: 'ojZaWERcbaI' },
+      { no: 10, title: 'Orbital Period', credit: 'Official Single', vid: 'jMSXPPSmsVo' },
+      { no: 11, title: 'Bloom in the night', credit: 'Official Single', vid: 'ZVza4omGfTk' },
+      { no: 12, title: 'BEEP BEEP', credit: 'Hoshimatic Project', vid: 'kPqmld3_lSs' },
+    ],
+  },
   {
     id: 'vault-shinsei',
     album: 'SHINSEI MOKUROKU',
@@ -731,24 +863,49 @@ export const ALBUM_VAULT: AlbumVaultEntry[] = [
     ],
   },
   {
-    id: 'vault-mgo',
-    album: 'Midnight Grand Orchestra',
-    era: 'Overture & Starpeggio',
+    id: 'vault-mgo-starpeggio',
+    album: 'MGO: Starpeggio & Overture',
+    era: 'Midnight Grand Orchestra · 2022–2024',
     releaseDate: '2022 – 2024',
     label: 'TOY’S FACTORY',
     accent: '#a78bfa',
     coverVid: 'gjQugctqXt0',
-    summary: 'Cinematic cyberpunk-orchestral collaboration with TAKU INOUE spanning “Overture” (2022), “Starpeggio” (2023), and live virtual concerts.',
+    summary: 'Complete Midnight Grand Orchestra discography with TAKU INOUE spanning 1st mini-album “Overture” (2022), 2nd mini-album “Starpeggio” (2023), and live performance MVs.',
     tracks: [
-      { no: 1, title: 'SOS', credit: 'TAKU INOUE · Overture', vid: 'gjQugctqXt0' },
-      { no: 2, title: 'Highway', credit: 'TAKU INOUE · Overture', vid: '5qwPLurdPsk' },
-      { no: 3, title: 'Moonlightspeed', credit: 'TAKU INOUE · Overture', vid: 'NI8KqzCvFsc' },
-      { no: 4, title: 'Midnight Mission', credit: 'TAKU INOUE · Starpeggio', vid: 'h0JrFYBqgEU' },
-      { no: 5, title: 'Allegro', credit: 'TAKU INOUE · Starpeggio', vid: '1ltwIC3oTBg' },
-      { no: 6, title: 'Yoru wo Matsu yo (夜を待つよ)', credit: 'TAKU INOUE · Starpeggio', vid: 'kX7ldIKFD60' },
-      { no: 7, title: 'Igniter', credit: 'TAKU INOUE · Starpeggio', vid: 'p_jdrqhPSV4' },
-      { no: 8, title: 'Soliloquy (ソリロキー)', credit: 'TAKU INOUE · Starpeggio', vid: 'Ap9ymdj1QXE' },
-      { no: 9, title: 'Hyper Vip', credit: 'TAKU INOUE · MGO', vid: 'FcNJfwfW52A' },
+      { no: 1, title: 'Midnight Mission', credit: 'Starpeggio · TAKU INOUE', vid: 'h0JrFYBqgEU' },
+      { no: 2, title: 'Allegro', credit: 'Starpeggio · TAKU INOUE', vid: '1ltwIC3oTBg' },
+      { no: 3, title: 'Yoru wo Matsu yo (夜を待つよ)', credit: 'Starpeggio · TAKU INOUE', vid: 'kX7ldIKFD60' },
+      { no: 4, title: 'Igniter', credit: 'Starpeggio · TAKU INOUE', vid: 'p_jdrqhPSV4' },
+      { no: 5, title: 'Soliloquy (ソリロキー)', credit: 'Starpeggio · TAKU INOUE', vid: 'Ap9ymdj1QXE' },
+      { no: 6, title: 'Hyper Vip', credit: 'MGO · TAKU INOUE', vid: 'FcNJfwfW52A' },
+      { no: 7, title: 'SOS', credit: 'Overture · TAKU INOUE', vid: 'gjQugctqXt0' },
+      { no: 8, title: 'Highway', credit: 'Overture · TAKU INOUE', vid: '5qwPLurdPsk' },
+      { no: 9, title: 'Moonlightspeed', credit: 'Overture · TAKU INOUE', vid: 'NI8KqzCvFsc' },
+      { no: 10, title: 'Rat A Tat (Live)', credit: 'Overture Live · TAKU INOUE', vid: 'bb2TnCOWXrE' },
+    ],
+  },
+  {
+    id: 'vault-collabs-tft',
+    album: 'THE FIRST TAKE & Iconic Collabs',
+    era: 'Special Editions & Duets',
+    releaseDate: '2021 – 2026',
+    label: 'Special / Cross-Label',
+    accent: '#fb923c',
+    coverVid: 'AAsRtnbDs-0',
+    summary: 'Essential anthology of THE FIRST TAKE one-shot recordings, miComet hits, Marine / KAF / Kanaria / WurtS / MAISONdes collaborations, and fan-favorite specials.',
+    tracks: [
+      { no: 1, title: 'Stellar Stellar — THE FIRST TAKE', credit: 'Acoustic One-Shot · 2023', vid: 'AAsRtnbDs-0' },
+      { no: 2, title: 'Michizure — THE FIRST TAKE', credit: 'Acoustic One-Shot · 2023', vid: 'ee1-BvdeyY4' },
+      { no: 3, title: 'Chatter Chatter', credit: 'Hoshimachi Suisei × Houshou Marine', vid: 'di9NZ6ja_mE' },
+      { no: 4, title: 'Lollipop', credit: 'miComet (Suisei × Miko)', vid: 'Jz2SeJDfml8' },
+      { no: 5, title: 'Sugar Rush (シュガーラッシュ)', credit: 'miComet (Suisei × Miko)', vid: 'gtgME6MJpk4' },
+      { no: 6, title: 'Digital Love (デジタルラブ)', credit: 'WurtS feat. Hoshimachi Suisei', vid: 'mVN8udI0rjM' },
+      { no: 7, title: 'SWAY', credit: 'KAF × Hoshimachi Suisei', vid: 'vtEfALKX40E' },
+      { no: 8, title: 'NeverFiction', credit: 'Kanaria × Hoshimachi Suisei', vid: 'BuDK3aiMmIs' },
+      { no: 9, title: 'Wannabe', credit: 'MAISONdes feat. Suisei & sakuma.', vid: 'HpZUkwUvv30' },
+      { no: 10, title: 'Planetarium (プラネタリウム)', credit: 'holo*27 (DECO*27)', vid: 'hAI-qjw6J-A' },
+      { no: 11, title: 'Wicked', credit: 'Mori Calliope × Hoshimachi Suisei', vid: '88QKF3yuiyI' },
+      { no: 12, title: 'Sui-chan no Maintenance Song', credit: 'Fan Classic', vid: 'KshZpLMCG9o' },
     ],
   },
 ];

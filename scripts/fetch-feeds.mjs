@@ -25,12 +25,17 @@ const SUISEI_PLAYLISTS = [
 ];
 
 const VIDEO_CHANNELS = [
+  { name: '星街すいせい (Suisei)', id: 'UC5CwaMl1eIgY8h02uZw7u8A', branch: 'JP' },
   { name: 'hololive Official', id: 'UCJFZiqLMntJufDCHc6bQixg', branch: 'JP' },
   { name: 'hololive English', id: 'UCotXwY6s8pWmuWd_snKYjhg', branch: 'EN' },
   { name: 'hololive Indonesia', id: 'UCfrWoRGlawPQDQxxeIDRP0Q', branch: 'ID' },
   { name: 'hololive DEV_IS', id: 'UC10wVt6hoQiwySRhz7RdOUA', branch: 'ReGLOSS' },
   { name: 'さくらみこ (Miko)', id: 'UC-hM6YJuNYVAmUWxeIr9FeA', branch: 'JP' },
   { name: 'AZKi', id: 'UC0TXe_LYZ4scaW2XMyi5_kw', branch: 'JP' },
+  { name: '宝鐘マリン (Marine)', id: 'UCCzUftO8KOVkV4wQG1vkUvg', branch: 'JP' },
+  { name: '兎田ぺこら (Pekora)', id: 'UC1DCedRgGHBdm81E1llLhOQ', branch: 'JP' },
+  { name: '白上フブキ (Fubuki)', id: 'UCdn5BQ06XqgXoAxIhbqw5Rg', branch: 'JP' },
+  { name: '常闇トワ (Towa)', id: 'UC1uv2Oq6kNxgATlIiez59hw', branch: 'JP' },
   { name: 'Mori Calliope', id: 'UCL_qhgtOy0dy1Agp8vkySQg', branch: 'EN' },
   { name: 'Kobo Kanaeru', id: 'UCjLEmnpCNeisMxy134KPwWw', branch: 'ID' },
 ];
@@ -201,6 +206,178 @@ async function fetchSuiseiStreamsTab() {
   return streams.slice(0, 24);
 }
 
+async function fetchSuiseiVideosTab() {
+  const videos = [];
+  const seen = new Set();
+  try {
+    const res = await fetch(`https://www.youtube.com/channel/${SUISEI_CHANNEL_ID}/videos`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return videos;
+    const html = await res.text();
+    const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+    if (!m) return videos;
+    const data = JSON.parse(m[1]);
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (n.videoRenderer?.videoId) {
+        const v = n.videoRenderer;
+        const vid = String(v.videoId);
+        const title = v.title?.runs?.[0]?.text || v.title?.simpleText || '';
+        if (vid.length === 11 && title && !seen.has(vid)) {
+          seen.add(vid);
+          const rel = v.publishedTimeText?.simpleText || '';
+          const dur = v.lengthText?.simpleText || '';
+          const isMv = /mv|music video|official|オリジナル|歌ってみた|cover|dancemv/i.test(title);
+          videos.push({
+            vid,
+            title: title.trim(),
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            relLabel: rel,
+            duration: dur,
+            thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+            kind: isMv ? 'MV' : 'Video',
+            isMember: isMembersOnlyTitle(title),
+          });
+        }
+      }
+      if (n.lockupViewModel && n.lockupViewModel.contentId) {
+        const lm = n.lockupViewModel;
+        const vid = String(lm.contentId);
+        const title = String(lm.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
+        if (vid.length === 11 && title && !seen.has(vid)) {
+          seen.add(vid);
+          const rows = lm.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+          const parts = rows.flatMap((r) => (r.metadataParts || []).map((p) => p.text?.content || '')).filter(Boolean);
+          const rel = parts.find((p) => /ago|day|week|month|year/i.test(p)) || parts[parts.length - 1] || '';
+          const isMv = /mv|music video|official|オリジナル|歌ってみた|cover|dancemv/i.test(title);
+          videos.push({
+            vid,
+            title,
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            relLabel: rel,
+            duration: '',
+            thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+            kind: isMv ? 'MV' : 'Video',
+            isMember: isMembersOnlyTitle(title),
+          });
+        }
+      }
+      if (Array.isArray(n)) n.forEach(walk);
+      else Object.values(n).forEach(walk);
+    };
+    walk(data);
+  } catch (e) {
+    console.warn('Suisei /videos tab fetch failed:', e.message);
+  }
+  return videos.slice(0, 24);
+}
+
+async function fetchSuiseiShortsTab() {
+  const shorts = [];
+  const seen = new Set();
+  try {
+    const res = await fetch(`https://www.youtube.com/channel/${SUISEI_CHANNEL_ID}/shorts`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return shorts;
+    const html = await res.text();
+    const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+    if (!m) return shorts;
+    const data = JSON.parse(m[1]);
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (n.shortsLockupViewModel) {
+        const s = n.shortsLockupViewModel;
+        const vid = s.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ||
+          String(s.entityId || '').replace(/^shorts-shelf-item-/, '');
+        const title = String(s.overlayMetadata?.primaryText?.content || s.accessibilityText || '').trim();
+        const views = String(s.overlayMetadata?.secondaryText?.content || '').trim();
+        if (vid && vid.length === 11 && title && !seen.has(vid)) {
+          seen.add(vid);
+          shorts.push({
+            vid,
+            title,
+            url: `https://www.youtube.com/shorts/${vid}`,
+            relLabel: views || 'Short',
+            thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            kind: 'Short',
+            isMember: isMembersOnlyTitle(title),
+          });
+        }
+      }
+      if (Array.isArray(n)) n.forEach(walk);
+      else Object.values(n).forEach(walk);
+    };
+    walk(data);
+  } catch (e) {
+    console.warn('Suisei /shorts tab fetch failed:', e.message);
+  }
+  return shorts.slice(0, 24);
+}
+
+async function fetchSuiseiCommunityPosts() {
+  const posts = [];
+  const seen = new Set();
+  try {
+    const res = await fetch(`https://www.youtube.com/channel/${SUISEI_CHANNEL_ID}/posts`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return posts;
+    const html = await res.text();
+    const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+    if (!m) return posts;
+    const data = JSON.parse(m[1]);
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      const bp = n.backstagePostRenderer || n.sharedPostRenderer;
+      if (bp?.postId && !seen.has(bp.postId)) {
+        seen.add(bp.postId);
+        const text = (bp.contentText?.runs || bp.content?.runs || []).map((r) => r.text || '').join('').trim();
+        const time = bp.publishedTimeText?.runs?.[0]?.text || '';
+        const likes = bp.voteCount?.simpleText || '';
+        const att = bp.backstageAttachment || {};
+        const img =
+          att.backstageImageRenderer?.image?.thumbnails?.slice(-1)?.[0]?.url ||
+          att.postMultiImageRenderer?.images?.[0]?.backstageImageRenderer?.image?.thumbnails?.slice(-1)?.[0]?.url ||
+          att.videoRenderer?.thumbnail?.thumbnails?.slice(-1)?.[0]?.url ||
+          '';
+        const attachedVid = att.videoRenderer?.videoId || '';
+        if (text) {
+          posts.push({
+            id: String(bp.postId),
+            text: text.slice(0, 420),
+            time,
+            likes,
+            image: img,
+            attachedVid,
+            url: `https://www.youtube.com/post/${bp.postId}`,
+            source: 'YouTube Community',
+          });
+        }
+      }
+      if (Array.isArray(n)) n.forEach(walk);
+      else Object.values(n).forEach(walk);
+    };
+    walk(data);
+  } catch (e) {
+    console.warn('Suisei /posts tab fetch failed:', e.message);
+  }
+  return posts.slice(0, 12);
+}
+
 async function probeSuiseiLiveRealtime() {
   try {
     const res = await fetch(`https://www.youtube.com/channel/${SUISEI_CHANNEL_ID}/live`, {
@@ -365,7 +542,7 @@ async function fetchHololiveVideos(streamVids = new Set()) {
             const link = b.match(/<link rel="alternate" href="([^"]+)"/)?.[1] || `https://www.youtube.com/watch?v=${vid}`;
             if (!vid || !title || streamVids.has(vid)) return null;
             const isShort = /\/shorts\//i.test(link) || /#shorts?\b/i.test(title);
-            const isMv = /\b(mv|official|music video|original|cover|歌ってみた)\b/i.test(title);
+            const isMv = /mv|official|music video|original|cover|歌ってみた|オリジナル|ミュージックビデオ|dancemv/i.test(title);
             const detectedBranch =
               ch.id === 'UC10wVt6hoQiwySRhz7RdOUA'
                 ? FLOWGLOW_RX.test(title)
@@ -382,7 +559,7 @@ async function fetchHololiveVideos(streamVids = new Set()) {
               url: link,
               published,
               thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
-              kind: isMv ? 'MV' : isShort ? 'Short' : 'Video',
+              kind: isShort ? 'Short' : isMv ? 'MV' : 'Video',
               isMember: isMembersOnlyTitle(title),
             };
           })
@@ -403,7 +580,7 @@ async function fetchHololiveVideos(streamVids = new Set()) {
     }
   }
   merged.sort((a, b) => new Date(b.published).getTime() - new Date(a.published).getTime());
-  return merged.slice(0, 48);
+  return merged.slice(0, 72);
 }
 
 async function fetchSuiseiMerch() {
@@ -503,16 +680,17 @@ async function fetchSuiseiNews(suiseiRssList = []) {
 }
 
 async function fetchCtfs() {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const futureSec = nowSec + 60 * 60 * 24 * 45;
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const futureSec = nowSec + 60 * 60 * 24 * 60;
 
-  const [ctftime, htb] = await Promise.all([
+  const [ctftime, htb, dreamhack, portswigger] = await Promise.all([
     (async () => {
       try {
         const res = await fetch(
-          `https://ctftime.org/api/v1/events/?limit=12&start=${nowSec}&finish=${futureSec}`,
+          `https://ctftime.org/api/v1/events/?limit=20&start=${nowSec}&finish=${futureSec}`,
           {
-            headers: { 'User-Agent': 'SuiiKawaiiBlog/2.2 (+https://nguendung.github.io)' },
+            headers: { 'User-Agent': 'SuiiKawaiiBlog/2.3 (+https://nguendung.github.io)' },
             signal: AbortSignal.timeout(9000),
           }
         );
@@ -528,7 +706,7 @@ async function fetchCtfs() {
           format: String(e.format || 'Jeopardy'),
           weight: Number(e.weight || 0),
           source: 'CTFtime',
-          status: new Date(e.start).getTime() <= Date.now() ? 'Ongoing' : 'Upcoming',
+          status: new Date(e.start).getTime() <= nowMs ? 'Ongoing' : 'Upcoming',
         }));
       } catch {
         return [];
@@ -537,7 +715,7 @@ async function fetchCtfs() {
     (async () => {
       try {
         const res = await fetch('https://ctf.hackthebox.com/api/public/ctfs', {
-          headers: { 'User-Agent': 'SuiiKawaiiBlog/2.2' },
+          headers: { 'User-Agent': 'SuiiKawaiiBlog/2.3' },
           signal: AbortSignal.timeout(9000),
         });
         if (!res.ok) return [];
@@ -561,16 +739,85 @@ async function fetchCtfs() {
         return [];
       }
     })(),
+    (async () => {
+      try {
+        const res = await fetch('https://dreamhack.io/api/v1/ctf/ctfs/?limit=10&ordering=-start_date', {
+          headers: { 'User-Agent': 'SuiiKawaiiBlog/2.3' },
+          signal: AbortSignal.timeout(9000),
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const rows = Array.isArray(data?.results) ? data.results : [];
+        return rows.slice(0, 6).map((e) => {
+          const st = e.start_date || e.created_at || '';
+          const en = e.end_date || '';
+          const stMs = st ? new Date(st).getTime() : 0;
+          const enMs = en ? new Date(en).getTime() : 0;
+          const status = enMs && enMs < nowMs ? 'Ended' : stMs && stMs <= nowMs ? 'Ongoing' : 'Upcoming';
+          return {
+            id: `dreamhack-${e.id}`,
+            title: String(e.title ?? 'Dreamhack CTF'),
+            url: `https://dreamhack.io/ctf/${e.id}`,
+            start: String(st),
+            finish: String(en),
+            format: 'Dreamhack CTF',
+            weight: 0,
+            source: 'Dreamhack',
+            status,
+          };
+        });
+      } catch {
+        return [];
+      }
+    })(),
+    (async () => {
+      try {
+        const res = await fetch('https://portswigger.net/research/rss', {
+          headers: { 'User-Agent': 'SuiiKawaiiBlog/2.3' },
+          signal: AbortSignal.timeout(9000),
+        });
+        if (!res.ok) return [];
+        const xml = await res.text();
+        return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+          .slice(0, 5)
+          .map((m, i) => {
+            const b = m[1];
+            const title = decodeXml(b.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.replace(/<!\[CDATA\[|\]\]>/g, '').trim() || '');
+            const url = b.match(/<link>([^<]+)<\/link>/)?.[1]?.trim() || 'https://portswigger.net/research';
+            const pub = b.match(/<pubDate>([^<]+)<\/pubDate>/)?.[1]?.trim() || '';
+            const iso = pub ? new Date(pub).toISOString() : new Date().toISOString();
+            return title
+              ? {
+                  id: `ps-${i}-${iso.slice(0, 10)}`,
+                  title,
+                  url,
+                  start: iso,
+                  finish: iso,
+                  format: 'Web Research',
+                  weight: 0,
+                  source: 'PortSwigger',
+                  status: 'Research',
+                }
+              : null;
+          })
+          .filter(Boolean);
+      } catch {
+        return [];
+      }
+    })(),
   ]);
 
-  return [...htb, ...ctftime]
+  const rank = { Ongoing: 0, Upcoming: 1, Research: 2, Ended: 3 };
+  return [...htb, ...ctftime, ...dreamhack, ...portswigger]
     .sort((a, b) => {
-      const aOn = a.status === 'Ongoing' ? 0 : 1;
-      const bOn = b.status === 'Ongoing' ? 0 : 1;
-      if (aOn !== bOn) return aOn - bOn;
-      return new Date(a.start).getTime() - new Date(b.start).getTime();
+      const ra = rank[a.status] ?? 2;
+      const rb = rank[b.status] ?? 2;
+      if (ra !== rb) return ra - rb;
+      return ra === 1
+        ? new Date(a.start).getTime() - new Date(b.start).getTime()
+        : new Date(b.start).getTime() - new Date(a.start).getTime();
     })
-    .slice(0, 18);
+    .slice(0, 34);
 }
 
 async function fetchPlaylistTracks(playlistId) {
@@ -667,8 +914,8 @@ async function fetchAllOfficialAlbumsAndSingles() {
         for (const tr of list) {
           const normTitle = tr.title.toLowerCase().replace(/\s+/g, ' ').trim();
           if (seenIds.has(tr.id) || seenTitles.has(normTitle)) continue;
-          // Skip pure instrumental duplicates when vocal track exists
-          if (/\(instrumental\)/i.test(tr.title)) continue;
+          // Skip pure instrumental duplicates when vocal track exists (ASCII & JP full-width parens)
+          if (/[(（]\s*instrumental\s*[)）]/i.test(tr.title)) continue;
           seenIds.add(tr.id);
           seenTitles.add(normTitle);
           tracks.push(tr);
@@ -683,9 +930,12 @@ async function fetchAllOfficialAlbumsAndSingles() {
 
 async function main() {
   const onlyFeeds = process.argv.includes('--feeds-only');
-  const [suiseiRss, suiseiTabStreams, realtimeProbe, ctfs, merch] = await Promise.all([
+  const [suiseiRss, suiseiTabStreams, suiseiVideos, suiseiShorts, suiseiPosts, realtimeProbe, ctfs, merch] = await Promise.all([
     fetchSuiseiRssMap(),
     fetchSuiseiStreamsTab(),
+    fetchSuiseiVideosTab(),
+    fetchSuiseiShortsTab(),
+    fetchSuiseiCommunityPosts(),
     probeSuiseiLiveRealtime(),
     fetchCtfs(),
     fetchSuiseiMerch(),
@@ -782,6 +1032,15 @@ async function main() {
     suisei: {
       freeChatUrl: safeHttps(freeChatUrl, 'https://www.youtube.com/@HoshimachiSuisei'),
       streams: suiseiRecent.map(scrubStream).filter(Boolean),
+      videos: suiseiVideos.map(scrubStream).filter(Boolean),
+      shorts: suiseiShorts.map(scrubStream).filter(Boolean),
+      posts: (suiseiPosts.length > 0 ? suiseiPosts : (prevFeeds.suisei?.posts || []))
+        .map((p) => ({
+          ...p,
+          url: safeHttps(p.url, 'https://www.youtube.com/@HoshimachiSuisei/posts'),
+          image: p.image ? safeHttps(p.image, '') : '',
+          attachedVid: safeVid(p.attachedVid),
+        })),
     },
     hololive: hololiveStreams.map(scrubStream).filter(Boolean),
     videos: videos.map(scrubStream).filter(Boolean),
@@ -803,9 +1062,9 @@ async function main() {
   }, {});
   console.log(
     `✅ public/feeds.json updated:\n` +
-      `   ☄️ Suisei Watch Room: ${suiseiRecent.length} items (${suiseiRecent.filter((s) => s.status === 'live').length} live, ${suiseiRecent.filter((s) => s.status === 'upcoming').length} upcoming)\n` +
+      `   ☄️ Suisei Room: ${suiseiRecent.length} streams (${suiseiRecent.filter((s) => s.status === 'live').length} live, ${suiseiRecent.filter((s) => s.status === 'upcoming').length} upcoming) | ${suiseiVideos.length} videos | ${suiseiShorts.length} shorts | ${suiseiPosts.length} community posts\n` +
       `   📺 Hololive Girls (FULL): ${hololiveStreams.length} streams ${JSON.stringify(branchCounts)} | 👑 Members-Only detected: ${memberCount}\n` +
-      `   🎬 Hololive Videos: ${videos.length} | 🚩 CTFs: ${ctfs.length} | 🛍️ Merch: ${merch.length}`
+      `   🎬 Hololive Videos: ${videos.length} (${videos.filter((v) => v.kind === 'MV').length} MVs, ${videos.filter((v) => v.kind === 'Short').length} Shorts) | 🚩 CTFs: ${ctfs.length} | 🛍️ Merch: ${merch.length}`
   );
 
   if (!onlyFeeds) {
