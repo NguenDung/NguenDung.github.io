@@ -197,6 +197,72 @@
       "officialUrl": "https://cyberdefenders.org/",
       "accent": "#06b6d4",
       "order": 18
+    },
+    {
+      "id": "rootme",
+      "name": "Root-Me",
+      "platform": "Root-Me",
+      "category": "Web",
+      "difficulty": "Intermediate",
+      "tagline": "Classic multi-discipline challenges from Root-Me: Web-Server, App-System, App-Script, Cryptanalysis, Network, and Cracking.",
+      "officialUrl": "https://www.root-me.org/",
+      "accent": "#ef4444",
+      "order": 19
+    },
+    {
+      "id": "pwnable",
+      "name": "pwnable.kr & .tw",
+      "platform": "pwnable",
+      "category": "Pwn",
+      "difficulty": "Advanced",
+      "tagline": "Iconic Linux binary exploitation challenges from pwnable.kr and pwnable.tw: stack/heap memory corruption, shellcode, syscalls, and glibc internals.",
+      "officialUrl": "https://pwnable.kr/",
+      "accent": "#e879f9",
+      "order": 20
+    },
+    {
+      "id": "dreamhack",
+      "name": "Dreamhack Wargames",
+      "platform": "Dreamhack",
+      "category": "Web",
+      "difficulty": "Intermediate",
+      "tagline": "Modern wargame walkthroughs across Web hacking, System/Pwn, Reverse Engineering, and Cryptography from Dreamhack.io.",
+      "officialUrl": "https://dreamhack.io/",
+      "accent": "#3b82f6",
+      "order": 21
+    },
+    {
+      "id": "crackmes",
+      "name": "Crackmes & RE Labs",
+      "platform": "Crackmes.one",
+      "category": "Reverse Engineering",
+      "difficulty": "Advanced",
+      "tagline": "Deep reverse engineering across ELF, PE, Rust, Go, WASM, and Android binaries using Ghidra, Frida, Z3, and symbolic execution.",
+      "officialUrl": "https://crackmes.one/",
+      "accent": "#6366f1",
+      "order": 22
+    },
+    {
+      "id": "cloudctf",
+      "name": "Cloud & K8s CTF",
+      "platform": "Cloud CTF",
+      "category": "Linux",
+      "difficulty": "Advanced",
+      "tagline": "flAWS.cloud, Kubernetes Goat, AWS IAM escalation, IMDSv2, container breakouts, eBPF, and cloud-native security auditing.",
+      "officialUrl": "https://flaws.cloud/",
+      "accent": "#14b8a6",
+      "order": 23
+    },
+    {
+      "id": "airedteam",
+      "name": "AI & LLM CTF",
+      "platform": "AI Red Team",
+      "category": "Web",
+      "difficulty": "Intermediate",
+      "tagline": "Lakera Gandalf, Crucible, indirect prompt injection, RAG poisoning, MCP tool-use auditing, and agentic guardrail testing.",
+      "officialUrl": "https://gandalf.lakera.ai/",
+      "accent": "#f59e0b",
+      "order": 24
     }
   ]
 }

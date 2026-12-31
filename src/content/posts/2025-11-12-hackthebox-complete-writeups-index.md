@@ -1,6 +1,6 @@
 ---
-title: "Hack The Box — Complete Machines & Starting Point Index"
-description: "Complete master index of all 34 Hack The Box walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+title: "Hack The Box — Complete Write-ups Index"
+description: "Complete master index of all 66 Hack The Box walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
 pubDate: "2025-11-12"
 slug: "hackthebox-complete-writeups-index"
 category: "Web"
@@ -8,23 +8,23 @@ series: "hackthebox"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["hackthebox","ctf","web","linux","networking","idor","cron"]
+tags: ["hackthebox", "web", "blue-team", "linux", "priv-esc", "active-directory", "networking"]
 officialUrl: "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **34** Hack The Box write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **66** Hack The Box write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
 
-![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
+![Suisei Hub](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-- **Total entries indexed:** **34** write-ups
+- **Total entries indexed:** **66** write-ups
 - **Track archive page:** [Browse in Series View](/series/hackthebox/)
-- **Updated:** Synced across the full **500-post** 2023–2026 blog archive
+- **Updated:** Synced across the full **1,000-post** 2023–2026 blog archive
 
-## Linux (18)
+## Linux (31)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -46,8 +46,21 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 16 | [Hack The Box — Sauna: AD Username Enumeration, WinRM & AutoLogon Risks](/posts/htb-sauna-kerberoasting-and-autologon-audit/) | Intermediate | `#hackthebox` `#active-directory` `#windows-logs` `#priv-esc` |
 | 17 | [Hack The Box — Active: Legacy SYSVOL GPP `cpassword` & SPN Security](/posts/htb-active-gpp-cpassword-and-spn-hardening/) | Intermediate | `#hackthebox` `#active-directory` `#crypto` `#blue-team` |
 | 18 | [Hack The Box — Cap: PCAP IDOR Leaks & Auditing Linux `cap_setuid`](/posts/htb-cap-idor-pcap-and-cap-setuid-escalation/) | Beginner | `#hackthebox` `#linux` `#idor` `#wireshark` |
+| 19 | [HTB — Active: Auditing Legacy GPP Passwords & Kerberos Service Accounts](/posts/htb-active-smb-gpp-and-kerberoasting-defense/) | Intermediate | `#hackthebox` `#active-directory` `#networking` `#blue-team` |
+| 20 | [HTB — Forest: Detecting AS-REP Roasting & Protecting AD Replication ACLs](/posts/htb-forest-asrep-roasting-and-dcsync-hardening/) | Intermediate | `#hackthebox` `#active-directory` `#windows-logs` `#blue-team` |
+| 21 | [HTB — Cascade: Auditing Custom LDAP Attributes & AD Recycle Bin Access](/posts/htb-cascade-ldap-attributes-and-ad-recycle-bin/) | Intermediate | `#hackthebox` `#active-directory` `#recon` `#forensics` |
+| 22 | [HTB — Sauna: Auditing Windows AutoLogon Registry Keys & Pre-Auth Policies](/posts/htb-sauna-kerberos-preauth-and-autologon-audit/) | Intermediate | `#hackthebox` `#active-directory` `#windows-logs` `#priv-esc` |
+| 23 | [HTB — Blackfield: Securing Backup Operators & Credential Guard Defense](/posts/htb-blackfield-dns-backup-operators-and-lsass/) | Advanced | `#hackthebox` `#active-directory` `#forensics` `#blue-team` |
+| 24 | [HTB — Registry: Securing Private Docker Registries & SSH Key Passphrases](/posts/htb-registry-docker-registry-v2-auth-hardening/) | Intermediate | `#hackthebox` `#docker` `#linux` `#ssh` |
+| 25 | [HTB — Monteverde: Securing Azure AD Connect Sync Servers as Tier-0 Assets](/posts/htb-monteverde-azure-ad-connect-sync-hardening/) | Intermediate | `#hackthebox` `#active-directory` `#cloud-security` `#blue-team` |
+| 26 | [HTB — Fuse: Hardening Print Spooler & SeLoadDriverPrivilege Audits](/posts/htb-fuse-printer-spooler-and-password-rotation/) | Intermediate | `#hackthebox` `#active-directory` `#priv-esc` `#blue-team` |
+| 27 | [HTB — Omni: Hardening Windows IoT Core Device Portals & CredXML Hygiene](/posts/htb-omni-iot-device-portal-and-powershell-creds/) | Beginner | `#hackthebox` `#linux` `#firmware` `#auth-bypass` |
+| 28 | [HTB — Tabby: Securing Apache Tomcat Manager & Removing Unneeded lxd Access](/posts/htb-tabby-tomcat-manager-and-lxd-group-audit/) | Beginner | `#hackthebox` `#linux` `#lfi-rfi` `#docker` |
+| 29 | [HTB — Ready: Patching Self-Hosted GitLab & Stripping Container CAP_SYS_ADMIN](/posts/htb-ready-gitlab-patching-and-docker-capabilities/) | Intermediate | `#hackthebox` `#docker` `#git` `#cicd-security` |
+| 30 | [HTB — ScriptKiddie: Input Sanitization in Web Wrappers & Log-Parsing Scripts](/posts/htb-scriptkiddie-msfvenom-template-and-cron-input/) | Beginner | `#hackthebox` `#linux` `#command-injection` `#bash-cli` |
+| 31 | [HTB — Driver: Blocking Untrusted Print Drivers & Outbound SMB Egress](/posts/htb-driver-smb-scf-and-printer-driver-hardening/) | Beginner | `#hackthebox` `#networking` `#priv-esc` `#blue-team` |
 
-## Web (15)
+## Web (29)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -66,6 +79,20 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 13 | [Hack The Box — Nibbles: Outdated CMS Hardening & Writable Sudo Scripts](/posts/htb-nibbles-cms-upload-and-sudo-script-audit/) | Beginner | `#hackthebox` `#web` `#file-upload` `#php` |
 | 14 | [Hack The Box — Writeup: Group-Writable `/usr/local/bin` PATH Hijacking](/posts/htb-writeup-cms-sqli-and-usr-local-path-hijack/) | Intermediate | `#hackthebox` `#web` `#sql-injection` `#permissions` |
 | 15 | [Hack The Box — Cronos: DNS Zone Transfers (AXFR) & Safe Shell Wrappers](/posts/htb-cronos-dns-axfr-and-laravel-scheduler/) | Intermediate | `#hackthebox` `#web` `#networking` `#command-injection` |
+| 16 | [HTB — Sense: Firewall Management Plane Isolation & Patch Discipline](/posts/htb-sense-pfsense-patching-and-dir-hygiene/) | Beginner | `#hackthebox` `#web` `#networking` `#recon` |
+| 17 | [HTB — Poison: Preventing PHP LFI, Log Exposure & Unencrypted VNC](/posts/htb-poison-lfi-log-poisoning-and-vnc-tunneling/) | Intermediate | `#hackthebox` `#web` `#lfi-rfi` `#ssh` |
+| 18 | [HTB — Falafel: Parameterizing Queries & Hardening Linux Group Memberships](/posts/htb-falafel-sqli-and-upload-filename-sanitization/) | Intermediate | `#hackthebox` `#web` `#sql-injection` `#linux` |
+| 19 | [HTB — Craft: Auditing Git History for Secrets & Hardening HashiCorp Vault](/posts/htb-craft-gogs-secret-review-and-vault-otp/) | Intermediate | `#hackthebox` `#web` `#git` `#api-security` |
+| 20 | [HTB — Multimaster: Auditing MSSQL Parameterization & Dev-Tool Extensions](/posts/htb-multimaster-mssql-unicode-waf-and-vscode/) | Advanced | `#hackthebox` `#web` `#sql-injection` `#active-directory` |
+| 21 | [HTB — Doctor: Securing Flask Templates & Splunk Universal Forwarder Creds](/posts/htb-doctor-ssti-splunk-forwarder-hardening/) | Beginner | `#hackthebox` `#web` `#ssti` `#blue-team` |
+| 22 | [HTB — Delivery: Separating External Ticketing Domains from Internal SSO](/posts/htb-delivery-helpdesk-email-domain-verification/) | Beginner | `#hackthebox` `#web` `#auth-bypass` `#phishing` |
+| 23 | [HTB — Armageddon: CMS Patch Management & Tightening Sudo Snap Rules](/posts/htb-armageddon-drupal-patching-and-snap-sudoers/) | Beginner | `#hackthebox` `#web` `#linux` `#priv-esc` |
+| 24 | [HTB — Schooled: Auditing LMS Role Permissions & FreeBSD pkg Sudo Policies](/posts/htb-schooled-moodle-xss-and-freebsd-pkg-sudo/) | Beginner | `#hackthebox` `#web` `#xss` `#priv-esc` |
+| 25 | [HTB — BountyHunter: Hardening XML Trackers & Replacing eval() in Validators](/posts/htb-bountyhunter-xxe-and-python-eval-validator/) | Beginner | `#hackthebox` `#web` `#xxe` `#python-flask` |
+| 26 | [HTB — Previse: Calling exit() After PHP Redirects & Absolute Sudo Paths](/posts/htb-previse-redirect-without-exit-and-path-audit/) | Beginner | `#hackthebox` `#web` `#php` `#priv-esc` |
+| 27 | [HTB — Seal: Fixing NGINX-to-Tomcat Path Traversal & Ansible Symlink Safety](/posts/htb-seal-tomcat-path-normalization-and-ansible/) | Intermediate | `#hackthebox` `#web` `#lfi-rfi` `#cicd-security` |
+| 28 | [HTB — Horizontall: Disabling Production Debug Mode & Patching Headless CMS](/posts/htb-horizontall-strapi-api-and-laravel-debug-off/) | Beginner | `#hackthebox` `#web` `#api-security` `#recon` |
+| 29 | [HTB — Secret: Enforcing Required JWT Secrets & Disabling Core Dump Exposure](/posts/htb-secret-jwt-fallback-secret-and-core-dumps/) | Beginner | `#hackthebox` `#web` `#jwt` `#linux` |
 
 ## Crypto (1)
 
@@ -73,10 +100,30 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 |---|---|---|---|
 | 1 | [Hack The Box — Auditing SYSVOL & Eliminating Legacy GPP Passwords](/posts/htb-lab-gpp-and-sysvol-credential-hygiene/) | Intermediate | `#hackthebox` `#active-directory` `#crypto` `#aes` |
 
+## Forensics (3)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [HTB — Reel: Auditing Inbound Attachments & BloodHound ACL Graphs](/posts/htb-reel-phishing-rtf-and-ad-acl-hygiene/) | Advanced | `#hackthebox` `#active-directory` `#phishing` `#blue-team` |
+| 2 | [HTB — Bastion: Encrypting Backup Shares & Protecting Credential Stores](/posts/htb-bastion-smb-vhd-backups-and-mremoteng-vault/) | Beginner | `#hackthebox` `#forensics` `#disk-memory` `#blue-team` |
+| 3 | [HTB — Cap: Fixing Sequential PCAP IDOR & Auditing Python Linux Capabilities](/posts/htb-cap-idor-pcap-exposure-and-cap-setuid-audit/) | Beginner | `#hackthebox` `#forensics` `#idor` `#wireshark` |
+
+## Pwn (1)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [HTB — Buff: Patching Public Web Apps & Hardening Local Service Daemons](/posts/htb-buff-unpatched-cms-and-local-service-bounds/) | Beginner | `#hackthebox` `#pwn` `#buffer-overflow` `#web` |
+
+## Reverse Engineering (1)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [HTB — Explore: Securing Android Debug Bridge (ADB) & Local File Services](/posts/htb-explore-android-file-server-and-adb-binding/) | Beginner | `#hackthebox` `#mobile-security` `#networking` `#recon` |
+
 ---
 
 ## Thanks for reading!
 
-Until next time — **Otsumachi!!** 💙☄️✨
+Bookmark this index and check off challenges with **✓ Solved** as you work through the track — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/wah.gif)

@@ -85,6 +85,10 @@ export const TAG_LABELS: Record<string, string> = {
   'ld-preload': 'LD_PRELOAD Hooking',
   'anti-debugging': 'Anti-Debugging',
   'upx-unpacking': 'UPX Packing & Unpacking',
+  'symbolic-execution': 'Symbolic Execution (angr / Z3)',
+  frida: 'Frida Dynamic Instrumentation',
+  wasm: 'WebAssembly (WASM) Security',
+  firmware: 'Firmware & IoT Analysis',
 
   // Web & AppSec
   web: 'Web Security',
@@ -116,6 +120,8 @@ export const TAG_LABELS: Record<string, string> = {
   'cache-poisoning': 'Web Cache Poisoning',
   'burp-suite': 'Burp Suite & Proxy',
   'api-security': 'API Security',
+  passkeys: 'Passkeys & WebAuthn',
+  grpc: 'gRPC & HTTP/3 Security',
 
   // Cryptography & Forensics
   crypto: 'Cryptography',
@@ -177,6 +183,10 @@ export const TAG_LABELS: Record<string, string> = {
   'lab-setup': 'Lab & Tooling',
   docker: 'Docker & Containers',
   'cloud-security': 'Cloud & Kubernetes Security',
+  kubernetes: 'Kubernetes & RBAC',
+  aws: 'AWS IAM & Cloud',
+  ebpf: 'eBPF & Linux Runtime',
+  sigstore: 'Sigstore & Supply Chain',
   sysmon: 'Sysmon, Auditd & Sigma',
   'ai-security': 'AI Security',
   'ai-agents': 'AI Agents & Tool Use',
@@ -184,6 +194,14 @@ export const TAG_LABELS: Record<string, string> = {
   'owasp-llm': 'OWASP LLM & Agentic Top 10',
   'local-ai': 'Local AI, Ollama & RAG',
   'llm-redteam': 'LLM Red Teaming',
+  'prompt-injection': 'Prompt Injection & Guardrails',
+  'rag-security': 'RAG & Vector Security',
+  rootme: 'Root-Me Challenges',
+  pwnable: 'pwnable.kr & .tw',
+  dreamhack: 'Dreamhack Wargames',
+  crackmes: 'Crackmes & RE Labs',
+  cloudctf: 'Cloud & K8s CTF',
+  airedteam: 'AI & LLM CTF',
   meta: 'Blog Meta',
   pinned: 'Pinned Post',
 };
@@ -199,13 +217,13 @@ export const TAG_DOMAINS = [
     id: 're',
     label: 'Reverse Engineering',
     accent: '#818cf8',
-    tags: ['reverse-engineering', 'gdb', 'ghidra', 'ltrace-strace', 'elf-internals', 'ld-preload', 'anti-debugging', 'upx-unpacking', 'mobile-security'],
+    tags: ['reverse-engineering', 'gdb', 'ghidra', 'ltrace-strace', 'elf-internals', 'ld-preload', 'anti-debugging', 'upx-unpacking', 'mobile-security', 'symbolic-execution', 'frida', 'wasm', 'firmware'],
   },
   {
     id: 'web',
     label: 'Web & AppSec',
     accent: '#a78bfa',
-    tags: ['web', 'php', 'python-flask', 'ssti', 'nosql-injection', 'http', 'cookies-sessions', 'sql-injection', 'command-injection', 'lfi-rfi', 'file-upload', 'regex-bypass', 'type-juggling', 'serialization', 'auth-bypass', 'recon', 'xss', 'ssrf', 'xxe', 'csrf', 'idor', 'jwt', 'oauth2', 'graphql', 'request-smuggling', 'prototype-pollution', 'cache-poisoning', 'burp-suite', 'api-security'],
+    tags: ['web', 'php', 'python-flask', 'ssti', 'nosql-injection', 'http', 'cookies-sessions', 'sql-injection', 'command-injection', 'lfi-rfi', 'file-upload', 'regex-bypass', 'type-juggling', 'serialization', 'auth-bypass', 'recon', 'xss', 'ssrf', 'xxe', 'csrf', 'idor', 'jwt', 'oauth2', 'graphql', 'request-smuggling', 'prototype-pollution', 'cache-poisoning', 'burp-suite', 'api-security', 'passkeys', 'grpc'],
   },
   {
     id: 'crypto',
@@ -217,12 +235,12 @@ export const TAG_DOMAINS = [
     id: 'linux',
     label: 'Linux, Cloud & Defense',
     accent: '#22d3ee',
-    tags: ['linux', 'bash-cli', 'ssh', 'permissions', 'suid', 'priv-esc', 'cron', 'git', 'networking', 'nmap', 'sockets', 'automation', 'active-directory', 'docker', 'cloud-security', 'cicd-security', 'sysmon', 'blue-team'],
+    tags: ['linux', 'bash-cli', 'ssh', 'permissions', 'suid', 'priv-esc', 'cron', 'git', 'networking', 'nmap', 'sockets', 'automation', 'active-directory', 'docker', 'cloud-security', 'kubernetes', 'aws', 'ebpf', 'sigstore', 'cicd-security', 'sysmon', 'blue-team'],
   },
   {
     id: 'meta',
     label: 'AI Security, Playbooks & Platforms',
     accent: '#38bdf8',
-    tags: ['ai-security', 'ai-agents', 'mcp', 'owasp-llm', 'local-ai', 'llm-redteam', 'playbook', 'overthewire', 'picoctf', 'cryptohack', 'tryhackme', 'hackthebox', 'portswigger', 'pwncollege', 'cyberdefenders', 'ctf-labs', 'ctf', 'red-team', 'lab-setup', 'meta', 'pinned'],
+    tags: ['ai-security', 'ai-agents', 'mcp', 'owasp-llm', 'local-ai', 'llm-redteam', 'prompt-injection', 'rag-security', 'playbook', 'overthewire', 'picoctf', 'cryptohack', 'tryhackme', 'hackthebox', 'portswigger', 'pwncollege', 'cyberdefenders', 'ctf-labs', 'rootme', 'pwnable', 'dreamhack', 'crackmes', 'cloudctf', 'airedteam', 'ctf', 'red-team', 'lab-setup', 'meta', 'pinned'],
   },
 ] as const;

@@ -1,6 +1,6 @@
 ---
-title: "CyberDefenders & SOC — Complete Blue Team Investigations Index"
-description: "Complete master index of all 22 CyberDefenders & SOC walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+title: "CyberDefenders & SOC — Complete Write-ups Index"
+description: "Complete master index of all 44 CyberDefenders & SOC walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
 pubDate: "2026-08-27"
 slug: "blueteam-complete-writeups-index"
 category: "Forensics"
@@ -8,23 +8,23 @@ series: "blueteam"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["cyberdefenders","blue-team","forensics","threat-hunting","sigma","sql-injection","volatility"]
+tags: ["cyberdefenders", "forensics", "blue-team", "threat-hunting", "sql-injection", "windows-logs", "disk-memory"]
 officialUrl: "https://cyberdefenders.org/"
 comments: true
-readingTime: 3
+readingTime: 4
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **22** CyberDefenders & SOC write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **44** CyberDefenders & SOC write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
 
-![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
+![Suisei Hub](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
-- **Total entries indexed:** **22** write-ups
+- **Total entries indexed:** **44** write-ups
 - **Track archive page:** [Browse in Series View](/series/blueteam/)
-- **Updated:** Synced across the full **500-post** 2023–2026 blog archive
+- **Updated:** Synced across the full **1,000-post** 2023–2026 blog archive
 
-## Forensics (21)
+## Forensics (43)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -49,6 +49,28 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 19 | [CyberDefenders — Malicious Office Document Triage with `olevba` & `mraptor`](/posts/blueteam-office-macro-oletools-static-triage/) | Intermediate | `#cyberdefenders` `#forensics` `#phishing` `#yara` |
 | 20 | [CyberDefenders — Writing Low-Noise Sigma Rules for Living-off-the-Land (LOLBins)](/posts/blueteam-sigma-rule-engineering-and-false-positives/) | Intermediate | `#cyberdefenders` `#sigma` `#blue-team` `#threat-hunting` |
 | 21 | [CyberDefenders — Fast Windows Artifact Triage with KAPE, Prefetch & Amcache](/posts/blueteam-ransomware-incident-timeline-and-kape/) | Advanced | `#cyberdefenders` `#forensics` `#disk-memory` `#windows-logs` |
+| 22 | [CyberDefenders — Reveal: Hunting Suspicious DLL Loads in Volatility 3](/posts/cd-reveal-volatility3-dll-injection-triage/) | Beginner | `#cyberdefenders` `#forensics` `#volatility` `#blue-team` |
+| 23 | [CyberDefenders — GrabThePhisher: Investigating Phishing Kit Artifacts](/posts/cd-grabthephisher-phishing-kit-and-log-analysis/) | Beginner | `#cyberdefenders` `#forensics` `#phishing` `#threat-hunting` |
+| 24 | [CyberDefenders — DumpMe: Correlating Parent-Child Processes in Memory](/posts/cd-dumpme-memory-credentials-and-process-tree/) | Intermediate | `#cyberdefenders` `#forensics` `#volatility` `#disk-memory` |
+| 25 | [CyberDefenders — Insider: Linux Disk Forensics, Auth Logs & Bash History](/posts/cd-insider-linux-disk-timeline-and-bash-history/) | Beginner | `#cyberdefenders` `#forensics` `#disk-memory` `#linux` |
+| 26 | [CyberDefenders — HawkEye: Reconstructing SMTP/HTTP Delivery in PCAPs](/posts/cd-hawkeye-pcap-email-and-malware-delivery/) | Intermediate | `#cyberdefenders` `#forensics` `#wireshark` `#phishing` |
+| 27 | [CyberDefenders — PacketMaze: Detecting DNS Tunneling & C2 Patterns in PCAP](/posts/cd-packetmaze-suricata-alerts-and-dns-tunneling/) | Intermediate | `#cyberdefenders` `#forensics` `#wireshark` `#threat-hunting` |
+| 28 | [CyberDefenders — BankingTroubles: Hunting Self-Signed Certs & JA3 Fingerprints](/posts/cd-bankingtroubles-tls-ja3-and-cert-anomalies/) | Intermediate | `#cyberdefenders` `#forensics` `#wireshark` `#blue-team` |
+| 29 | [CyberDefenders — QRadar101: SIEM Offense Triage & Log Source Correlation](/posts/cd-qradar101-siem-offense-correlation-workflow/) | Beginner | `#cyberdefenders` `#forensics` `#blue-team` `#threat-hunting` |
+| 30 | [CyberDefenders — Ransomware Triage: Detecting vssadmin & Mass Encryption](/posts/cd-ransomware-triage-shadow-copy-and-sysmon/) | Intermediate | `#cyberdefenders` `#forensics` `#sysmon` `#windows-logs` |
+| 31 | [CyberDefenders — Hunting Kerberoasting: Windows Event 4769 RC4 Anomalies](/posts/cd-kerberoasting-detection-event-4769-rc4/) | Intermediate | `#cyberdefenders` `#forensics` `#active-directory` `#windows-logs` |
+| 32 | [CyberDefenders — Detecting C2 Beacons: Inter-Arrival Jitter & URI Patterns](/posts/cd-cobalt-strike-beacon-pcap-and-malleable-c2/) | Advanced | `#cyberdefenders` `#forensics` `#wireshark` `#threat-hunting` |
+| 33 | [CyberDefenders — Detecting Credential Access: Sysmon Event ID 10 & PPL](/posts/cd-lsass-access-detection-sysmon-event-10/) | Intermediate | `#cyberdefenders` `#forensics` `#sysmon` `#blue-team` |
+| 34 | [CyberDefenders — PowerShell Forensics: Event ID 4104 & Constrained Mode](/posts/cd-powershell-scriptblock-4104-deobfuscation/) | Intermediate | `#cyberdefenders` `#forensics` `#windows-logs` `#blue-team` |
+| 35 | [CyberDefenders — Hunting Windows Persistence: WMI Subscriptions & Tasks](/posts/cd-wmi-and-scheduled-task-persistence-hunting/) | Intermediate | `#cyberdefenders` `#forensics` `#windows-logs` `#sysmon` |
+| 36 | [CyberDefenders — Linux Threat Hunting: Auditd Rules & eBPF Process Trees](/posts/cd-linux-auditd-and-ebpf-execve-monitoring/) | Intermediate | `#cyberdefenders` `#forensics` `#ebpf` `#sysmon` |
+| 37 | [CyberDefenders — Cloud SOC: Triaging Suspicious AWS CloudTrail Activity](/posts/cd-aws-cloudtrail-iam-anomaly-investigation/) | Intermediate | `#cyberdefenders` `#forensics` `#aws` `#cloud-security` |
+| 38 | [CyberDefenders — Malicious Document Triage: olevba, mraptor & Metadata](/posts/cd-office-macro-and-oletools-static-triage/) | Beginner | `#cyberdefenders` `#forensics` `#phishing` `#yara` |
+| 39 | [CyberDefenders — Browser Forensics: Triaging Chrome/Edge SQLite Artifacts](/posts/cd-browser-forensics-sqlite-history-and-downloads/) | Beginner | `#cyberdefenders` `#forensics` `#disk-memory` `#threat-hunting` |
+| 40 | [CyberDefenders — NTFS Forensics: $MFT, $UsnJrnl & Timestomping Detection](/posts/cd-windows-mft-and-usn-journal-timeline/) | Advanced | `#cyberdefenders` `#forensics` `#disk-memory` `#windows-logs` |
+| 41 | [CyberDefenders — Windows Execution Artifacts: Prefetch, Amcache & Shimcache](/posts/cd-prefetch-amcache-and-shimcache-execution-proof/) | Intermediate | `#cyberdefenders` `#forensics` `#disk-memory` `#windows-logs` |
+| 42 | [CyberDefenders — Detection-as-Code: Testing Sigma Rules Across KQL & SPL](/posts/cd-sigma-to-kql-and-spl-detection-pipeline/) | Intermediate | `#cyberdefenders` `#forensics` `#sigma` `#cicd-security` |
+| 43 | [CyberDefenders — SOC Engineering: Reducing Alert Fatigue with Context Enrichment](/posts/cd-soc-playbook-alert-triage-and-false-positives/) | Beginner | `#cyberdefenders` `#forensics` `#blue-team` `#sigma` |
 
 ## Linux (1)
 
@@ -60,6 +82,6 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 
 ## Thanks for reading!
 
-Until next time — **Otsumachi!!** 💙☄️✨
+Bookmark this index and check off challenges with **✓ Solved** as you work through the track — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/wah.gif)

@@ -3894,16 +3894,18 @@ body:has(.holo-media-shell.mode-pip.open) .music-dock {
   flex-wrap: wrap;
 }
 .platform-tabs {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.22rem;
-  padding: 2px;
-  border-radius: 999px;
+  gap: 0.26rem;
+  max-width: 100%;
+  padding: 0.34rem 0.42rem;
+  border-radius: 0.85rem;
   background: rgba(5, 11, 28, 0.72);
   border: 1px solid var(--line);
 }
 .pf-tab {
-  padding: 0.18rem 0.62rem;
+  padding: 0.2rem 0.62rem;
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -3911,6 +3913,7 @@ body:has(.holo-media-shell.mode-pip.open) .music-dock {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.14s ease;
 }

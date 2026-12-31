@@ -1,6 +1,6 @@
 ---
-title: "PortSwigger Web Security Academy — Complete Labs Index"
-description: "Complete master index of all 31 PortSwigger Web Security Academy walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+title: "PortSwigger Web Academy — Complete Write-ups Index"
+description: "Complete master index of all 61 PortSwigger Academy walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
 pubDate: "2024-02-22"
 slug: "portswigger-complete-writeups-index"
 category: "Web"
@@ -8,23 +8,23 @@ series: "portswigger"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["portswigger","web","burp-suite","api-security","ctf","jwt","xss"]
+tags: ["portswigger", "web", "http", "sql-injection", "api-security", "auth-bypass", "xss"]
 officialUrl: "https://portswigger.net/web-security"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **31** PortSwigger Web Security Academy write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **61** PortSwigger Academy write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
 
-![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
+![Suisei Hub](/assets/images/natas/suipad.gif)
 
 ---
 
-- **Total entries indexed:** **31** write-ups
+- **Total entries indexed:** **61** write-ups
 - **Track archive page:** [Browse in Series View](/series/portswigger/)
-- **Updated:** Synced across the full **500-post** 2023–2026 blog archive
+- **Updated:** Synced across the full **1,000-post** 2023–2026 blog archive
 
-## All Walkthroughs (31)
+## Web (61)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -59,11 +59,41 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 29 | [PortSwigger — HTTP/2 Downgrade Smuggling (`H2.CL` / `H2.TE`) Defense](/posts/portswigger-http2-downgrade-request-smuggling/) | Advanced | `#portswigger` `#web` `#request-smuggling` `#http` |
 | 30 | [PortSwigger — API Testing: Mass Assignment & OpenAPI Exposure Hygiene](/posts/portswigger-api-testing-mass-assignment-and-docs/) | Intermediate | `#portswigger` `#web` `#api-security` `#auth-bypass` |
 | 31 | [PortSwigger — OAuth 2.0 Security: Strict `redirect_uri`, PKCE & `state`](/posts/portswigger-oauth2-redirect-uri-and-state-defense/) | Advanced | `#portswigger` `#web` `#oauth2` `#csrf` |
+| 32 | [PortSwigger — DOM postMessage: Strict Origin Checks & Schema Validation](/posts/portswigger-postmessage-origin-validation-defense/) | Beginner | `#portswigger` `#web` `#xss` `#http` |
+| 33 | [PortSwigger — CORS Misconfiguration: Why Trusting Origin: null Is Unsafe](/posts/portswigger-cors-trusted-null-origin-pitfall/) | Beginner | `#portswigger` `#web` `#http` `#api-security` |
+| 34 | [PortSwigger — Cross-Site WebSocket Hijacking (CSWSH) & Origin Validation](/posts/portswigger-websockets-cswsh-and-origin-checks/) | Intermediate | `#portswigger` `#web` `#csrf` `#networking` |
+| 35 | [PortSwigger — DOM Clobbering: Preventing Global Window Property Shadowing](/posts/portswigger-dom-clobbering-and-namespace-hygiene/) | Advanced | `#portswigger` `#web` `#xss` `#prototype-pollution` |
+| 36 | [PortSwigger — Business Logic Flaws: Server-Side Price & Quantity Invariants](/posts/portswigger-business-logic-negative-quantity-audit/) | Beginner | `#portswigger` `#web` `#api-security` `#auth-bypass` |
+| 37 | [PortSwigger — Multi-Step Workflows: Enforcing Server-Side State Machines](/posts/portswigger-business-logic-workflow-state-machine/) | Intermediate | `#portswigger` `#web` `#auth-bypass` `#api-security` |
+| 38 | [PortSwigger — Race Conditions: Preventing Coupon & Balance Limit Overruns](/posts/portswigger-race-conditions-limit-overrun-locks/) | Intermediate | `#portswigger` `#web` `#race-condition` `#api-security` |
+| 39 | [PortSwigger — Single-Packet Race Conditions & Idempotency Key Architecture](/posts/portswigger-race-conditions-single-packet-audit/) | Advanced | `#portswigger` `#web` `#race-condition` `#http` |
+| 40 | [PortSwigger — HTTP/2 Downgrade Risks & Strict Pseudo-Header Validation](/posts/portswigger-http2-downgrade-and-header-validation/) | Advanced | `#portswigger` `#web` `#request-smuggling` `#http` |
+| 41 | [PortSwigger — Request Smuggling (CL.TE / TE.CL / TE.TE) Proxy Hardening](/posts/portswigger-http-request-smuggling-te-te-defense/) | Advanced | `#portswigger` `#web` `#request-smuggling` `#http` |
+| 42 | [PortSwigger — Web Cache Poisoning: Auditing Unkeyed Headers & Vary Rules](/posts/portswigger-web-cache-poisoning-unkeyed-headers/) | Intermediate | `#portswigger` `#web` `#cache-poisoning` `#http` |
+| 43 | [PortSwigger — Web Cache Deception: Aligning Origin & CDN Path Normalization](/posts/portswigger-web-cache-deception-path-mapping/) | Intermediate | `#portswigger` `#web` `#cache-poisoning` `#http` |
+| 44 | [PortSwigger — API Testing: Stopping Mass Assignment with Explicit Allowlists](/posts/portswigger-api-testing-mass-assignment-dto-guards/) | Beginner | `#portswigger` `#web` `#api-security` `#auth-bypass` |
+| 45 | [PortSwigger — Server-Side Parameter Pollution in Internal REST Calls](/posts/portswigger-api-testing-server-side-param-pollution/) | Intermediate | `#portswigger` `#web` `#api-security` `#http` |
+| 46 | [PortSwigger — JWT Security: Blocking Untrusted Embedded jwk & jku Headers](/posts/portswigger-jwt-jwk-and-jku-header-pinning/) | Advanced | `#portswigger` `#web` `#jwt` `#auth-bypass` |
+| 47 | [PortSwigger — JWT kid Header Validation: Strict Key-ID Map Lookups](/posts/portswigger-jwt-kid-path-traversal-and-key-lookup/) | Intermediate | `#portswigger` `#web` `#jwt` `#lfi-rfi` |
+| 48 | [PortSwigger — OAuth 2.0 Security: Mandatory State Parameter & PKCE S256](/posts/portswigger-oauth-csrf-state-and-pkce-defense/) | Intermediate | `#portswigger` `#web` `#oauth2` `#csrf` |
+| 49 | [PortSwigger — OAuth Redirect Validation: Eliminating Implicit Flow & Wildcards](/posts/portswigger-oauth-open-redirect-and-token-leakage/) | Advanced | `#portswigger` `#web` `#oauth2` `#auth-bypass` |
+| 50 | [PortSwigger — GraphQL Hardening: Query Cost Analysis & Alias Ceilings](/posts/portswigger-graphql-alias-batching-and-rate-limits/) | Intermediate | `#portswigger` `#web` `#graphql` `#api-security` |
+| 51 | [PortSwigger — Prototype Pollution: Freezing Prototypes & Safe Object Cloning](/posts/portswigger-prototype-pollution-client-and-server/) | Advanced | `#portswigger` `#web` `#prototype-pollution` `#xss` |
+| 52 | [PortSwigger — SSTI Defense: Logic-Less Templates & Static Compilation](/posts/portswigger-ssti-sandbox-vs-logicless-templates/) | Intermediate | `#portswigger` `#web` `#ssti` `#python-flask` |
+| 53 | [PortSwigger — Blind XXE & SVG Uploads: Hardening Image & Document Parsers](/posts/portswigger-xxe-xinclude-and-svg-upload-hardening/) | Intermediate | `#portswigger` `#web` `#xxe` `#file-upload` |
+| 54 | [PortSwigger — SSRF URL-Parser Discrepancies & Unified Resolution](/posts/portswigger-ssrf-whitelist-parser-discrepancies/) | Advanced | `#portswigger` `#web` `#ssrf` `#networking` |
+| 55 | [PortSwigger — Deserialization Defense: Signing, Type Allowlists & JSON](/posts/portswigger-insecure-deserialization-java-php-ruby/) | Advanced | `#portswigger` `#web` `#serialization` `#auth-bypass` |
+| 56 | [PortSwigger — HTTP Host Header Security: Pinning Canonical Base URLs](/posts/portswigger-host-header-password-reset-hardening/) | Intermediate | `#portswigger` `#web` `#http` `#auth-bypass` |
+| 57 | [PortSwigger — MFA Implementation: Rate-Limiting OTPs & Session Binding](/posts/portswigger-auth-2fa-rate-limiting-and-backup-codes/) | Beginner | `#portswigger` `#web` `#auth-bypass` `#cookies-sessions` |
+| 58 | [PortSwigger — Access Control: Centralized RBAC/ABAC Policy Enforcement](/posts/portswigger-access-control-vertical-and-horizontal/) | Beginner | `#portswigger` `#web` `#idor` `#auth-bypass` |
+| 59 | [PortSwigger — Path Traversal: Canonicalizing After Single Decoding Pass](/posts/portswigger-path-traversal-double-encoding-guards/) | Beginner | `#portswigger` `#web` `#lfi-rfi` `#http` |
+| 60 | [PortSwigger — Web LLM Security: Separating User Prompts from Backend APIs](/posts/portswigger-web-llm-attacks-tool-permission-audit/) | Intermediate | `#portswigger` `#web` `#ai-security` `#prompt-injection` |
+| 61 | [PortSwigger — Information Disclosure: Disabling Debug Routes & Stack Traces](/posts/portswigger-information-disclosure-debug-endpoints/) | Beginner | `#portswigger` `#web` `#recon` `#http` |
 
 ---
 
 ## Thanks for reading!
 
-Until next time — **Otsumachi!!** 💙☄️✨
+Bookmark this index and check off challenges with **✓ Solved** as you work through the track — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/wah.gif)

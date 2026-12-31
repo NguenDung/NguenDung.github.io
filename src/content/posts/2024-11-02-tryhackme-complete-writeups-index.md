@@ -1,6 +1,6 @@
 ---
-title: "TryHackMe — Complete Room Walkthroughs Index"
-description: "Complete master index of all 36 TryHackMe walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+title: "TryHackMe — Complete Write-ups Index"
+description: "Complete master index of all 66 TryHackMe walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
 pubDate: "2024-11-02"
 slug: "tryhackme-complete-writeups-index"
 category: "Linux"
@@ -8,23 +8,23 @@ series: "tryhackme"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Beginner"
-tags: ["tryhackme","ctf","linux","web","networking","burp-suite","threat-hunting"]
+tags: ["tryhackme", "blue-team", "web", "linux", "priv-esc", "forensics", "networking"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **36** TryHackMe write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **66** TryHackMe write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
 
-![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
+![Suisei Hub](/assets/images/linux/suimaid.gif)
 
 ---
 
-- **Total entries indexed:** **36** write-ups
+- **Total entries indexed:** **66** write-ups
 - **Track archive page:** [Browse in Series View](/series/tryhackme/)
-- **Updated:** Synced across the full **500-post** 2023–2026 blog archive
+- **Updated:** Synced across the full **1,000-post** 2023–2026 blog archive
 
-## Linux (14)
+## Linux (23)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -42,8 +42,17 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 12 | [TryHackMe — Windows PrivEsc: Service ACLs, Unquoted Paths & Token Rights](/posts/thm-windows-privesc-services-and-unquoted-paths/) | Intermediate | `#tryhackme` `#active-directory` `#priv-esc` `#windows-logs` |
 | 13 | [TryHackMe — Kenobi: ProFTPD `mod_copy`, NFS Exports & SUID Path Audit](/posts/thm-kenobi-proftpd-mod-copy-and-nfs-hardening/) | Intermediate | `#tryhackme` `#linux` `#ssh` `#permissions` |
 | 14 | [TryHackMe — Container Hardening: Rootless Docker & Socket Isolation](/posts/thm-docker-rodeo-and-container-isolation/) | Intermediate | `#tryhackme` `#docker` `#cloud-security` `#linux` |
+| 15 | [TryHackMe — Blue: SMBv1 Retirement, Patch Auditing & Lateral Containment](/posts/thm-blue-smb-patching-and-network-segmentation/) | Beginner | `#tryhackme` `#networking` `#nmap` `#blue-team` |
+| 16 | [TryHackMe — Ice: Isolating Legacy Media Services & Service Account Hardening](/posts/thm-ice-media-server-isolation-and-least-priv/) | Beginner | `#tryhackme` `#networking` `#priv-esc` `#blue-team` |
+| 17 | [TryHackMe — Kenobi: Auditing NFS root_squash, SMB Shares & SUID PATHs](/posts/thm-kenobi-nfs-exports-and-proftpd-hardening/) | Beginner | `#tryhackme` `#linux` `#suid` `#networking` |
+| 18 | [TryHackMe — Steel Mountain: Auditing Unquoted Windows Service Paths & ACLs](/posts/thm-steel-mountain-windows-service-acl-audit/) | Beginner | `#tryhackme` `#priv-esc` `#windows-logs` `#blue-team` |
+| 19 | [TryHackMe — Agent Sudo: Server Auth vs User-Agent & Patching Old Sudo](/posts/thm-agent-sudo-user-agent-and-sudo-version-audit/) | Beginner | `#tryhackme` `#linux` `#http` `#priv-esc` |
+| 20 | [TryHackMe — Attacktive Directory: AD Hardening, Kerberos & Tiered Admin](/posts/thm-attacktive-directory-kerberos-and-bloodhound/) | Intermediate | `#tryhackme` `#active-directory` `#nmap` `#blue-team` |
+| 21 | [TryHackMe — Wreath: Understanding Multi-Hop Pivoting & Internal Firewalls](/posts/thm-wreath-network-pivoting-and-egress-controls/) | Advanced | `#tryhackme` `#networking` `#red-team` `#blue-team` |
+| 22 | [TryHackMe — Container Hardening: Rootless Docker & Read-Only Filesystems](/posts/thm-docker-rodeo-and-container-hardening-room/) | Intermediate | `#tryhackme` `#linux` `#docker` `#cloud-security` |
+| 23 | [TryHackMe — Linux Privilege Escalation: Defensive Audit & Hardening Checklist](/posts/thm-linux-privilege-escalation-audit-checklist/) | Beginner | `#tryhackme` `#linux` `#priv-esc` `#suid` |
 
-## Web (12)
+## Web (20)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -59,8 +68,16 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 10 | [TryHackMe — Mr Robot CTF: `robots.txt` Discovery, WordPress & SUID Audit](/posts/thm-mr-robot-ctf-wordpress-and-nmap-suid/) | Intermediate | `#tryhackme` `#web` `#recon` `#suid` |
 | 11 | [TryHackMe — JWT Security: Algorithm Pinning, `kid` Hygiene & Key Rotation](/posts/thm-jwt-security-room-algorithm-and-jwk-audit/) | Intermediate | `#tryhackme` `#web` `#jwt` `#auth-bypass` |
 | 12 | [TryHackMe — SSRF Fundamentals: Blocking Internal & Metadata Pivots](/posts/thm-ssrf-fundamentals-and-egress-allowlists/) | Intermediate | `#tryhackme` `#web` `#ssrf` `#networking` |
+| 13 | [TryHackMe — Alfred: Securing Jenkins Script Console & Service Token Rights](/posts/thm-alfred-jenkins-auth-and-token-privileges/) | Beginner | `#tryhackme` `#web` `#cicd-security` `#auth-bypass` |
+| 14 | [TryHackMe — Daily Bugle: CMS Patching & Removing Passwordless yum Sudo](/posts/thm-daily-bugle-joomla-sqli-and-yum-sudo-audit/) | Intermediate | `#tryhackme` `#web` `#sql-injection` `#priv-esc` |
+| 15 | [TryHackMe — Overpass: Fixing Client-Only Auth & Eliminating curl \| bash Crons](/posts/thm-overpass-client-cookie-and-cron-curl-risks/) | Beginner | `#tryhackme` `#web` `#cron` `#cookies-sessions` |
+| 16 | [TryHackMe — Inclusion: Parameterizing File Views & Auditing Sudo Binaries](/posts/thm-inclusion-lfi-and-socat-sudoers-hardening/) | Beginner | `#tryhackme` `#web` `#lfi-rfi` `#priv-esc` |
+| 17 | [TryHackMe — Pickle Rick: Web Recon Hygiene & Safe Command Execution](/posts/thm-pickle-rick-web-recon-and-shell-hygiene/) | Beginner | `#tryhackme` `#web` `#recon` `#command-injection` |
+| 18 | [TryHackMe — Relevant: Isolating File Shares from IIS Web Roots](/posts/thm-relevant-smb-share-hygiene-and-iis-isolation/) | Intermediate | `#tryhackme` `#web` `#networking` `#priv-esc` |
+| 19 | [TryHackMe — Burp Suite Basics: Proxy, Repeater, Comparer & Scope Control](/posts/thm-burp-suite-basics-and-repeater-workflows/) | Beginner | `#tryhackme` `#web` `#burp-suite` `#http` |
+| 20 | [TryHackMe — OWASP Top 10: Hands-On Root Cause & Remediation Summary](/posts/thm-owasp-top-10-remediation-summary-lab/) | Beginner | `#tryhackme` `#web` `#auth-bypass` `#sql-injection` |
 
-## Forensics (9)
+## Forensics (21)
 
 | # | Write-up | Difficulty | Key Tags |
 |---|---|---|---|
@@ -73,6 +90,18 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 | 7 | [TryHackMe — Splunk & SIEM Basics: High-Signal Threat Hunting Queries](/posts/thm-soc-l1-splunk-basics-and-kql-hunting/) | Beginner | `#tryhackme` `#blue-team` `#threat-hunting` `#windows-logs` |
 | 8 | [TryHackMe — Wireshark Traffic Analysis: Spotting Scans, Exfil & C2](/posts/thm-soc-l1-wireshark-traffic-analysis-room/) | Intermediate | `#tryhackme` `#forensics` `#wireshark` `#networking` |
 | 9 | [TryHackMe — Sysmon Field Guide: High-Value Event IDs & Config Tuning](/posts/thm-soc-l1-sysmon-event-id-field-guide/) | Intermediate | `#tryhackme` `#sysmon` `#windows-logs` `#blue-team` |
+| 10 | [TryHackMe — Splunk 101: Writing High-Signal SPL Queries for SOC Triage](/posts/thm-splunk-101-spl-queries-and-soc-alerting/) | Beginner | `#tryhackme` `#forensics` `#blue-team` `#threat-hunting` |
+| 11 | [TryHackMe — Wireshark 101: Essential Display Filters & Protocol Dissection](/posts/thm-wireshark-101-display-filters-and-streams/) | Beginner | `#tryhackme` `#forensics` `#wireshark` `#networking` |
+| 12 | [TryHackMe — Snort IDS/IPS: Writing Low-Noise Network Detection Signatures](/posts/thm-snort-ids-rules-and-signature-tuning/) | Intermediate | `#tryhackme` `#forensics` `#blue-team` `#networking` |
+| 13 | [TryHackMe — Zeek (Bro): Hunting Beacons & Anomalies via conn.log & dns.log](/posts/thm-zeek-network-metadata-and-conn-log-hunting/) | Intermediate | `#tryhackme` `#forensics` `#wireshark` `#threat-hunting` |
+| 14 | [TryHackMe — Brim / Zui: Rapidly Correlating PCAPs with Suricata & Zeek](/posts/thm-brim-and-zq-fast-pcap-investigation/) | Beginner | `#tryhackme` `#forensics` `#wireshark` `#blue-team` |
+| 15 | [TryHackMe — YARA Fundamentals: Strings, Hex Patterns & PE Module Conditions](/posts/thm-yara-rule-fundamentals-and-malware-triage/) | Beginner | `#tryhackme` `#forensics` `#yara` `#blue-team` |
+| 16 | [TryHackMe — MITRE ATT&CK: Mapping Detections & Closing Coverage Gaps](/posts/thm-mitre-attack-framework-mapping-for-soc/) | Beginner | `#tryhackme` `#forensics` `#blue-team` `#threat-hunting` |
+| 17 | [TryHackMe — Windows Event Logs & Sysmon: Event IDs 1, 3, 7, 10 & 11](/posts/thm-windows-event-logs-and-sysmon-hunting/) | Beginner | `#tryhackme` `#forensics` `#sysmon` `#windows-logs` |
+| 18 | [TryHackMe — Digital Forensics: Chain of Custody, Hashing & Timeline Triage](/posts/thm-digital-forensics-case-timeline-methods/) | Beginner | `#tryhackme` `#forensics` `#disk-memory` `#blue-team` |
+| 19 | [TryHackMe — Phishing Analysis: Inspecting Received Headers, SPF, DKIM & DMARC](/posts/thm-phishing-analysis-fundamentals-spf-dkim-dmarc/) | Beginner | `#tryhackme` `#forensics` `#phishing` `#blue-team` |
+| 20 | [TryHackMe — OhSINT: EXIF Metadata Privacy & Public Footprint Reduction](/posts/thm-osint-ohsint-and-exif-metadata-hygiene/) | Beginner | `#tryhackme` `#forensics` `#steganography` `#recon` |
+| 21 | [TryHackMe — Incident Response Fundamentals: PICERL & Evidence Preservation](/posts/thm-incident-response-and-containment-basics/) | Beginner | `#tryhackme` `#forensics` `#blue-team` `#threat-hunting` |
 
 ## Crypto (1)
 
@@ -80,10 +109,16 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 |---|---|---|---|
 | 1 | [TryHackMe — Kerberos Authentication Flow: TGT, TGS & Hardening Controls](/posts/thm-kerberos-authentication-and-hardening/) | Intermediate | `#tryhackme` `#active-directory` `#crypto` `#blue-team` |
 
+## Pwn (1)
+
+| # | Write-up | Difficulty | Key Tags |
+|---|---|---|---|
+| 1 | [TryHackMe — Buffer Overflow Prep: Offset Math, ASLR & DEP Verification](/posts/thm-buffer-overflow-prep-stack-mitigation-lab/) | Intermediate | `#tryhackme` `#pwn` `#buffer-overflow` `#mitigations` |
+
 ---
 
 ## Thanks for reading!
 
-Until next time — **Otsumachi!!** 💙☄️✨
+Bookmark this index and check off challenges with **✓ Solved** as you work through the track — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/wah.gif)

@@ -58,7 +58,7 @@ function sanitizeSolvedList(raw: unknown): string[] {
     if (!s || !isValidSlug(s) || seen.has(s)) continue;
     seen.add(s);
     out.push(s);
-    if (out.length >= 600) break;
+    if (out.length >= 1200) break;
   }
   return out;
 }
@@ -1115,7 +1115,7 @@ export default {
         const limited = await enforceRateLimit(env, req, ctx, 'sync-create', 5, 900);
         if (limited) return limited;
 
-        const payload = await readJsonLimited(req, 64 * 1024);
+        const payload = await readJsonLimited(req, 128 * 1024);
         const solved = sanitizeSolvedList(payload.solved);
         const badges = sanitizeBadgesMap(payload.badges);
         const bookmarks = sanitizeSolvedList(payload.bookmarks);
@@ -1140,7 +1140,7 @@ export default {
         const limited = await enforceRateLimit(env, req, ctx, 'sync-push', 20, 900);
         if (limited) return limited;
 
-        const payload = await readJsonLimited(req, 64 * 1024);
+        const payload = await readJsonLimited(req, 128 * 1024);
         const norm = normalizeSyncCode(payload.code);
         if (!norm) return json(req, { error: 'Invalid Sync Code format' }, 400);
         const codeHash = await hashSyncCode(norm);
