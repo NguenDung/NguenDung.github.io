@@ -290,7 +290,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
   </section>
 
   <!-- 1B. TRACKS -->
-  <section class="section-block animate-in" style="--delay: 75ms;">
+  <section class="section-block animate-in" id="tracks-section" style="--delay: 75ms;">
     <div class="section-header">
       <h2>Tracks</h2>
       <a class="section-more" href="/series/">All {seriesStats.length} →</a>
@@ -304,8 +304,13 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
       </div>
     </div>
     <div class="series-track-grid" id="series-track-grid">
-      {seriesStats.map((s) => (
-        <a class="series-track-card holo-card" href={`/series/${s.id}/`} data-pf={s.platform} style={`--track-accent: ${s.accent};`}>
+      {seriesStats.map((s, idx) => (
+        <a
+          class="series-track-card holo-card"
+          href={`/series/${s.id}/`}
+          data-pf={s.platform}
+          style={`--track-accent: ${s.accent};${idx >= 8 ? 'display:none;' : ''}`}
+        >
           <div class="st-top">
             <span class="st-name">{s.name}</span>
             <span class="st-count">{s.levelCount} {s.platform === 'OverTheWire' ? 'lvls' : s.platform === 'CTF Labs' ? 'labs' : 'challs'}</span>
@@ -321,6 +326,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
         </a>
       ))}
     </div>
+    <nav class="pagination-bar" id="tracks-pagination-bar" aria-label="Tracks pagination"></nav>
   </section>
 
   <!-- 1C. ARTICLES -->
@@ -777,19 +783,41 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             window.suiseiSfx?.play('model');
           });
 
-          // Platform filter for Wargame & CTF Tracks
+          // Platform filter + 8-per-page pagination for Wargame & CTF Tracks
           const pfTabs = Array.from(document.querySelectorAll('#track-platform-tabs .pf-tab'));
           const trackCards = Array.from(document.querySelectorAll('#series-track-grid .series-track-card'));
+          const tracksPagBar = document.getElementById('tracks-pagination-bar');
+          const TRACKS_PER_PAGE = 8;
+          let activePf = 'all';
+          let trackPage = 1;
+
+          function renderTracks() {
+            const matched = trackCards.filter((card) => activePf === 'all' || card.getAttribute('data-pf') === activePf);
+            const totalPages = Math.max(1, Math.ceil(matched.length / TRACKS_PER_PAGE));
+            if (trackPage > totalPages) trackPage = totalPages;
+            const start = (trackPage - 1) * TRACKS_PER_PAGE;
+            const visibleSet = new Set(matched.slice(start, start + TRACKS_PER_PAGE));
+            trackCards.forEach((card) => { card.style.display = visibleSet.has(card) ? '' : 'none'; });
+
+            if (window.renderSuiseiPagination) {
+              window.renderSuiseiPagination(tracksPagBar, trackPage, totalPages, (next) => {
+                trackPage = next;
+                renderTracks();
+                document.getElementById('tracks-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              });
+            }
+          }
+
           pfTabs.forEach((tab) => {
             tab.addEventListener('click', () => {
-              const pf = tab.getAttribute('data-pf') || 'all';
+              activePf = tab.getAttribute('data-pf') || 'all';
+              trackPage = 1;
               pfTabs.forEach((t) => t.classList.toggle('active', t === tab));
-              trackCards.forEach((card) => {
-                card.style.display = pf === 'all' || card.getAttribute('data-pf') === pf ? '' : 'none';
-              });
+              renderTracks();
               window.suiseiSfx?.play('tab');
             });
           });
+          renderTracks();
 
           // Hoshiyomi Lounge Tabs
           const loungeTabs = Array.from(document.querySelectorAll('#lounge-tabs .lounge-tab'));

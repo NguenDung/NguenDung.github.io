@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { TAG_LABELS } from '../../data/site';
-import { getPublishedPosts, getTagStats, formatDate, type PostEntry } from '../../lib/posts';
+import { getPublishedPosts, getTagStats, formatDate, getCategoryColor, type PostEntry } from '../../lib/posts';
 
 export async function getStaticPaths() {
   const posts = await getPublishedPosts();
@@ -25,30 +25,141 @@ const label = TAG_LABELS[tag] ?? tag;
 ---
 
 <BaseLayout title={`#${tag}`} description={`Posts tagged #${tag}.`}>
-  <div class="post-crumb">
-    <a href="/">Home</a> / <a href="/tags/">Tags</a> / <span>#{tag}</span>
-  </div>
-
   <header class="post-header">
+    <div class="post-eyebrow-row">
+      <nav class="post-crumb" aria-label="Breadcrumb">
+        <a href="/">Home</a>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <a href="/tags/">Tags</a>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <span>#{tag}</span>
+      </nav>
+      <div class="post-info-badges">
+        <span class="reading-time">{posts.length} {posts.length === 1 ? 'article' : 'articles'}</span>
+      </div>
+    </div>
     <h1 class="post-title">#{tag}</h1>
-    <p style="margin:0;color:var(--text-muted);">
-      {label} — {posts.length} {posts.length === 1 ? 'article' : 'articles'}
+    <p class="post-lead-callout" style="margin-bottom:0;">
+      {label} — curated write-ups and security notes tagged <strong>#{tag}</strong>.
     </p>
   </header>
 
-  <div class="post-links">
-    {posts.map((post) => (
-      <div class="post-link-wrapper">
-        <a class="post-link" href={`/posts/${post.data.slug}/`}>
-          {post.data.title}
-        </a>
-        <div class="post-meta">
-          {post.data.tags.map((t) => (
-            <a class="tag" href={`/tag/${t}/`}>{t}</a>
-          ))}
-          <span>{formatDate(post.data.pubDate)}</span>
-        </div>
+  <section id="tag-posts-section">
+    <div class="recent-header" style="margin-bottom:0.6rem;">
+      <span class="page-summary" id="tag-posts-summary" style="margin:0;"></span>
+      <div class="articles-controls">
+        <select id="tag-diff-select" class="year-select" aria-label="Filter by difficulty">
+          <option value="all">All Levels</option>
+          <option value="Beginner">Beginner</option>
+          <option value="Intermediate">Intermediate</option>
+          <option value="Advanced">Advanced</option>
+        </select>
+        <input
+          type="search"
+          id="tag-post-search"
+          placeholder="Filter articles…"
+          aria-label="Filter tagged articles"
+        />
       </div>
-    ))}
-  </div>
+    </div>
+
+    <div class="post-links" id="tag-posts-list">
+      {posts.map((post, idx) => {
+        const catColor = getCategoryColor(post.data.category);
+        return (
+          <div
+            class="post-link-wrapper"
+            data-diff={post.data.difficulty}
+            data-hay={`${post.data.title} ${post.data.category} ${post.data.difficulty} ${post.data.tags.join(' ')}`.toLowerCase()}
+            style={idx >= 12 ? 'display:none;' : ''}
+          >
+            <div class="post-row-main">
+              <div class="post-row-head">
+                <span class="row-cat-dot" style={`background:${catColor};color:${catColor};`} title={post.data.category} aria-hidden="true"></span>
+                <a class="post-link" href={`/posts/${post.data.slug}/`}>
+                  {post.data.title}
+                </a>
+              </div>
+              <div class="post-meta">
+                <span class:list={['row-diff-pill', `diff-${post.data.difficulty.toLowerCase()}`]}>{post.data.difficulty}</span>
+                {post.data.tags.slice(0, 4).map((t) => (
+                  <a class="tag" href={`/tag/${t}/`}>#{t}</a>
+                ))}
+                {post.data.tags.length > 4 && (
+                  <span class="tag-more">+{post.data.tags.length - 4}</span>
+                )}
+              </div>
+            </div>
+            <div class="post-row-aside">
+              <span class="post-date-chip">{formatDate(post.data.pubDate)}</span>
+              <span class="post-read-chip">{post.data.readingTime}m</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    <nav class="pagination-bar" id="tag-pagination-bar" aria-label="Tag articles pagination"></nav>
+  </section>
+
+  <script is:inline>
+    (() => {
+      function initTagPagination() {
+        const list = document.getElementById('tag-posts-list');
+        if (!list || list.dataset.bound) return;
+        list.dataset.bound = '1';
+
+        const rows = Array.from(list.querySelectorAll('.post-link-wrapper'));
+        const diffSel = document.getElementById('tag-diff-select');
+        const searchIn = document.getElementById('tag-post-search');
+        const summaryEl = document.getElementById('tag-posts-summary');
+        const pagBar = document.getElementById('tag-pagination-bar');
+        const PER_PAGE = 12;
+        let page = 1;
+
+        function render(scroll = false) {
+          const diff = diffSel?.value || 'all';
+          const terms = (searchIn?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const matched = rows.filter((row) => {
+            const dOk = diff === 'all' || row.getAttribute('data-diff') === diff;
+            const hay = row.getAttribute('data-hay') || '';
+            const qOk = !terms.length || terms.every((t) => hay.includes(t));
+            return dOk && qOk;
+          });
+
+          const total = matched.length;
+          const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+          if (page > totalPages) page = totalPages;
+          const start = (page - 1) * PER_PAGE;
+          const end = start + PER_PAGE;
+          const pageSet = new Set(matched.slice(start, end));
+
+          rows.forEach((r) => { r.style.display = pageSet.has(r) ? '' : 'none'; });
+
+          if (summaryEl) {
+            summaryEl.textContent = total === 0
+              ? 'No articles match your filter.'
+              : `Showing ${start + 1}–${Math.min(end, total)} of ${total} articles · Page ${page} of ${totalPages}`;
+          }
+          window.renderSuiseiPagination?.(pagBar, page, totalPages, (next) => {
+            page = next;
+            render(true);
+          });
+          if (scroll) {
+            document.getElementById('tag-posts-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
+
+        diffSel?.addEventListener('change', () => { page = 1; render(); });
+        searchIn?.addEventListener('input', () => { page = 1; render(); });
+        render();
+      }
+
+      if (!window.__suiTagPagBound) {
+        window.__suiTagPagBound = true;
+        document.addEventListener('astro:page-load', initTagPagination);
+      }
+      initTagPagination();
+    })();
+  </script>
 </BaseLayout>

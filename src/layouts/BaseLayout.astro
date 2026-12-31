@@ -2,7 +2,6 @@
 import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
 import RightSidebar from '../components/RightSidebar.astro';
-import CtfToolboxModal from '../components/CtfToolboxModal.astro';
 import { SITE } from '../data/site';
 
 interface Props {
@@ -187,18 +186,6 @@ function isActive(href: string) {
 
             <button
               type="button"
-              class="hdr-btn hdr-icon hdr-toolbox"
-              id="open-ctf-toolbox"
-              aria-label="Open CTF Swiss-Army Toolbox (Alt+T)"
-              title="CTF Toolbox — Base64, JWT, Hash, XOR (Alt+T)"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
-              </svg>
-            </button>
-
-            <button
-              type="button"
               class="hdr-btn hdr-icon hdr-shimeji is-active"
               id="header-shimeji-btn"
               aria-label="Toggle Suisei Shimeji Pet"
@@ -230,6 +217,53 @@ function isActive(href: string) {
           </div>
         </header>
 
+        <script is:inline>
+          if (!window.renderSuiseiPagination) {
+            window.renderSuiseiPagination = function renderSuiseiPagination(barEl, currentPage, totalPages, onPageChange) {
+              if (!barEl) return;
+              barEl.textContent = '';
+              if (totalPages <= 1) { barEl.style.display = 'none'; return; }
+              barEl.style.display = '';
+              const addBtn = (label, page, disabled, active) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'pg-btn' + (active ? ' active' : '');
+                b.textContent = label;
+                b.disabled = Boolean(disabled);
+                if (active) b.setAttribute('aria-current', 'page');
+                b.addEventListener('click', () => {
+                  if (page === currentPage || disabled) return;
+                  onPageChange(page);
+                  window.suiseiSfx?.play?.('tab');
+                });
+                barEl.appendChild(b);
+              };
+              addBtn('« Prev', currentPage - 1, currentPage <= 1, false);
+              const pages = [];
+              if (totalPages <= 7) {
+                for (let i = 1; i <= totalPages; i++) pages.push(i);
+              } else {
+                pages.push(1);
+                if (currentPage > 3) pages.push('…');
+                for (let i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) pages.push(i);
+                if (currentPage < totalPages - 2) pages.push('…');
+                pages.push(totalPages);
+              }
+              pages.forEach((p) => {
+                if (p === '…') {
+                  const s = document.createElement('span');
+                  s.className = 'pg-ellipsis';
+                  s.textContent = '…';
+                  barEl.appendChild(s);
+                } else {
+                  addBtn(String(p), p, false, p === currentPage);
+                }
+              });
+              addBtn('Next »', currentPage + 1, currentPage >= totalPages, false);
+            };
+          }
+        </script>
+
         <main>
           <slot />
         </main>
@@ -251,8 +285,6 @@ function isActive(href: string) {
             <span class="foot-sep">·</span>
             <button type="button" class="foot-shimeji-btn" id="open-email-footer" title="Email Updates">✉ Email</button>
             <span class="foot-sep">·</span>
-            <button type="button" class="foot-shimeji-btn" id="open-ctf-toolbox-footer" title="In-Browser CTF Toolbox (Alt+T)">🧰 Toolbox</button>
-            <span class="foot-sep">·</span>
             <button type="button" class="foot-shimeji-btn" id="toggle-shimeji-btn" title="Toggle mini Suisei Shimeji">☄️ Shimeji</button>
           </div>
         </footer>
@@ -261,8 +293,6 @@ function isActive(href: string) {
       <!-- Persisted across ALL pages so music NEVER stops when reading write-ups! -->
       <RightSidebar />
     </div>
-
-    <CtfToolboxModal />
 
     <!-- Password-Manager-Friendly Suisei Author Sign-In Modal (Chrome/Edge/Bitwarden autofill!) -->
     <div class="modal-backdrop centered" id="author-auth-modal" transition:persist="author-auth-modal" role="dialog" aria-modal="true" aria-labelledby="author-auth-title">
@@ -655,7 +685,6 @@ function isActive(href: string) {
             { id: 'act-next', icon: '⏭️', title: 'Next Suisei Track', meta: 'Music Deck', kw: 'next skip music song track', run: () => { closeAllModals(); window.suiseiDeck?.stepTrack?.(1); }},
             { id: 'act-shuffle', icon: '🔀', title: 'Shuffle Suisei Song', meta: '209 official tracks', kw: 'shuffle random music song suisei', run: () => { closeAllModals(); window.suiseiDeck?.shuffle?.(); }},
             { id: 'act-repeat', icon: '🔂', title: 'Toggle Repeat-1 Loop', meta: 'Music Deck', kw: 'repeat loop one song music', run: () => { closeAllModals(); window.suiseiDeck?.toggleRepeatOne?.(); }},
-            { id: 'act-toolbox', icon: '🧰', title: 'Open CTF Swiss-Army Toolbox', meta: 'Alt+T · Codec, JWT, Hash, XOR', kw: 'ctf toolbox base64 jwt hash xor cyberchef decode', run: () => { closeAllModals(); window.openCtfToolbox?.(); }},
             { id: 'act-shimeji', icon: '🐾', title: 'Toggle Suisei Shimeji Pet', meta: 'Wake or sleep desktop mascot', kw: 'shimeji pet mascot toggle sleep wake', run: () => { closeAllModals(); window.toggleSuiseiShimeji?.(); }},
             { id: 'act-shimeji-dance', icon: '💃', title: 'Make Suisei Shimeji Dance!', meta: 'Idol stage routine', kw: 'shimeji dance idol cheer mascot', run: () => { closeAllModals(); window.suiseiShimeji?.dance?.(); }},
             { id: 'act-shimeji-feed', icon: '🍎', title: 'Feed Shimeji Apple Juice', meta: 'Drops 🧃 on the floor', kw: 'shimeji feed apple juice ringo', run: () => { closeAllModals(); window.suiseiShimeji?.feed?.(); }},
@@ -838,7 +867,6 @@ function isActive(href: string) {
           document.body.classList.remove('modal-open');
           document.getElementById('search-modal')?.classList.remove('open');
           document.getElementById('subscribe-modal')?.classList.remove('open');
-          document.getElementById('ctf-toolbox-modal')?.classList.remove('open');
           document.getElementById('author-auth-modal')?.classList.remove('open');
           document.getElementById('holo-wall-modal')?.classList.remove('open');
           document.getElementById('suisei-wiki-modal')?.classList.remove('open');

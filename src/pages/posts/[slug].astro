@@ -137,9 +137,6 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
         </div>
 
         <div class="post-toolbar-right">
-          <button type="button" class="post-tool-btn" id="post-toolbox-btn" title="Open CTF Swiss-Army Toolbox (Alt+T)">
-            🧰 Toolbox
-          </button>
           <div class="font-stepper" role="group" aria-label="Reading text size">
             <button type="button" class="post-tool-btn" id="prose-font-dec" aria-label="Decrease font size" title="Smaller text">A-</button>
             <button type="button" class="post-tool-btn" id="prose-font-inc" aria-label="Increase font size" title="Larger text">A+</button>
@@ -262,6 +259,7 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
             btn.classList.toggle('is-active', next);
             btn.setAttribute('aria-pressed', String(next));
             try { sessionStorage.setItem(FOCUS_KEY, next ? '1' : '0'); } catch {}
+            if (next) window.suiseiAchievements?.unlock?.('focus-scholar');
             window.suiseiSfx?.play?.(next ? 'tab' : 'pop');
           });
         }

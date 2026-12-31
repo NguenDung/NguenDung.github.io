@@ -130,9 +130,9 @@ for (const item of enrichedPlaybooks) {
     </div>
   </section>
 
-  <!-- Filtered Playbooks Grid -->
+  <!-- Filtered Playbooks Grid (Paginated 10/page) -->
   <div class="playbook-list" id="pb-cards-grid">
-    {enrichedPlaybooks.map(({ post, meta }) => (
+    {enrichedPlaybooks.map(({ post, meta }, idx) => (
       <a
         class="playbook-item holo-card"
         data-tone={meta.tone}
@@ -140,6 +140,7 @@ for (const item of enrichedPlaybooks) {
         data-pb-level={post.data.difficulty}
         data-pb-hay={`${post.data.title} ${post.data.description} ${meta.label} ${post.data.tags.join(' ')}`.toLowerCase()}
         href={`/posts/${post.data.slug}/`}
+        style={idx >= 10 ? 'display:none;' : ''}
       >
         <div class="pb-card-top">
           <span class:list={['pb-domain', meta.tone]}>{meta.label}</span>
@@ -159,6 +160,7 @@ for (const item of enrichedPlaybooks) {
   <div class="pb-empty" id="pb-empty-state" hidden>
     No playbooks match your filter — try clearing the search or picking another domain.
   </div>
+  <nav class="pagination-bar" id="pb-pagination-bar" aria-label="Playbooks pagination"></nav>
 
   <script is:inline>
     (() => {
@@ -174,32 +176,54 @@ for (const item of enrichedPlaybooks) {
         const countEl = document.getElementById('pb-showing-count');
         const resetBtn = document.getElementById('pb-reset-btn');
         const emptyEl = document.getElementById('pb-empty-state');
+        const pagBar = document.getElementById('pb-pagination-bar');
 
+        const PER_PAGE = 10;
         let activeDom = 'all';
+        let currentPage = 1;
 
-        function applyPlaybookFilter() {
+        function applyPlaybookFilter(scrollTop = false) {
           const lvl = levelSel?.value || 'all';
           const terms = (searchIn?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-          let shown = 0;
-
-          cards.forEach((card) => {
+          const matched = cards.filter((card) => {
             const domOk = activeDom === 'all' || card.getAttribute('data-pb-domain') === activeDom;
             const lvlOk = lvl === 'all' || card.getAttribute('data-pb-level') === lvl;
             const hay = card.getAttribute('data-pb-hay') || '';
             const qOk = !terms.length || terms.every((t) => hay.includes(t));
-            const ok = domOk && lvlOk && qOk;
-            card.style.display = ok ? '' : 'none';
-            if (ok) shown++;
+            return domOk && lvlOk && qOk;
           });
 
-          if (countEl) countEl.textContent = `Showing ${shown} of ${cards.length} playbooks`;
-          if (emptyEl) emptyEl.hidden = shown > 0;
+          const total = matched.length;
+          const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+          if (currentPage > totalPages) currentPage = totalPages;
+          const start = (currentPage - 1) * PER_PAGE;
+          const end = start + PER_PAGE;
+          const pageSet = new Set(matched.slice(start, end));
+
+          cards.forEach((card) => { card.style.display = pageSet.has(card) ? '' : 'none'; });
+
+          if (countEl) {
+            countEl.textContent = total === 0
+              ? 'No playbooks match your filter.'
+              : `Showing ${start + 1}–${Math.min(end, total)} of ${total} playbooks · Page ${currentPage} of ${totalPages}`;
+          }
+          if (emptyEl) emptyEl.hidden = total > 0;
           if (resetBtn) resetBtn.hidden = activeDom === 'all' && lvl === 'all' && !terms.length;
+
+          window.renderSuiseiPagination?.(pagBar, currentPage, totalPages, (next) => {
+            currentPage = next;
+            applyPlaybookFilter(true);
+          });
+
+          if (scrollTop) {
+            document.getElementById('pb-domain-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
         }
 
         domTabs.forEach((tab) => {
           tab.addEventListener('click', () => {
             activeDom = tab.getAttribute('data-pb-dom') || 'all';
+            currentPage = 1;
             domTabs.forEach((t) => {
               const on = t === tab;
               t.classList.toggle('active', on);
@@ -210,10 +234,11 @@ for (const item of enrichedPlaybooks) {
           });
         });
 
-        levelSel?.addEventListener('change', applyPlaybookFilter);
-        searchIn?.addEventListener('input', applyPlaybookFilter);
+        levelSel?.addEventListener('change', () => { currentPage = 1; applyPlaybookFilter(); });
+        searchIn?.addEventListener('input', () => { currentPage = 1; applyPlaybookFilter(); });
         resetBtn?.addEventListener('click', () => {
           activeDom = 'all';
+          currentPage = 1;
           if (levelSel) levelSel.value = 'all';
           if (searchIn) searchIn.value = '';
           domTabs.forEach((t, i) => {
@@ -222,6 +247,8 @@ for (const item of enrichedPlaybooks) {
           });
           applyPlaybookFilter();
         });
+
+        applyPlaybookFilter();
       }
 
       if (!window.__suiPlaybooksHubBound) {

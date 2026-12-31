@@ -111,35 +111,127 @@ const roadmaps = [
     </div>
   </section>
 
-  {grouped.map((g) => (
-    <section class="section-block">
-      <div class="section-header">
-        <h2>
-          <span class="sec-star">{g.platform === 'picoCTF' ? '🏆' : g.platform === 'CryptoHack' ? '🔐' : g.platform === 'TryHackMe' ? '☁️' : g.platform === 'Hack The Box' ? '📦' : g.platform === 'CTF Labs' ? '🧪' : g.platform === 'Root-Me' ? '🔴' : g.platform === 'pwnable' ? '💥' : g.platform === 'Dreamhack' ? '💠' : g.platform === 'Crackmes.one' ? '🔬' : g.platform === 'Cloud CTF' ? '☸️' : g.platform === 'AI Red Team' ? '🤖' : '🚩'}</span>
-          {g.platform}
-        </h2>
-        <span class="section-hint">
-          {g.items.length} {g.items.length === 1 ? 'track' : 'tracks'} · {g.totalSolved} {g.platform === 'OverTheWire' ? 'levels' : g.platform === 'CTF Labs' ? 'labs' : 'challenges'}
-        </span>
+  <!-- Paginated All Tracks Directory (8 per page + Platform Filter + Search) -->
+  <section class="section-block animate-in" id="series-directory" style="--delay: 60ms;">
+    <div class="recent-header">
+      <h2>🗂️ All Series Tracks ({seriesList.length})</h2>
+      <div class="articles-controls">
+        <input
+          type="search"
+          id="series-dir-search"
+          placeholder="Filter tracks…"
+          aria-label="Filter series tracks"
+        />
       </div>
+    </div>
 
-      <div class="playbook-list">
-        {g.items.map((s) => (
-          <a class="playbook-item holo-card" href={`/series/${s.id}/`} style={`border-left: 3px solid ${s.accent};`}>
-            <div class="pb-top-row">
-              <span class="pb-domain cyan" style={`color:${s.accent};border-color:${s.accent}55;background:${s.accent}18;`}>{s.category}</span>
-              <span class:list={['st-diff', `diff-${s.difficulty.toLowerCase()}`]}>{s.difficulty}</span>
-            </div>
-            <span class="playbook-item-title">{s.platform === s.name ? s.name : `${s.platform} — ${s.name}`}</span>
-            <p class="playbook-item-desc">{s.tagline}</p>
-            <div class="track-prog" data-track-slugs={s.levelSlugs.join(',')}>
-              <div class="tp-bar"><span class="tp-fill" style={`background:${s.accent};`}></span></div>
-              <span class="tp-label">0/{s.levelCount} solved</span>
-            </div>
-            <span class="playbook-item-meta">{s.levelCount} {s.platform === 'picoCTF' ? 'challenges' : s.platform === 'CTF Labs' ? 'labs' : 'levels'} →</span>
-          </a>
+    <div class="platform-tabs-bar">
+      <div class="platform-tabs" id="series-pf-tabs" role="tablist" aria-label="Filter series by platform">
+        <button type="button" class="pf-tab active" data-pf="all">All ({seriesList.length})</button>
+        {grouped.map((g) => (
+          <button type="button" class="pf-tab" data-pf={g.platform}>
+            {g.platform} ({g.items.length})
+          </button>
         ))}
       </div>
-    </section>
-  ))}
+    </div>
+
+    <div class="page-summary" id="series-page-summary"></div>
+
+    <div class="playbook-list" id="series-dir-grid">
+      {seriesList.map((s, idx) => (
+        <a
+          class="playbook-item holo-card"
+          href={`/series/${s.id}/`}
+          data-pf={s.platform}
+          data-hay={`${s.platform} ${s.name} ${s.category} ${s.difficulty} ${s.tagline}`.toLowerCase()}
+          style={`border-left: 3px solid ${s.accent};${idx >= 8 ? 'display:none;' : ''}`}
+        >
+          <div class="pb-top-row">
+            <span class="pb-domain cyan" style={`color:${s.accent};border-color:${s.accent}55;background:${s.accent}18;`}>{s.platform} · {s.category}</span>
+            <span class:list={['st-diff', `diff-${s.difficulty.toLowerCase()}`]}>{s.difficulty}</span>
+          </div>
+          <span class="playbook-item-title">{s.platform === s.name ? s.name : `${s.platform} — ${s.name}`}</span>
+          <p class="playbook-item-desc">{s.tagline}</p>
+          <div class="track-prog" data-track-slugs={s.levelSlugs.join(',')}>
+            <div class="tp-bar"><span class="tp-fill" style={`background:${s.accent};`}></span></div>
+            <span class="tp-label">0/{s.levelCount} solved</span>
+          </div>
+          <span class="playbook-item-meta">{s.levelCount} {s.platform === 'picoCTF' ? 'challenges' : s.platform === 'CTF Labs' ? 'labs' : 'levels'} →</span>
+        </a>
+      ))}
+    </div>
+
+    <nav class="pagination-bar" id="series-pagination-bar" aria-label="Series pagination"></nav>
+  </section>
+
+  <script is:inline>
+    (() => {
+      function initSeriesDir() {
+        const grid = document.getElementById('series-dir-grid');
+        if (!grid || grid.dataset.bound) return;
+        grid.dataset.bound = '1';
+
+        const cards = Array.from(grid.querySelectorAll('.playbook-item'));
+        const tabs = Array.from(document.querySelectorAll('#series-pf-tabs .pf-tab'));
+        const searchIn = document.getElementById('series-dir-search');
+        const summaryEl = document.getElementById('series-page-summary');
+        const pagBar = document.getElementById('series-pagination-bar');
+
+        const PER_PAGE = 8;
+        let activePf = 'all';
+        let page = 1;
+
+        function render(scroll = false) {
+          const terms = (searchIn?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const matched = cards.filter((c) => {
+            const pfOk = activePf === 'all' || c.getAttribute('data-pf') === activePf;
+            const hay = c.getAttribute('data-hay') || '';
+            const qOk = !terms.length || terms.every((t) => hay.includes(t));
+            return pfOk && qOk;
+          });
+
+          const total = matched.length;
+          const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+          if (page > totalPages) page = totalPages;
+          const start = (page - 1) * PER_PAGE;
+          const end = start + PER_PAGE;
+          const pageSet = new Set(matched.slice(start, end));
+
+          cards.forEach((c) => { c.style.display = pageSet.has(c) ? '' : 'none'; });
+
+          if (summaryEl) {
+            summaryEl.textContent = total === 0
+              ? 'No tracks match your filter.'
+              : `Showing ${start + 1}–${Math.min(end, total)} of ${total} tracks · Page ${page} of ${totalPages}`;
+          }
+          window.renderSuiseiPagination?.(pagBar, page, totalPages, (next) => {
+            page = next;
+            render(true);
+          });
+          if (scroll) {
+            document.getElementById('series-directory')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
+
+        tabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            activePf = tab.getAttribute('data-pf') || 'all';
+            page = 1;
+            tabs.forEach((t) => t.classList.toggle('active', t === tab));
+            render();
+            window.suiseiSfx?.play?.('tab');
+          });
+        });
+        searchIn?.addEventListener('input', () => { page = 1; render(); });
+        render();
+      }
+
+      if (!window.__suiSeriesDirBound) {
+        window.__suiSeriesDirBound = true;
+        document.addEventListener('astro:page-load', initSeriesDir);
+      }
+      initSeriesDir();
+    })();
+  </script>
 </BaseLayout>

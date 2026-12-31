@@ -1,7 +1,7 @@
 /* ============================================================================
  * SuiiKawaii Extras Engine:
  * - Spotlight Hover Borders (.holo-card)
- * - In-Browser CTF Swiss-Army Toolbox (Codec / JWT / WebCrypto Hash / XOR)
+ * - Shared Numbered Pagination Helper (window.renderSuiseiPagination)
  * - Solved Progress Tracker across Posts, Home Tracks & Series Pages
  * - GitHub-Style Activity Heatmap Renderer
  * - Enhanced Code Blocks (Line Numbers + Wrap Toggle) + Font Size Comfort
@@ -28,7 +28,7 @@
     { id: 'music-lover', icon: '🎧', name: 'Still Still Stellar', desc: 'Play a track on the Suisei Music Deck' },
     { id: 'shimeji-buddy', icon: '🐾', name: 'Shimeji Friend', desc: 'Pat Sui-chan or the mini Shimeji' },
     { id: 'flag-hunter', icon: '🚩', name: 'Flag Hunter', desc: 'Mark your first CTF write-up Solved' },
-    { id: 'cyberchef-mage', icon: '🧰', name: 'CyberChef Mage', desc: 'Decode or hash inside the CTF Toolbox' },
+    { id: 'focus-scholar', icon: '📖', name: 'Deep Focus Reader', desc: 'Enable distraction-free Focus mode on an article' },
     { id: 'fortune-seeker', icon: '🔮', name: 'Lucky Star', desc: 'Draw a Stellar Fortune Omikuji' },
     { id: 'super-hoshiyomi', icon: '💙', name: 'Super Hoshiyomi', desc: 'Send 5+ cheers to Sui-chan' },
     { id: 'tetris-star', icon: '🧱', name: 'Tetris Star', desc: 'Clear lines in Suisei Prism Tetris' },
@@ -150,17 +150,14 @@
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase();
-      if (k === 't') {
-        e.preventDefault();
-        window.openCtfToolbox?.();
-      } else if (k === 'm') {
+      if (k === 'm') {
         e.preventDefault();
         document.getElementById('dock-playpause-btn')?.click();
       } else if (k === 'j') {
-        const nextLink = document.querySelector('.series-nav-link.next');
+        const nextLink = document.querySelector('.series-nav-link.next, .sn-card.next:not(.is-empty)');
         if (nextLink) { e.preventDefault(); nextLink.click(); }
       } else if (k === 'k') {
-        const prevLink = document.querySelector('.series-nav-link.prev');
+        const prevLink = document.querySelector('.series-nav-link.prev, .sn-card.prev:not(.is-empty)');
         if (prevLink) { e.preventDefault(); prevLink.click(); }
       }
     } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
@@ -483,394 +480,57 @@
     });
   }
 
-  /* ==================== 6. IN-BROWSER CTF SWISS-ARMY TOOLBOX ==================== */
-  const CRC_TABLE = (() => {
-    const t = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-      t[i] = c >>> 0;
+  /* ==================== 6. SHARED NUMBERED PAGINATION HELPER ==================== */
+  window.renderSuiseiPagination = function renderSuiseiPagination(barEl, currentPage, totalPages, onPageChange) {
+    if (!barEl) return;
+    barEl.textContent = '';
+    if (totalPages <= 1) {
+      barEl.style.display = 'none';
+      return;
     }
-    return t;
-  })();
+    barEl.style.display = '';
 
-  function crc32Hex(bytes) {
-    let crc = 0xffffffff;
-    for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
-    return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
-  }
-
-  function shannonEntropy(bytes) {
-    if (!bytes.length) return 0;
-    const freq = new Uint32Array(256);
-    for (let i = 0; i < bytes.length; i++) freq[bytes[i]]++;
-    let h = 0;
-    for (let i = 0; i < 256; i++) {
-      if (!freq[i]) continue;
-      const p = freq[i] / bytes.length;
-      h -= p * Math.log2(p);
-    }
-    return h;
-  }
-
-  const B32_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  function b32Encode(bytes) {
-    let bits = 0, val = 0, out = '';
-    for (const b of bytes) {
-      val = (val << 8) | b;
-      bits += 8;
-      while (bits >= 5) {
-        out += B32_ALPHA[(val >>> (bits - 5)) & 31];
-        bits -= 5;
-      }
-    }
-    if (bits > 0) out += B32_ALPHA[(val << (5 - bits)) & 31];
-    while (out.length % 8 !== 0) out += '=';
-    return out;
-  }
-  function b32Decode(str) {
-    const clean = str.toUpperCase().replace(/=+$/, '').replace(/\s+/g, '');
-    let bits = 0, val = 0;
-    const out = [];
-    for (const ch of clean) {
-      const idx = B32_ALPHA.indexOf(ch);
-      if (idx === -1) throw new Error('Invalid Base32 character');
-      val = (val << 5) | idx;
-      bits += 5;
-      if (bits >= 8) {
-        out.push((val >>> (bits - 8)) & 0xff);
-        bits -= 8;
-      }
-    }
-    return new TextDecoder().decode(new Uint8Array(out));
-  }
-
-  function caesarShift(str, shift) {
-    const s = ((shift % 26) + 26) % 26;
-    return str.replace(/[a-zA-Z]/g, (c) => {
-      const base = c <= 'Z' ? 65 : 97;
-      return String.fromCharCode(((c.charCodeAt(0) - base + s) % 26) + base);
-    });
-  }
-
-  function parseHexBytes(hexStr) {
-    const clean = hexStr.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '');
-    if (clean.length % 2 !== 0) throw new Error('Odd number of hex digits');
-    const out = new Uint8Array(clean.length / 2);
-    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    return out;
-  }
-
-  function initCtfToolbox() {
-    const modal = document.getElementById('ctf-toolbox-modal');
-    if (!modal) return;
-
-    function openToolbox() {
-      document.body.classList.add('modal-open');
-      modal.classList.add('open');
-      window.suiseiSfx?.play('modal');
-      setTimeout(() => document.getElementById('ctb-codec-in')?.focus(), 40);
-    }
-    window.openCtfToolbox = openToolbox;
-
-    window.openCtfToolboxWithText = (rawText) => {
-      const txt = String(rawText || '').trim();
-      openToolbox();
-      if (!txt) return;
-      const jwtMatch = txt.match(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/);
-      if (jwtMatch) {
-        modal.querySelector('[data-ctb-tab="jwt"]')?.click();
-        const jIn = document.getElementById('ctb-jwt-in');
-        if (jIn) {
-          jIn.value = jwtMatch[0];
-          jIn.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        return;
-      }
-      modal.querySelector('[data-ctb-tab="codec"]')?.click();
-      const opSel = document.getElementById('ctb-codec-op');
-      const cIn = document.getElementById('ctb-codec-in');
-      const hexMatch = txt.match(/\b(?:0x)?([0-9a-fA-F]{16,})\b/);
-      const b64Match = txt.match(/\b([A-Za-z0-9+/]{16,}={0,2})\b/);
-      let sample = txt.slice(0, 1800);
-      if (opSel) {
-        if (hexMatch && hexMatch[1].length % 2 === 0) {
-          opSel.value = 'hex-dec';
-          sample = hexMatch[1];
-        } else if (b64Match && b64Match[1].length % 4 === 0 && /[A-Z]/.test(b64Match[1]) && /[a-z0-9+/=]/.test(b64Match[1])) {
-          opSel.value = 'b64-dec';
-          sample = b64Match[1];
-        } else {
-          opSel.value = 'b64-enc';
-        }
-      }
-      if (cIn) {
-        cIn.value = sample;
-        cIn.dispatchEvent(new Event('input', { bubbles: true }));
-      }
+    const addBtn = (label, page, disabled, active) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pg-btn' + (active ? ' active' : '');
+      b.textContent = label;
+      b.disabled = Boolean(disabled);
+      if (active) b.setAttribute('aria-current', 'page');
+      b.addEventListener('click', () => {
+        if (page === currentPage || disabled) return;
+        onPageChange(page);
+        window.suiseiSfx?.play?.('tab');
+      });
+      barEl.appendChild(b);
     };
 
-    ['open-ctf-toolbox', 'open-ctf-toolbox-footer', 'post-toolbox-btn'].forEach((id) => {
-      const btn = document.getElementById(id);
-      if (btn && !btn.dataset.ctbBound) {
-        btn.dataset.ctbBound = '1';
-        btn.addEventListener('click', openToolbox);
-      }
-    });
+    addBtn('« Prev', currentPage - 1, currentPage <= 1, false);
 
-    if (modal.dataset.bound) return;
-    modal.dataset.bound = '1';
-
-    document.getElementById('close-ctf-toolbox')?.addEventListener('click', () => {
-      modal.classList.remove('open');
-      document.body.classList.remove('modal-open');
-    });
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) {
-        modal.classList.remove('open');
-        document.body.classList.remove('modal-open');
-      }
-    });
-
-    // Tab switching
-    const tabs = modal.querySelectorAll('[data-ctb-tab]');
-    const panels = modal.querySelectorAll('[data-ctb-panel]');
-    tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const target = tab.getAttribute('data-ctb-tab');
-        tabs.forEach((t) => t.classList.toggle('active', t === tab));
-        panels.forEach((p) => { p.hidden = p.getAttribute('data-ctb-panel') !== target; });
-        window.suiseiSfx?.play('tab');
-      });
-    });
-
-    // 1. Codec engine
-    const opSel = document.getElementById('ctb-codec-op');
-    const shiftWrap = document.getElementById('ctb-shift-wrap');
-    const shiftIn = document.getElementById('ctb-caesar-shift');
-    const cIn = document.getElementById('ctb-codec-in');
-    const cOut = document.getElementById('ctb-codec-out');
-    const enc = new TextEncoder();
-    const dec = new TextDecoder();
-
-    function runCodec() {
-      const op = opSel?.value || 'b64-enc';
-      if (shiftWrap) shiftWrap.hidden = op !== 'caesar';
-      const val = cIn?.value || '';
-      if (!val) { if (cOut) cOut.value = ''; return; }
-      try {
-        let res = '';
-        if (op === 'b64-enc') {
-          let bin = '';
-          enc.encode(val).forEach((b) => { bin += String.fromCharCode(b); });
-          res = btoa(bin);
-        } else if (op === 'b64-dec') {
-          const clean = val.trim().replace(/-/g, '+').replace(/_/g, '/');
-          const bin = atob(clean);
-          const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-          res = dec.decode(bytes);
-        } else if (op === 'b32-enc') {
-          res = b32Encode(enc.encode(val));
-        } else if (op === 'b32-dec') {
-          res = b32Decode(val);
-        } else if (op === 'hex-enc') {
-          res = Array.from(enc.encode(val), (b) => b.toString(16).padStart(2, '0')).join('');
-        } else if (op === 'hex-dec') {
-          res = dec.decode(parseHexBytes(val));
-        } else if (op === 'url-enc') {
-          res = encodeURIComponent(val);
-        } else if (op === 'url-dec') {
-          res = decodeURIComponent(val);
-        } else if (op === 'rot13') {
-          res = caesarShift(val, 13);
-        } else if (op === 'caesar') {
-          res = caesarShift(val, Number(shiftIn?.value || 13));
-        } else if (op === 'bin-enc') {
-          res = Array.from(enc.encode(val), (b) => b.toString(2).padStart(8, '0')).join(' ');
-        } else if (op === 'bin-dec') {
-          const chunks = val.trim().split(/\s+/).filter(Boolean);
-          res = dec.decode(new Uint8Array(chunks.map((c) => parseInt(c, 2))));
-        } else if (op === 'html-enc') {
-          res = val.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-        } else if (op === 'rev') {
-          res = Array.from(val).reverse().join('');
-        }
-        if (cOut) cOut.value = res;
-        unlockAchievement('cyberchef-mage');
-      } catch (err) {
-        if (cOut) cOut.value = `Error: ${err?.message || 'Invalid input for selected codec'}`;
-      }
+    const pages = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (currentPage > 3) pages.push('…');
+      for (let i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) pages.push(i);
+      if (currentPage < totalPages - 2) pages.push('…');
+      pages.push(totalPages);
     }
 
-    opSel?.addEventListener('change', runCodec);
-    shiftIn?.addEventListener('input', runCodec);
-    cIn?.addEventListener('input', runCodec);
-    document.getElementById('ctb-swap-btn')?.addEventListener('click', () => {
-      if (!cIn || !cOut) return;
-      cIn.value = cOut.value;
-      runCodec();
-      window.suiseiSfx?.play('pop');
-    });
-    document.getElementById('ctb-copy-codec')?.addEventListener('click', async (e) => {
-      if (!cOut?.value) return;
-      try {
-        await navigator.clipboard.writeText(cOut.value);
-        e.currentTarget.textContent = '✓ Copied!';
-        setTimeout(() => { e.target.textContent = '📋 Copy Output'; }, 1400);
-      } catch {}
-    });
-
-    // 2. JWT Inspector
-    const jwtIn = document.getElementById('ctb-jwt-in');
-    const jwtHead = document.getElementById('ctb-jwt-head');
-    const jwtPay = document.getElementById('ctb-jwt-payload');
-    const jwtBadges = document.getElementById('ctb-jwt-badges');
-
-    function decodeJwtPart(b64url) {
-      const padded = b64url.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64url.length + 3) % 4);
-      const bin = atob(padded);
-      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-      return JSON.parse(dec.decode(bytes));
-    }
-
-    jwtIn?.addEventListener('input', () => {
-      const raw = jwtIn.value.trim();
-      if (jwtBadges) jwtBadges.textContent = '';
-      if (!raw) {
-        if (jwtHead) jwtHead.textContent = '{}';
-        if (jwtPay) jwtPay.textContent = '{}';
-        return;
-      }
-      const parts = raw.split('.');
-      if (parts.length < 2) {
-        if (jwtHead) jwtHead.textContent = 'Invalid JWT format (expected header.payload.signature)';
-        if (jwtPay) jwtPay.textContent = '{}';
-        return;
-      }
-      try {
-        const h = decodeJwtPart(parts[0]);
-        const p = decodeJwtPart(parts[1]);
-        if (jwtHead) jwtHead.textContent = JSON.stringify(h, null, 2);
-        if (jwtPay) jwtPay.textContent = JSON.stringify(p, null, 2);
-
-        const addPill = (txt, tone) => {
-          const sp = document.createElement('span');
-          sp.className = `ctb-jwt-pill ${tone}`;
-          sp.textContent = txt;
-          jwtBadges?.appendChild(sp);
-        };
-        const alg = String(h.alg || 'none');
-        if (alg.toLowerCase() === 'none') addPill('⚠ alg: none (CRITICAL)', 'danger');
-        else if (alg.startsWith('HS')) addPill(`🔑 alg: ${alg} (Symmetric)`, 'warn');
-        else addPill(`🛡 alg: ${alg}`, 'ok');
-
-        if (typeof p.exp === 'number') {
-          const expMs = p.exp * 1000;
-          const expired = Date.now() > expMs;
-          addPill(`${expired ? '⌛ Expired' : '✓ Valid until'}: ${new Date(expMs).toISOString().slice(0, 19).replace('T', ' ')} UTC`, expired ? 'danger' : 'ok');
-        }
-        if (parts[2]) addPill(`✍ Sig: ${parts[2].length} chars`, 'info');
-        else addPill('⚠ Unsigned token', 'danger');
-        unlockAchievement('cyberchef-mage');
-      } catch (err) {
-        if (jwtHead) jwtHead.textContent = `Decode error: ${err?.message || 'Malformed JWT'}`;
+    pages.forEach((p) => {
+      if (p === '…') {
+        const s = document.createElement('span');
+        s.className = 'pg-ellipsis';
+        s.textContent = '…';
+        barEl.appendChild(s);
+      } else {
+        addBtn(String(p), p, false, p === currentPage);
       }
     });
 
-    // 3. Hash & Entropy
-    const hashIn = document.getElementById('ctb-hash-in');
-    async function computeHashes() {
-      const val = hashIn?.value || '';
-      const bytes = enc.encode(val);
-      const bEl = document.getElementById('ctb-st-bytes');
-      const cEl = document.getElementById('ctb-st-chars');
-      const eEl = document.getElementById('ctb-st-ent');
-      if (bEl) bEl.textContent = String(bytes.length);
-      if (cEl) cEl.textContent = String(val.length);
-      if (eEl) eEl.textContent = shannonEntropy(bytes).toFixed(2);
-      if (!val) {
-        ['ctb-h-sha256', 'ctb-h-sha512', 'ctb-h-sha1', 'ctb-h-crc32'].forEach((id) => {
-          const el = document.getElementById(id);
-          if (el) el.textContent = '—';
-        });
-        return;
-      }
-      const toHex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
-      const crcEl = document.getElementById('ctb-h-crc32');
-      if (crcEl) crcEl.textContent = crc32Hex(bytes);
-      if (crypto?.subtle) {
-        const [s256, s512, s1] = await Promise.all([
-          crypto.subtle.digest('SHA-256', bytes),
-          crypto.subtle.digest('SHA-512', bytes),
-          crypto.subtle.digest('SHA-1', bytes),
-        ]);
-        const e256 = document.getElementById('ctb-h-sha256');
-        const e512 = document.getElementById('ctb-h-sha512');
-        const e1 = document.getElementById('ctb-h-sha1');
-        if (e256) e256.textContent = toHex(s256);
-        if (e512) e512.textContent = toHex(s512);
-        if (e1) e1.textContent = toHex(s1);
-      }
-      unlockAchievement('cyberchef-mage');
-    }
-    hashIn?.addEventListener('input', computeHashes);
-    modal.querySelectorAll('[data-ctb-copy]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const target = document.getElementById(btn.getAttribute('data-ctb-copy') || '');
-        if (!target?.textContent || target.textContent === '—') return;
-        try {
-          await navigator.clipboard.writeText(target.textContent);
-          btn.textContent = '✓';
-          setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
-        } catch {}
-      });
-    });
-
-    // 4. XOR & Cheat Chips
-    const xorIn = document.getElementById('ctb-xor-in');
-    const xorKey = document.getElementById('ctb-xor-key');
-    const xorHexChk = document.getElementById('ctb-xor-in-hex');
-    const xorTextOut = document.getElementById('ctb-xor-text');
-    const xorHexOut = document.getElementById('ctb-xor-hex');
-
-    function runXor() {
-      const dRaw = xorIn?.value || '';
-      const kRaw = xorKey?.value || '';
-      if (!dRaw || !kRaw) {
-        if (xorTextOut) xorTextOut.textContent = '—';
-        if (xorHexOut) xorHexOut.textContent = '—';
-        return;
-      }
-      try {
-        const dataBytes = xorHexChk?.checked ? parseHexBytes(dRaw) : enc.encode(dRaw);
-        const keyBytes = /^0x[0-9a-fA-F]+$/i.test(kRaw.trim()) ? parseHexBytes(kRaw.trim()) : enc.encode(kRaw);
-        if (!keyBytes.length) return;
-        const out = new Uint8Array(dataBytes.length);
-        for (let i = 0; i < dataBytes.length; i++) out[i] = dataBytes[i] ^ keyBytes[i % keyBytes.length];
-        if (xorHexOut) xorHexOut.textContent = Array.from(out, (b) => b.toString(16).padStart(2, '0')).join('');
-        if (xorTextOut) xorTextOut.textContent = dec.decode(out);
-        unlockAchievement('cyberchef-mage');
-      } catch (err) {
-        if (xorTextOut) xorTextOut.textContent = `Error: ${err?.message || 'Invalid XOR input'}`;
-      }
-    }
-    xorIn?.addEventListener('input', runXor);
-    xorKey?.addEventListener('input', runXor);
-    xorHexChk?.addEventListener('change', runXor);
-
-    modal.querySelectorAll('[data-cheat]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const cmd = btn.getAttribute('data-cheat') || '';
-        const orig = btn.textContent;
-        try {
-          await navigator.clipboard.writeText(cmd);
-          btn.textContent = '✓ Copied!';
-          window.suiseiSfx?.play('pop');
-          setTimeout(() => { btn.textContent = orig; }, 1300);
-        } catch {}
-      });
-    });
-  }
+    addBtn('Next »', currentPage + 1, currentPage >= totalPages, false);
+  };
 
   /* ==================== 7. PROSE READING COMFORT & CODE LINE NUMBERS ==================== */
   function initArticleEnhancements() {
@@ -962,18 +622,6 @@
           });
           insertAction(wrapBtn);
         }
-
-        // Send selected snippet (or detected JWT/Base64/Hex/code) straight to CTF Toolbox!
-        const tbBtn = document.createElement('button');
-        tbBtn.type = 'button';
-        tbBtn.className = 'code-action-btn code-tb-btn';
-        tbBtn.textContent = '🧰';
-        tbBtn.title = 'Send snippet or selection to CTF Toolbox (Alt+T)';
-        tbBtn.addEventListener('click', () => {
-          const sel = window.getSelection?.()?.toString?.().trim();
-          window.openCtfToolboxWithText?.(sel || rawText);
-        });
-        insertAction(tbBtn);
       });
     }
 
@@ -1321,7 +969,6 @@
   }
 
   function bootExtras() {
-    initCtfToolbox();
     initAuthorModal();
     initHeatmaps();
     initArticleEnhancements();
