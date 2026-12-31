@@ -65,3 +65,33 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   reset_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+
+CREATE TABLE IF NOT EXISTS tetris_scores (
+  id TEXT PRIMARY KEY,
+  player_name TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  lines INTEGER NOT NULL DEFAULT 0,
+  level INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tetris_top ON tetris_scores(score DESC, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS guestbook_notes (
+  id TEXT PRIMARY KEY,
+  author_name TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  message TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT 'sapphire',
+  sticker TEXT NOT NULL DEFAULT '☄️',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guestbook_created ON guestbook_notes(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS progress_sync (
+  code_hash TEXT PRIMARY KEY,
+  solved_json TEXT NOT NULL DEFAULT '[]',
+  badges_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);

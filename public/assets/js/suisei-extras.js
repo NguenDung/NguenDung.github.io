@@ -15,6 +15,11 @@
   const SOLVED_KEY = 'sui-solved-posts-v1';
   const ACH_KEY = 'sui-achievements-v1';
   const FONT_KEY = 'sui-prose-scale-v1';
+  const SYNC_CODE_KEY = 'sui-cloud-sync-code-v1';
+
+  function getApiBase() {
+    return (document.body?.getAttribute('data-community-api') || '').replace(/\/+$/, '');
+  }
 
   /* ==================== 1. HOSHIYOMI ACHIEVEMENTS ==================== */
   const BADGES = [
@@ -25,6 +30,7 @@
     { id: 'cyberchef-mage', icon: '🧰', name: 'CyberChef Mage', desc: 'Decode or hash inside the CTF Toolbox' },
     { id: 'fortune-seeker', icon: '🔮', name: 'Lucky Star', desc: 'Draw a Stellar Fortune Omikuji' },
     { id: 'super-hoshiyomi', icon: '💙', name: 'Super Hoshiyomi', desc: 'Send 5+ cheers to Sui-chan' },
+    { id: 'tetris-star', icon: '🧱', name: 'Tetris Star', desc: 'Clear lines in Suisei Prism Tetris' },
     { id: 'konami-comet', icon: '🌠', name: 'Supernova Secret', desc: 'Unlock the Konami Code meteor shower' },
   ];
 
@@ -80,6 +86,7 @@
       window.suiseiSfx?.play('celebrate');
     }
     renderAchievementWall();
+    scheduleAutoCloudPush();
     return true;
   }
 
@@ -216,6 +223,7 @@
     else set.delete(slug);
     saveSolvedSet(set);
     syncSolvedUI();
+    scheduleAutoCloudPush();
     if (nowSolved) {
       unlockAchievement('flag-hunter');
       window.suiseiSfx?.play('celebrate');
@@ -854,6 +862,176 @@
     });
   }
 
+  /* ==================== 8B. CLOUD PROGRESS SYNC (D1 ZERO-KNOWLEDGE CODE) ==================== */
+  let autoPushTimer = null;
+  function getSavedSyncCode() {
+    try { return (localStorage.getItem(SYNC_CODE_KEY) || '').trim(); } catch { return ''; }
+  }
+  function setSavedSyncCode(code) {
+    try {
+      if (code) localStorage.setItem(SYNC_CODE_KEY, code);
+      else localStorage.removeItem(SYNC_CODE_KEY);
+    } catch {}
+  }
+
+  function scheduleAutoCloudPush() {
+    const code = getSavedSyncCode();
+    const base = getApiBase();
+    if (!code || !base) return;
+    clearTimeout(autoPushTimer);
+    autoPushTimer = setTimeout(async () => {
+      try {
+        await fetch(`${base}/api/sync/push`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, solved: [...getSolvedSet()], badges: getUnlockedMap() }),
+        });
+      } catch {}
+    }, 1500);
+  }
+
+  function initCloudSync() {
+    document.querySelectorAll('[data-cloud-sync]').forEach((root) => {
+      const unlinkedBox = root.querySelector('[data-cs-unlinked]');
+      const linkedBox = root.querySelector('[data-cs-linked]');
+      const summaryEl = root.querySelector('[data-cs-summary]');
+      const codeDisp = root.querySelector('[data-cs-code-display]');
+      const codeIn = root.querySelector('[data-cs-code-in]');
+      const msgEl = root.querySelector('[data-cs-msg]');
+      let revealed = false;
+
+      function setMsg(text, tone = 'ok') {
+        if (!msgEl) return;
+        msgEl.textContent = text;
+        msgEl.className = `cs-msg ${tone}`;
+        msgEl.hidden = !text;
+      }
+
+      function refreshSyncBar() {
+        const code = getSavedSyncCode();
+        const solvedCnt = getSolvedSet().size;
+        const badgeCnt = Object.keys(getUnlockedMap()).length;
+        if (summaryEl) {
+          summaryEl.textContent = code
+            ? `Linked · ${solvedCnt} solved · ${badgeCnt}/${BADGES.length} badges (auto-sync ON)`
+            : `${solvedCnt} solved · ${badgeCnt}/${BADGES.length} badges · Sync across PC, laptop & mobile`;
+        }
+        if (unlinkedBox) unlinkedBox.hidden = Boolean(code);
+        if (linkedBox) linkedBox.hidden = !code;
+        if (codeDisp && code) {
+          codeDisp.textContent = revealed ? code : `${code.slice(0, 4)}••••-••••-${code.slice(-4)}`;
+        }
+      }
+
+      refreshSyncBar();
+      if (root.dataset.csBound) return;
+      root.dataset.csBound = '1';
+
+      root.querySelector('[data-cs-create]')?.addEventListener('click', async (e) => {
+        const base = getApiBase();
+        if (!base) { setMsg('Deploy Community API Worker first to enable cloud sync.', 'err'); return; }
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Creating…';
+        try {
+          const r = await fetch(`${base}/api/sync/create`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ solved: [...getSolvedSet()], badges: getUnlockedMap() }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.code) throw new Error(d.error || 'Could not create sync code');
+          setSavedSyncCode(d.code);
+          revealed = true;
+          refreshSyncBar();
+          setMsg(`✨ Created Sync Code ${d.code} — copy & save it to restore on other devices!`, 'ok');
+          window.suiseiSfx?.play('celebrate');
+        } catch (err) {
+          setMsg(err?.message || 'Sync creation failed', 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '✨ Create Sync Code';
+        }
+      });
+
+      async function doPull(targetCode) {
+        const base = getApiBase();
+        const code = (targetCode || '').trim().toUpperCase();
+        if (!code) { codeIn?.focus(); return; }
+        if (!base) { setMsg('Cloud API not configured.', 'err'); return; }
+        try {
+          const r = await fetch(`${base}/api/sync/pull`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'Sync code not found');
+          // Merge cloud + local cleanly so nothing is ever lost
+          const mergedSolved = new Set([...getSolvedSet(), ...(Array.isArray(d.solved) ? d.solved : [])]);
+          saveSolvedSet(mergedSolved);
+          const mergedBadges = { ...getUnlockedMap(), ...(d.badges || {}) };
+          try { localStorage.setItem(ACH_KEY, JSON.stringify(mergedBadges)); } catch {}
+          setSavedSyncCode(code);
+          syncSolvedUI();
+          renderAchievementWall();
+          refreshSyncBar();
+          setMsg(`⬇ Synced! ${mergedSolved.size} solved posts & ${Object.keys(mergedBadges).length}/${BADGES.length} badges loaded.`, 'ok');
+          window.suiseiSfx?.play('celebrate');
+        } catch (err) {
+          setMsg(err?.message || 'Restore failed', 'err');
+          window.suiseiSfx?.play('unpop');
+        }
+      }
+
+      root.querySelector('[data-cs-pull-in]')?.addEventListener('click', () => doPull(codeIn?.value));
+      root.querySelector('[data-cs-pull]')?.addEventListener('click', () => doPull(getSavedSyncCode()));
+
+      root.querySelector('[data-cs-push]')?.addEventListener('click', async () => {
+        const base = getApiBase();
+        const code = getSavedSyncCode();
+        if (!base || !code) return;
+        try {
+          const r = await fetch(`${base}/api/sync/push`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, solved: [...getSolvedSet()], badges: getUnlockedMap() }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'Push failed');
+          refreshSyncBar();
+          setMsg(`⬆ Pushed ${d.solvedCount} solved posts & ${d.badgeCount} badges to Cloudflare D1!`, 'ok');
+          window.suiseiSfx?.play('pop');
+        } catch (err) {
+          setMsg(err?.message || 'Push failed', 'err');
+        }
+      });
+
+      root.querySelector('[data-cs-reveal]')?.addEventListener('click', () => {
+        revealed = !revealed;
+        refreshSyncBar();
+      });
+
+      root.querySelector('[data-cs-copy]')?.addEventListener('click', async (e) => {
+        const code = getSavedSyncCode();
+        if (!code) return;
+        try {
+          await navigator.clipboard.writeText(code);
+          e.currentTarget.textContent = '✓ Copied';
+          setTimeout(() => { e.target.textContent = '📋 Copy'; }, 1300);
+        } catch {}
+      });
+
+      root.querySelector('[data-cs-unlink]')?.addEventListener('click', () => {
+        if (!confirm('Unlink Sync Code from this browser? (Your cloud backup stays safe if you saved the code.)')) return;
+        setSavedSyncCode('');
+        revealed = false;
+        refreshSyncBar();
+        setMsg('Unlinked from this browser.', 'ok');
+      });
+    });
+  }
+
   /* ==================== 9. HOOK EXISTING TOYS TO ACHIEVEMENTS ==================== */
   function hookAchievementTriggers() {
     const cheerBtn = document.getElementById('toy-cheer-btn');
@@ -892,6 +1070,7 @@
     initHeatmaps();
     initArticleEnhancements();
     renderAchievementWall();
+    initCloudSync();
     hookAchievementTriggers();
   }
 

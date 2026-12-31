@@ -1,0 +1,35 @@
+---
+// Zero-Knowledge Cloud Progress Sync (✓ Solved + Trophy Case Badges across devices via Cloudflare D1)
+interface Props {
+  compact?: boolean;
+}
+const { compact = false } = Astro.props;
+---
+<div class:list={['cloud-sync-bar holo-card', compact && 'is-compact']} data-cloud-sync>
+  <div class="cs-left">
+    <span class="cs-ic" aria-hidden="true">☁️</span>
+    <div>
+      <strong class="cs-title">Cloud Progress Sync</strong>
+      <span class="cs-sub" data-cs-summary>Sync ✓ Solved &amp; Trophy Case across PC, laptop &amp; mobile</span>
+    </div>
+  </div>
+
+  <div class="cs-controls" data-cs-unlinked>
+    <button type="button" class="cs-btn primary" data-cs-create>✨ Create Sync Code</button>
+    <div class="cs-link-group">
+      <input type="text" class="cs-input" data-cs-code-in placeholder="SUI-XXXX-XXXX-XXXX" maxlength="22" aria-label="Existing Sync Code" />
+      <button type="button" class="cs-btn" data-cs-pull-in>⬇ Restore</button>
+    </div>
+  </div>
+
+  <div class="cs-controls" data-cs-linked hidden>
+    <code class="cs-code-chip" data-cs-code-display>SUI-••••-••••-••••</code>
+    <button type="button" class="cs-btn" data-cs-reveal title="Show or hide code">👁</button>
+    <button type="button" class="cs-btn" data-cs-copy>📋 Copy</button>
+    <button type="button" class="cs-btn primary" data-cs-push>⬆ Push</button>
+    <button type="button" class="cs-btn" data-cs-pull>⬇ Pull</button>
+    <button type="button" class="cs-btn danger" data-cs-unlink title="Unlink from this browser">✕</button>
+  </div>
+
+  <div class="cs-msg" data-cs-msg hidden></div>
+</div>

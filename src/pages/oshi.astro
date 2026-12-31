@@ -1,5 +1,8 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import SuiseiTetris from '../components/SuiseiTetris.astro';
+import GuestbookWall from '../components/GuestbookWall.astro';
+import CloudSyncBar from '../components/CloudSyncBar.astro';
 import { getInitialFeeds, getSuiseiMusic, formatVnTime } from '../lib/feeds';
 import { getPublishedPosts } from '../lib/posts';
 import {
@@ -271,15 +274,24 @@ const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, quest
     </div>
   </section>
 
-  <!-- 6B. Hoshiyomi Achievement Trophy Case -->
+  <!-- 6B. Hoshiyomi Achievement Trophy Case + Cloud Sync -->
   <section class="section-block animate-in" style="--delay: 118ms;">
     <div class="section-header">
       <h2>Trophy Case</h2>
-      <span class="section-hint" id="hoshiyomi-badge-count">0 / 8 unlocked</span>
+      <span class="section-hint" id="hoshiyomi-badge-count">0 / 9 unlocked</span>
     </div>
     <div class="ach-grid" id="hoshiyomi-badge-grid"></div>
     <p class="ach-secret-hint">✦ Hint: Try typing the classic Konami Code anywhere on the site for a secret comet shower!</p>
+    <div style="margin-top: 0.9rem;">
+      <CloudSyncBar compact={true} />
+    </div>
   </section>
+
+  <!-- 6C. Suisei Prism Tetris Arcade + Global D1 Leaderboard -->
+  <SuiseiTetris />
+
+  <!-- 6D. Hoshiyomi Starlight Guestbook Wall -->
+  <GuestbookWall />
 
   <!-- 7. Live Official Suisei Merch (Expanded with Price & Availability) -->
   {merchItems.length > 0 && (

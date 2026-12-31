@@ -837,7 +837,7 @@
   );
 
   /* ==================== 4. REAL 6-POSE PHYSICS SUISEI SHIMEJI PET ==================== */
-  const SHIMEJI_KEY = 'suisei-shimeji-v2';
+  const SHIMEJI_KEY = 'suisei-shimeji-v3';
   const SHIMEJI_SPRITES = {
     walk1:  '/assets/images/shimeji/walk1.png',
     walk2:  '/assets/images/shimeji/walk2.png',
@@ -861,7 +861,6 @@
   ];
 
   function initSuiseiShimeji() {
-    if (window.innerWidth < 720) return;
     let enabled = true;
     try {
       const saved = localStorage.getItem(SHIMEJI_KEY);
@@ -884,11 +883,14 @@
       document.body.appendChild(pet);
     }
 
+    let summonDrop = null;
+
     const syncShimejiVis = () => {
       if (pet && !pet.isConnected && document.body) {
         document.body.appendChild(pet);
       }
-      pet.classList.toggle('is-hidden', !enabled || !prefs.enabled);
+      // Independent from Star Trail FX toggle so clicking Shimeji ALWAYS shows her!
+      pet.classList.toggle('is-hidden', !enabled);
       const footBtn = document.getElementById('toggle-shimeji-btn');
       if (footBtn) footBtn.classList.toggle('is-on', enabled);
     };
@@ -905,7 +907,10 @@
           enabled = !enabled;
           try { localStorage.setItem(SHIMEJI_KEY, enabled ? '1' : '0'); } catch {}
           syncShimejiVis();
-          if (enabled) window.suiseiSfx?.play('pop');
+          if (enabled) {
+            summonDrop?.();
+            window.suiseiSfx?.play('pop');
+          }
         });
       }
       syncShimejiVis();
@@ -1041,16 +1046,33 @@
       }
     });
 
+    summonDrop = () => {
+      x = Math.max(24, Math.min(window.innerWidth - PET_W - 24, window.innerWidth * 0.35));
+      y = Math.max(60, window.innerHeight - PET_H - 160);
+      vx = 0.08;
+      vy = -0.18;
+      state = 'fall';
+      setPose('dangle');
+      say('Sui-chan wa~ kyou mo kawaii!! ☄️', 2400);
+    };
+
+    window.addEventListener('resize', () => {
+      x = Math.max(2, Math.min(Math.max(2, window.innerWidth - PET_W - 2), x));
+      y = Math.max(8, Math.min(Math.max(8, window.innerHeight - PET_H - 4), y));
+    });
+
     let lastStep = now();
     function tickShimeji() {
       const t = now();
       const dt = Math.min(40, t - lastStep);
       lastStep = t;
 
-      if (enabled && prefs.enabled && !document.body.classList.contains('modal-open')) {
-        const floorY = window.innerHeight - PET_H - 4;
-        const maxRightX = window.innerWidth - PET_W - 2;
+      if (enabled && !document.body.classList.contains('modal-open')) {
+        const floorY = Math.max(8, window.innerHeight - PET_H - 4);
+        const maxRightX = Math.max(2, window.innerWidth - PET_W - 2);
         const minLeftX = 2;
+        if (x > maxRightX) x = maxRightX;
+        if (y > floorY) y = floorY;
 
         if (state === 'drag') {
           swayDeg *= 0.86;

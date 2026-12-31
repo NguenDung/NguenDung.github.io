@@ -1,0 +1,76 @@
+---
+// Suisei Prism Tetris 60fps Arcade + Global Cloudflare D1 Top-10 Leaderboard
+---
+<section class="section-block animate-in" id="tetris-arcade" style="--delay: 85ms;">
+  <div class="section-header">
+    <h2>🧱 Suisei Prism Tetris</h2>
+    <span class="section-hint">Arrows move · ↑/X rotate · Space hard drop · C hold · P pause</span>
+  </div>
+
+  <div class="tetris-shell holo-card" id="suisei-tetris-root">
+    <!-- Left Column: Hold + Score Telemetry -->
+    <div class="tetris-side left">
+      <div class="tet-box">
+        <span class="tet-lbl">HOLD (C)</span>
+        <canvas id="tet-hold-canvas" width="96" height="72" aria-label="Hold piece"></canvas>
+      </div>
+      <div class="tet-stat-box">
+        <div class="tet-stat"><span>SCORE</span><strong id="tet-score">0</strong></div>
+        <div class="tet-stat"><span>LINES</span><strong id="tet-lines">0</strong></div>
+        <div class="tet-stat"><span>LEVEL</span><strong id="tet-level">1</strong></div>
+        <div class="tet-stat"><span>BEST</span><strong id="tet-best">0</strong></div>
+      </div>
+      <div class="tet-actions">
+        <button type="button" class="tet-btn primary" id="tet-start-btn">▶ Play</button>
+        <button type="button" class="tet-btn" id="tet-pause-btn" disabled>⏸ Pause</button>
+      </div>
+    </div>
+
+    <!-- Center: Main 10x20 60fps Canvas -->
+    <div class="tetris-board-wrap">
+      <canvas id="tet-board-canvas" width="260" height="520" aria-label="Suisei Prism Tetris Playfield"></canvas>
+      <div class="tet-banner" id="tet-banner" hidden>TETRIS!! ☄️</div>
+
+      <div class="tet-overlay" id="tet-overlay">
+        <div class="tet-ov-card">
+          <strong id="tet-ov-title">Suisei Prism Tetris ☄️</strong>
+          <p id="tet-ov-sub">Channel the Tetris Queen — clear lines &amp; claim #1 on the Global D1 Leaderboard!</p>
+          <form class="tet-submit-form" id="tet-submit-form" hidden>
+            <input type="text" id="tet-player-name" maxlength="24" placeholder="Your leaderboard name…" required />
+            <button type="submit" class="tet-btn primary" id="tet-submit-btn">Submit Score 🏆</button>
+          </form>
+          <div class="tet-submit-msg" id="tet-submit-msg" hidden></div>
+          <button type="button" class="tet-btn primary" id="tet-ov-play">▶ Start Game</button>
+        </div>
+      </div>
+
+      <!-- Mobile / Mouse Touch Controls -->
+      <div class="tet-touch-bar" aria-label="Touch controls">
+        <button type="button" class="tet-pad" data-tet-act="left" aria-label="Move left">◀</button>
+        <button type="button" class="tet-pad" data-tet-act="rot" aria-label="Rotate">↻</button>
+        <button type="button" class="tet-pad" data-tet-act="down" aria-label="Soft drop">▼</button>
+        <button type="button" class="tet-pad" data-tet-act="right" aria-label="Move right">▶</button>
+        <button type="button" class="tet-pad gold" data-tet-act="drop" aria-label="Hard drop">⤓</button>
+        <button type="button" class="tet-pad" data-tet-act="hold" aria-label="Hold">H</button>
+      </div>
+    </div>
+
+    <!-- Right Column: Next Queue + Global D1 Top 10 Leaderboard -->
+    <div class="tetris-side right">
+      <div class="tet-box">
+        <span class="tet-lbl">NEXT</span>
+        <canvas id="tet-next-canvas" width="96" height="168" aria-label="Next pieces"></canvas>
+      </div>
+
+      <div class="tet-lb-box">
+        <div class="tet-lb-head">
+          <span>🏆 Global Top 10</span>
+          <button type="button" class="tet-lb-refresh" id="tet-lb-refresh" title="Refresh leaderboard">↻</button>
+        </div>
+        <ol class="tet-lb-list" id="tet-lb-list">
+          <li class="tet-lb-empty">Loading scores…</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>

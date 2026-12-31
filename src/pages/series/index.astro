@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import StatsShowcase from '../../components/StatsShowcase.astro';
+import CloudSyncBar from '../../components/CloudSyncBar.astro';
 import { getPublishedPosts, getSeriesStats } from '../../lib/posts';
 
 const allPosts = await getPublishedPosts();
@@ -23,6 +24,7 @@ const grouped = platforms.map((platform) => ({
   </header>
 
   <StatsShowcase posts={allPosts} />
+  <CloudSyncBar compact={true} />
 
   {grouped.map((g) => (
     <section class="section-block">

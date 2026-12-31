@@ -1,0 +1,76 @@
+---
+// Hoshiyomi Starlight Guestbook Sticky-Note Wall (Global Cloudflare D1)
+const COLORS = [
+  { id: 'sapphire', hex: '#38bdf8', label: 'Sapphire' },
+  { id: 'gold', hex: '#fde047', label: 'Stellar Gold' },
+  { id: 'pink', hex: '#f472b6', label: 'Sakura' },
+  { id: 'violet', hex: '#a78bfa', label: 'Nebula' },
+  { id: 'cyan', hex: '#22d3ee', label: 'Comet' },
+  { id: 'emerald', hex: '#34d399', label: 'Aurora' },
+];
+const STICKERS = ['☄️', '💙', '⭐', '🎤', '🪓', '💎', '🚩', '👑'];
+---
+<section class="section-block animate-in" id="guestbook-wall" style="--delay: 120ms;">
+  <div class="section-header">
+    <h2>💌 Hoshiyomi Guestbook</h2>
+    <span class="section-hint" id="gb-count">Leave a starlight note for SuiiKawaii &amp; Sui-chan</span>
+  </div>
+
+  <div class="gb-composer holo-card">
+    <form id="gb-form" class="gb-form" novalidate>
+      <div class="gb-top-row">
+        <input
+          type="text"
+          id="gb-name"
+          class="gb-input"
+          maxlength="36"
+          placeholder="Your name / handle…"
+          required
+        />
+        <div class="gb-swatches" role="radiogroup" aria-label="Note color">
+          {COLORS.map((c, idx) => (
+            <button
+              type="button"
+              class:list={['gb-swatch', idx === 0 && 'active']}
+              data-gb-color={c.id}
+              style={`--sw:${c.hex};`}
+              title={c.label}
+              aria-label={c.label}
+            />
+          ))}
+        </div>
+        <div class="gb-stickers" role="radiogroup" aria-label="Note sticker">
+          {STICKERS.map((s, idx) => (
+            <button
+              type="button"
+              class:list={['gb-st-btn', idx === 0 && 'active']}
+              data-gb-sticker={s}
+              title={`Stamp ${s}`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div class="gb-msg-row">
+        <textarea
+          id="gb-msg"
+          rows="2"
+          maxlength="240"
+          placeholder="Drop a message, cheer for Sui-chan, or sign the wall… (max 240 chars)"
+          required
+        ></textarea>
+        <div class="gb-submit-col">
+          <span class="gb-char" id="gb-char">0/240</span>
+          <button type="submit" class="submit-btn gb-submit-btn" id="gb-submit-btn">Pin Note ☄️</button>
+        </div>
+      </div>
+      <div class="gb-status" id="gb-status" hidden></div>
+    </form>
+  </div>
+
+  <div class="gb-wall" id="gb-wall">
+    <div class="gb-empty">Loading starlight notes…</div>
+  </div>
+</section>

@@ -16,6 +16,63 @@ const ALLOWED_ORIGINS = new Set([
 
 const VALID_POST_REACTIONS = new Set(['like', 'love', 'stellar', 'fire', 'haha', 'wow']);
 const VALID_CMT_REACTIONS = new Set(['like', 'love', 'stellar', 'haha', 'wow']);
+const VALID_GB_COLORS = new Set(['sapphire', 'gold', 'pink', 'violet', 'cyan', 'emerald']);
+const VALID_GB_STICKERS = new Set(['☄️', '💙', '⭐', '🎤', '🪓', '💎', '🚩', '👑']);
+const VALID_BADGE_IDS = new Set([
+  'comet-visitor',
+  'music-lover',
+  'shimeji-buddy',
+  'flag-hunter',
+  'cyberchef-mage',
+  'fortune-seeker',
+  'super-hoshiyomi',
+  'konami-comet',
+  'tetris-star',
+]);
+const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateSyncCode(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const chars = Array.from(bytes, (b) => SYNC_ALPHABET[b % SYNC_ALPHABET.length]).join('');
+  return `SUI-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+function normalizeSyncCode(raw: unknown): string {
+  const cleaned = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (cleaned.length < 12 || cleaned.length > 20) return '';
+  return cleaned;
+}
+
+async function hashSyncCode(normCode: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`sync-v1:${normCode}`));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function sanitizeSolvedList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const s = cleanStr(item, 140);
+    if (!s || !isValidSlug(s) || seen.has(s)) continue;
+    seen.add(s);
+    out.push(s);
+    if (out.length >= 600) break;
+  }
+  return out;
+}
+
+function sanitizeBadgesMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_BADGE_IDS.has(k)) continue;
+    const iso = cleanStr(v, 40);
+    out[k] = iso || new Date().toISOString();
+  }
+  return out;
+}
 
 const REACTION_LABELS: Record<string, string> = {
   like: '👍 Like',
@@ -863,6 +920,252 @@ export default {
           .bind(nowIso, email)
           .run();
         return json(req, { ok: true, status: 'unsubscribed', email });
+      }
+
+      // 9. Suisei Prism Tetris Global Leaderboard (GET top 10 & POST score)
+      if (req.method === 'GET' && pathname === '/api/tetris/leaderboard') {
+        const rows = await env.DB.prepare(
+          'SELECT id, player_name, score, lines, level, created_at FROM tetris_scores ORDER BY score DESC, created_at ASC LIMIT 10'
+        ).all<Record<string, unknown>>();
+        const scores = (rows.results || []).map((r) => ({
+          id: r.id,
+          playerName: r.player_name,
+          score: Number(r.score || 0),
+          lines: Number(r.lines || 0),
+          level: Number(r.level || 1),
+          createdAt: r.created_at,
+        }));
+        return json(req, { scores });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/tetris/score') {
+        const limited = await enforceRateLimit(env, req, ctx, 'tetris', 10, 300);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 8 * 1024);
+        const admin = isAdminRequest(req, env);
+        const rawName = cleanStr(payload.playerName, 24);
+        const playerName = admin ? (env.OWNER_NAME || 'SuiiKawaii') : rawName;
+        const rawCid = cleanStr(payload.clientId, 64);
+        const clientId = rawCid.length >= 16 && /^[a-zA-Z0-9_-]+$/.test(rawCid) ? rawCid : crypto.randomUUID();
+        const score = Math.floor(Number(payload.score || 0));
+        const lines = Math.floor(Number(payload.lines || 0));
+        const level = Math.floor(Number(payload.level || 1));
+
+        if (!playerName) return json(req, { error: 'Enter your name for the leaderboard' }, 400);
+        if (!admin && isReservedOwnerName(playerName, env)) {
+          return json(req, { error: 'That name is reserved for the blog author' }, 403);
+        }
+        if (
+          !Number.isFinite(score) ||
+          score < 10 ||
+          score > 2500000 ||
+          !Number.isFinite(lines) ||
+          lines < 0 ||
+          lines > 2000 ||
+          !Number.isFinite(level) ||
+          level < 1 ||
+          level > 30 ||
+          score > (lines + 3) * 4500
+        ) {
+          return json(req, { error: 'Invalid score submission' }, 400);
+        }
+
+        const nowIso = new Date().toISOString();
+        const existing = await env.DB.prepare(
+          'SELECT id, score FROM tetris_scores WHERE client_id = ? ORDER BY score DESC LIMIT 1'
+        )
+          .bind(clientId)
+          .first<{ id: string; score: number }>();
+
+        if (existing) {
+          if (score > existing.score) {
+            await env.DB.prepare(
+              'UPDATE tetris_scores SET player_name = ?, score = ?, lines = ?, level = ?, created_at = ? WHERE id = ?'
+            )
+              .bind(playerName, score, lines, level, nowIso, existing.id)
+              .run();
+          }
+        } else {
+          await env.DB.prepare(
+            'INSERT INTO tetris_scores (id, player_name, client_id, score, lines, level, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          )
+            .bind(crypto.randomUUID(), playerName, clientId, score, lines, level, nowIso)
+            .run();
+        }
+
+        const rows = await env.DB.prepare(
+          'SELECT id, player_name, score, lines, level, created_at FROM tetris_scores ORDER BY score DESC, created_at ASC LIMIT 10'
+        ).all<Record<string, unknown>>();
+        const scores = (rows.results || []).map((r) => ({
+          id: r.id,
+          playerName: r.player_name,
+          score: Number(r.score || 0),
+          lines: Number(r.lines || 0),
+          level: Number(r.level || 1),
+          createdAt: r.created_at,
+        }));
+        return json(req, { ok: true, scores }, 201);
+      }
+
+      // 10. Hoshiyomi Guestbook Wall (GET / POST / DELETE)
+      if (req.method === 'GET' && pathname === '/api/guestbook') {
+        const clientId = cleanStr(url.searchParams.get('clientId'), 64);
+        const rows = await env.DB.prepare(
+          'SELECT id, author_name, client_id, is_admin, message, color, sticker, created_at FROM guestbook_notes ORDER BY created_at DESC LIMIT 48'
+        ).all<Record<string, unknown>>();
+        const notes = (rows.results || []).map((n) => ({
+          id: String(n.id),
+          authorName: String(n.author_name || 'Guest'),
+          isAdmin: Boolean(n.is_admin),
+          isMine: Boolean(clientId && n.client_id && String(n.client_id) === clientId),
+          message: String(n.message || ''),
+          color: String(n.color || 'sapphire'),
+          sticker: String(n.sticker || '☄️'),
+          createdAt: String(n.created_at || ''),
+        }));
+        return json(req, { notes });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/guestbook') {
+        const limited = await enforceRateLimit(env, req, ctx, 'guestbook', 5, 900);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 16 * 1024);
+        const admin = isAdminRequest(req, env);
+        const authorName = admin ? (env.OWNER_NAME || 'SuiiKawaii') : cleanStr(payload.authorName, 36);
+        const rawCid = cleanStr(payload.clientId, 64);
+        const clientId = rawCid.length >= 16 && /^[a-zA-Z0-9_-]+$/.test(rawCid) ? rawCid : crypto.randomUUID();
+        const message = cleanStr(payload.message, 240);
+        const color = VALID_GB_COLORS.has(String(payload.color || '')) ? String(payload.color) : 'sapphire';
+        const sticker = VALID_GB_STICKERS.has(String(payload.sticker || '')) ? String(payload.sticker) : '☄️';
+
+        if (!authorName) return json(req, { error: 'Please enter your name' }, 400);
+        if (!admin && isReservedOwnerName(authorName, env)) {
+          return json(req, { error: 'That name is reserved for the blog author' }, 403);
+        }
+        if (!message || message.length < 2) return json(req, { error: 'Write a short note (2–240 chars)' }, 400);
+
+        const id = crypto.randomUUID();
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          'INSERT INTO guestbook_notes (id, author_name, client_id, is_admin, message, color, sticker, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+          .bind(id, authorName, clientId, admin ? 1 : 0, message, color, sticker, nowIso)
+          .run();
+
+        return json(
+          req,
+          {
+            note: {
+              id,
+              authorName,
+              isAdmin: admin,
+              isMine: true,
+              message,
+              color,
+              sticker,
+              createdAt: nowIso,
+            },
+          },
+          201
+        );
+      }
+
+      const gbDelMatch = pathname.match(/^\/api\/guestbook\/([^/]+)$/);
+      if (req.method === 'DELETE' && gbDelMatch) {
+        const noteId = decodeURIComponent(gbDelMatch[1]);
+        if (!isValidId(noteId)) return json(req, { error: 'Invalid note ID' }, 400);
+
+        const admin = isAdminRequest(req, env);
+        if (!admin) {
+          const headerClientId = cleanStr(req.headers.get('X-Client-Id'), 64);
+          const target = await env.DB.prepare('SELECT client_id, is_admin FROM guestbook_notes WHERE id = ?')
+            .bind(noteId)
+            .first<{ client_id: string; is_admin: number }>();
+          const isOwnerSelf =
+            Boolean(target && !target.is_admin && headerClientId.length >= 16) &&
+            timingSafeMatch(headerClientId, String(target?.client_id || ''));
+          if (!isOwnerSelf) {
+            const limited = await enforceRateLimit(env, req, ctx, 'admin-fail', 5, 900);
+            if (limited) return limited;
+            return json(req, { error: 'Unauthorized' }, 401);
+          }
+        }
+        await env.DB.prepare('DELETE FROM guestbook_notes WHERE id = ?').bind(noteId).run();
+        return json(req, { ok: true });
+      }
+
+      // 11. Zero-Knowledge Cloud Progress Sync (POST /api/sync/create | /push | /pull)
+      if (req.method === 'POST' && pathname === '/api/sync/create') {
+        const limited = await enforceRateLimit(env, req, ctx, 'sync-create', 5, 900);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 64 * 1024);
+        const solved = sanitizeSolvedList(payload.solved);
+        const badges = sanitizeBadgesMap(payload.badges);
+        const code = generateSyncCode();
+        const codeHash = await hashSyncCode(normalizeSyncCode(code));
+        const nowIso = new Date().toISOString();
+
+        await env.DB.prepare(
+          'INSERT INTO progress_sync (code_hash, solved_json, badges_json, updated_at) VALUES (?, ?, ?, ?)'
+        )
+          .bind(codeHash, JSON.stringify(solved), JSON.stringify(badges), nowIso)
+          .run();
+
+        return json(
+          req,
+          { code, solvedCount: solved.length, badgeCount: Object.keys(badges).length, updatedAt: nowIso },
+          201
+        );
+      }
+
+      if (req.method === 'POST' && pathname === '/api/sync/push') {
+        const limited = await enforceRateLimit(env, req, ctx, 'sync-push', 20, 900);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 64 * 1024);
+        const norm = normalizeSyncCode(payload.code);
+        if (!norm) return json(req, { error: 'Invalid Sync Code format' }, 400);
+        const codeHash = await hashSyncCode(norm);
+        const row = await env.DB.prepare('SELECT code_hash FROM progress_sync WHERE code_hash = ?')
+          .bind(codeHash)
+          .first<{ code_hash: string }>();
+        if (!row) return json(req, { error: 'Sync Code not found — create one first' }, 404);
+
+        const solved = sanitizeSolvedList(payload.solved);
+        const badges = sanitizeBadgesMap(payload.badges);
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          'UPDATE progress_sync SET solved_json = ?, badges_json = ?, updated_at = ? WHERE code_hash = ?'
+        )
+          .bind(JSON.stringify(solved), JSON.stringify(badges), nowIso, codeHash)
+          .run();
+
+        return json(req, { ok: true, solvedCount: solved.length, badgeCount: Object.keys(badges).length, updatedAt: nowIso });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/sync/pull') {
+        const limited = await enforceRateLimit(env, req, ctx, 'sync-pull', 15, 900);
+        if (limited) return limited;
+
+        const payload = await readJsonLimited(req, 8 * 1024);
+        const norm = normalizeSyncCode(payload.code);
+        if (!norm) return json(req, { error: 'Invalid Sync Code format' }, 400);
+        const codeHash = await hashSyncCode(norm);
+        const row = await env.DB.prepare(
+          'SELECT solved_json, badges_json, updated_at FROM progress_sync WHERE code_hash = ?'
+        )
+          .bind(codeHash)
+          .first<{ solved_json: string; badges_json: string; updated_at: string }>();
+        if (!row) return json(req, { error: 'Sync Code not found' }, 404);
+
+        let solved: string[] = [];
+        let badges: Record<string, string> = {};
+        try { solved = JSON.parse(row.solved_json || '[]'); } catch {}
+        try { badges = JSON.parse(row.badges_json || '{}'); } catch {}
+        return json(req, { solved, badges, updatedAt: row.updated_at });
       }
 
       return json(req, { error: 'Not found' }, 404);
