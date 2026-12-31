@@ -250,13 +250,13 @@ async function main() {
     {
       out: path.join(OG_DIR, 'playbooks.png'),
       data: {
-        title: 'Playbooks & 1-Click Security Cheatsheet Hub',
-        subtitle: `${playbooksCount} Field Manuals across AI Security, Web/API, Cloud/K8s, Binary/RE, DFIR & Crypto`,
+        title: 'Playbooks & Security Field Guides',
+        subtitle: `${playbooksCount} Deep Guides across AI Security, Web/API, Cloud/K8s, Binary/RE, DFIR & Crypto`,
         category: 'Playbooks',
         difficulty: 'Intermediate',
         series: 'FIELD MANUAL',
         date: `${playbooksCount} GUIDES`,
-        tags: ['ai-security', 'kubernetes', 'dfir', 'cheatsheets'],
+        tags: ['ai-security', 'kubernetes', 'dfir', 'playbooks'],
       },
     },
     {

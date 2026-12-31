@@ -1,7 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { getPublishedPosts, formatDate } from '../lib/posts';
-import { CHEATSHEET_PACKS } from '../data/cheatsheets';
 
 const allPosts = await getPublishedPosts();
 const playbooks = allPosts.filter((p) => p.data.category === 'Playbooks');
@@ -60,33 +59,27 @@ const domainCounts: Record<string, number> = { all: enrichedPlaybooks.length };
 for (const item of enrichedPlaybooks) {
   domainCounts[item.meta.domain] = (domainCounts[item.meta.domain] || 0) + 1;
 }
-
-const totalSnippets = CHEATSHEET_PACKS.reduce((s, p) => s + p.items.length, 0);
 ---
 
 <BaseLayout
-  title="Playbooks & Field Manual"
-  description="Hands-on cybersecurity playbooks, 1-click defensive cheatsheets, and engineering checklists."
+  title="Playbooks & Guides"
+  description="Hands-on cybersecurity playbooks, defensive architectures, and CTF engineering methodologies."
   ogImage="/og/playbooks.png"
 >
   <!-- Field Manual Hero Header -->
   <section class="pb-hub-hero holo-card animate-in">
     <div class="pb-hub-head">
       <div>
-        <span class="pb-hub-kicker">✦ SECURITY FIELD MANUAL &amp; CHEATSHEET HUB</span>
-        <h1 class="post-title" style="margin: 0.25rem 0 0.35rem;">Playbooks &amp; Quick Cheatsheets</h1>
+        <span class="pb-hub-kicker">✦ SECURITY FIELD MANUAL</span>
+        <h1 class="post-title" style="margin: 0.25rem 0 0.35rem;">Playbooks &amp; Guides</h1>
         <p class="pb-hub-sub">
-          Practical defensive guides, CTF methodologies, and copy-ready commands built for daily security engineering.
+          Deep hands-on engineering guides, threat models, and defensive checklists across AI, Web, Cloud, Binary, and DFIR.
         </p>
       </div>
       <div class="pb-hub-kpis">
         <div class="dossier-cell">
           <span class="dossier-k">PLAYBOOKS</span>
           <span class="dossier-v cyan">{playbooks.length}</span>
-        </div>
-        <div class="dossier-cell">
-          <span class="dossier-k">SNIPPETS</span>
-          <span class="dossier-v gold">{totalSnippets}</span>
         </div>
         <div class="dossier-cell">
           <span class="dossier-k">DOMAINS</span>
@@ -96,73 +89,8 @@ const totalSnippets = CHEATSHEET_PACKS.reduce((s, p) => s + p.items.length, 0);
     </div>
   </section>
 
-  <!-- 1-Click Quick Reference Cheatsheet Hub -->
-  <section class="cs-hub animate-in" id="cheatsheet-hub" style="--delay: 30ms;">
-    <div class="cs-hub-top">
-      <div class="cs-hub-title-wrap">
-        <h2 class="cs-hub-title">⚡ Quick Cheatsheets (1-Click Copy)</h2>
-        <span class="cs-hub-hint">Lab-safe audit &amp; triage reference commands</span>
-      </div>
-      <div class="cs-hub-ctrls">
-        <input
-          type="search"
-          id="cs-filter-input"
-          class="cs-filter-input"
-          placeholder="Filter commands (e.g. jwt, vol, nmap)…"
-          aria-label="Filter cheatsheet commands"
-        />
-        <button type="button" class="hdr-btn cs-toggle-btn" id="cs-collapse-btn" aria-expanded="true">
-          ▾ Collapse
-        </button>
-      </div>
-    </div>
-
-    <div class="cs-body" id="cs-body">
-      <div class="cs-pack-tabs" id="cs-pack-tabs" role="tablist" aria-label="Cheatsheet categories">
-        {CHEATSHEET_PACKS.map((pack, idx) => (
-          <button
-            type="button"
-            class:list={['cs-pack-tab', idx === 0 && 'active']}
-            data-cs-pack={pack.id}
-            style={`--cs-accent:${pack.accent};`}
-            role="tab"
-            aria-selected={idx === 0 ? 'true' : 'false'}
-          >
-            <span>{pack.icon}</span>
-            <span>{pack.label}</span>
-          </button>
-        ))}
-      </div>
-
-      <div class="cs-grid" id="cs-grid">
-        {CHEATSHEET_PACKS.map((pack, pIdx) =>
-          pack.items.map((item) => (
-            <div
-              class="cs-card"
-              data-cs-owner={pack.id}
-              data-cs-hay={`${pack.label} ${item.title} ${item.badge} ${item.cmd} ${item.note}`.toLowerCase()}
-              style={`--cs-accent:${pack.accent};`}
-              hidden={pIdx !== 0}
-            >
-              <div class="cs-card-head">
-                <span class="cs-badge">{item.badge}</span>
-                <strong class="cs-card-title">{item.title}</strong>
-                <button type="button" class="cs-copy-btn" data-copy-cmd={item.cmd} title="Copy command to clipboard">
-                  📋 Copy
-                </button>
-              </div>
-              <pre class="cs-cmd"><code>{item.cmd}</code></pre>
-              <p class="cs-note">{item.note}</p>
-            </div>
-          ))
-        )}
-      </div>
-      <div class="cs-empty" id="cs-empty" hidden>No matching cheatsheet commands found.</div>
-    </div>
-  </section>
-
   <!-- Playbooks Filter Toolbar -->
-  <section class="pb-filter-shell animate-in" style="--delay: 55ms;">
+  <section class="pb-filter-shell animate-in" style="--delay: 40ms;">
     <div class="pb-filter-top">
       <div class="pb-domain-tabs" id="pb-domain-tabs" role="tablist" aria-label="Filter playbooks by domain">
         {DOMAIN_TABS.map((tab, idx) => (
@@ -239,96 +167,6 @@ const totalSnippets = CHEATSHEET_PACKS.reduce((s, p) => s + p.items.length, 0);
         if (!grid || grid.dataset.bound) return;
         grid.dataset.bound = '1';
 
-        /* ---- 1. Quick Cheatsheet Hub ---- */
-        const csTabs = Array.from(document.querySelectorAll('#cs-pack-tabs .cs-pack-tab'));
-        const csCards = Array.from(document.querySelectorAll('#cs-grid .cs-card'));
-        const csFilter = document.getElementById('cs-filter-input');
-        const csEmpty = document.getElementById('cs-empty');
-        const csBody = document.getElementById('cs-body');
-        const csCollapseBtn = document.getElementById('cs-collapse-btn');
-        let activeCsPack = csTabs[0]?.getAttribute('data-cs-pack') || 'linux';
-
-        function applyCheatsheetFilter() {
-          const q = (csFilter?.value || '').trim().toLowerCase();
-          let shown = 0;
-          csCards.forEach((card) => {
-            const owner = card.getAttribute('data-cs-owner');
-            const hay = card.getAttribute('data-cs-hay') || '';
-            const match = q ? hay.includes(q) : owner === activeCsPack;
-            card.hidden = !match;
-            if (match) shown++;
-          });
-          if (csEmpty) csEmpty.hidden = shown > 0;
-        }
-
-        csTabs.forEach((tab) => {
-          tab.addEventListener('click', () => {
-            activeCsPack = tab.getAttribute('data-cs-pack') || 'linux';
-            csTabs.forEach((t) => {
-              const on = t === tab;
-              t.classList.toggle('active', on);
-              t.setAttribute('aria-selected', String(on));
-            });
-            if (csFilter && csFilter.value) csFilter.value = '';
-            applyCheatsheetFilter();
-            window.suiseiSfx?.play('tab');
-          });
-        });
-
-        csFilter?.addEventListener('input', applyCheatsheetFilter);
-
-        csCollapseBtn?.addEventListener('click', () => {
-          if (!csBody) return;
-          const nextHidden = !csBody.hidden;
-          csBody.hidden = nextHidden;
-          csCollapseBtn.setAttribute('aria-expanded', String(!nextHidden));
-          csCollapseBtn.textContent = nextHidden ? '▸ Expand' : '▾ Collapse';
-          window.suiseiSfx?.play('tab');
-        });
-
-        async function copyTextSafe(text) {
-          try {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              await navigator.clipboard.writeText(text);
-              return true;
-            }
-          } catch {}
-          try {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.setAttribute('readonly', '');
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            ta.style.pointerEvents = 'none';
-            document.body.appendChild(ta);
-            ta.select();
-            const ok = document.execCommand('copy');
-            ta.remove();
-            return ok;
-          } catch {
-            return false;
-          }
-        }
-
-        document.querySelectorAll('#cs-grid .cs-copy-btn').forEach((btn) => {
-          btn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const cmd = btn.getAttribute('data-copy-cmd') || '';
-            const copied = await copyTextSafe(cmd);
-            if (!copied) return;
-            btn.textContent = '✓ Copied!';
-            btn.classList.add('copied');
-            window.suiseiSfx?.play('pop');
-            window.burstSparklesAt?.(e.clientX, e.clientY, 10);
-            clearTimeout(btn._cpTimer);
-            btn._cpTimer = setTimeout(() => {
-              btn.textContent = '📋 Copy';
-              btn.classList.remove('copied');
-            }, 1500);
-          });
-        });
-
-        /* ---- 2. Playbooks Domain + Level + Text Filter ---- */
         const domTabs = Array.from(document.querySelectorAll('#pb-domain-tabs .pb-dom-tab'));
         const cards = Array.from(grid.querySelectorAll('.playbook-item'));
         const levelSel = document.getElementById('pb-level-select');
