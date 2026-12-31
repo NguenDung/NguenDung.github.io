@@ -899,7 +899,7 @@
         incBtn.addEventListener('click', () => applyScale(scale + 7));
       }
 
-      // 7b. Upgraded Code Blocks: Line Numbers, Wrap, Collapse (>14L) & Send to CTF Toolbox!
+      // 7b. Upgraded IDE-Chrome Code Blocks: Line Numbers, Wrap, Collapse (>14L) & Send to CTF Toolbox!
       prose.querySelectorAll('pre').forEach((pre) => {
         if (pre.dataset.wrapEnhanced) return;
         pre.dataset.wrapEnhanced = '1';
@@ -908,48 +908,72 @@
         const rawText = (code.textContent || '').replace(/\n$/, '');
         const lines = rawText.split('\n').length;
 
+        let actions = pre.querySelector('.code-chrome-actions');
+        if (!actions) {
+          const chrome = document.createElement('div');
+          chrome.className = 'code-chrome';
+          const left = document.createElement('div');
+          left.className = 'code-chrome-left';
+          left.innerHTML = '<span class="cc-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+          const lang = (pre.getAttribute('data-language') || '').trim();
+          const badge = document.createElement('span');
+          badge.className = 'code-lang-badge';
+          badge.textContent = lang && lang !== 'plaintext' ? lang : 'code';
+          left.appendChild(badge);
+          actions = document.createElement('div');
+          actions.className = 'code-chrome-actions';
+          chrome.appendChild(left);
+          chrome.appendChild(actions);
+          pre.prepend(chrome);
+        }
+        const copyBtn = actions.querySelector('.code-copy-btn');
+        const insertAction = (el) => {
+          if (copyBtn) actions.insertBefore(el, copyBtn);
+          else actions.appendChild(el);
+        };
+
+        // Collapsible drawer for long exploit scripts / logs (>= 14 lines)
+        if (lines >= 14) {
+          const colBtn = document.createElement('button');
+          colBtn.type = 'button';
+          colBtn.className = 'code-action-btn code-collapse-btn';
+          colBtn.textContent = `▾ Collapse`;
+          colBtn.title = 'Collapse or expand long code block';
+          colBtn.addEventListener('click', () => {
+            const collapsed = pre.classList.toggle('is-collapsed');
+            colBtn.textContent = collapsed ? `▸ Expand (${lines}L)` : `▾ Collapse`;
+            window.suiseiSfx?.play('tab');
+          });
+          insertAction(colBtn);
+        }
+
         if (lines >= 2) {
           if (code.querySelector('.line')) pre.classList.add('has-line-nums');
           const wrapBtn = document.createElement('button');
           wrapBtn.type = 'button';
-          wrapBtn.className = 'code-wrap-btn';
+          wrapBtn.className = 'code-action-btn code-wrap-btn';
           wrapBtn.textContent = 'Wrap';
           wrapBtn.title = 'Toggle soft word wrap';
           wrapBtn.addEventListener('click', () => {
             const wrapped = pre.classList.toggle('is-wrapped');
             wrapBtn.textContent = wrapped ? 'Unwrap' : 'Wrap';
+            wrapBtn.classList.toggle('is-active', wrapped);
             window.suiseiSfx?.play('pop');
           });
-          pre.appendChild(wrapBtn);
+          insertAction(wrapBtn);
         }
 
         // Send selected snippet (or detected JWT/Base64/Hex/code) straight to CTF Toolbox!
         const tbBtn = document.createElement('button');
         tbBtn.type = 'button';
-        tbBtn.className = 'code-tb-btn';
-        if (lines < 2) tbBtn.style.right = '4.9rem';
+        tbBtn.className = 'code-action-btn code-tb-btn';
         tbBtn.textContent = '🧰';
         tbBtn.title = 'Send snippet or selection to CTF Toolbox (Alt+T)';
         tbBtn.addEventListener('click', () => {
           const sel = window.getSelection?.()?.toString?.().trim();
           window.openCtfToolboxWithText?.(sel || rawText);
         });
-        pre.appendChild(tbBtn);
-
-        // Collapsible drawer for long exploit scripts / logs (>= 14 lines)
-        if (lines >= 14) {
-          const colBtn = document.createElement('button');
-          colBtn.type = 'button';
-          colBtn.className = 'code-collapse-btn';
-          colBtn.textContent = `▾ ${lines}L`;
-          colBtn.title = 'Collapse or expand long code block';
-          colBtn.addEventListener('click', () => {
-            const collapsed = pre.classList.toggle('is-collapsed');
-            colBtn.textContent = collapsed ? `▸ Expand (${lines}L)` : `▾ ${lines}L`;
-            window.suiseiSfx?.play('tab');
-          });
-          pre.appendChild(colBtn);
-        }
+        insertAction(tbBtn);
       });
     }
 

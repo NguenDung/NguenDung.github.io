@@ -70,6 +70,13 @@ export const SUISEI_OUTFITS: SuiseiOutfit[] = [
 
 export const VINYL_ALBUMS: VinylAlbum[] = [
   {
+    album: 'Because I Am...',
+    era: 'Major Debut Single · 2026',
+    track: 'Because I Am...',
+    vid: 'vPuFd6XJcM4',
+    accent: '#22d3ee',
+  },
+  {
     album: 'SHINSEI MOKUROKU',
     era: '3rd Album · 2025',
     track: 'AWAKE',
@@ -96,6 +103,13 @@ export const VINYL_ALBUMS: VinylAlbum[] = [
     track: 'SOS',
     vid: 'gjQugctqXt0',
     accent: '#a78bfa',
+  },
+  {
+    album: 'THE FIRST TAKE',
+    era: 'Historic VTuber First · 2023',
+    track: 'Stellar Stellar (TFT)',
+    vid: 'AAsRtnbDs-0',
+    accent: '#34d399',
   },
 ];
 

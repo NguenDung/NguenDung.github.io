@@ -64,29 +64,41 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
   ogImage={`/og/posts/${post.data.slug}.png`}
   showProgress={true}
 >
-  <article>
-    <div class="post-crumb">
-      <a href="/">Home</a> /{' '}
-      {post.data.category === 'Playbooks' ? (
-        <a href="/playbooks/">Playbooks</a>
-      ) : seriesMeta ? (
-        <>
-          <a href="/series/">Series</a> /{' '}
-          <a href={`/series/${seriesMeta.id}/`}>{seriesMeta.name}</a>
-        </>
-      ) : (
-        <span>{post.data.category}</span>
-      )}
-    </div>
-
+  <article class="post-article">
     <header class="post-header">
+      <div class="post-eyebrow-row">
+        <nav class="post-crumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          {post.data.category === 'Playbooks' ? (
+            <a href="/playbooks/">Playbooks</a>
+          ) : seriesMeta ? (
+            <>
+              <a href="/series/">Series</a>
+              <span class="crumb-sep" aria-hidden="true">/</span>
+              <a href={`/series/${seriesMeta.id}/`}>{seriesMeta.name}</a>
+            </>
+          ) : (
+            <span>{post.data.category}</span>
+          )}
+        </nav>
+
+        <div class="post-info-badges">
+          {post.data.pinned && <span class="pin-badge">📌 Pinned · 2050</span>}
+          <span class:list={['row-diff-pill', `diff-${post.data.difficulty.toLowerCase()}`]}>{post.data.difficulty}</span>
+          <span class="post-date-label">{formatDate(post.data.pubDate)}</span>
+          <span class="reading-time">{post.data.readingTime} min read</span>
+        </div>
+      </div>
+
       <h1 class="post-title">{post.data.title}</h1>
 
-      <div class="post-meta-bar">
-        {post.data.pinned && <span class="pin-badge">📌 Pinned · 2050</span>}
-        <span>Published {formatDate(post.data.pubDate)}</span>
-        <span class="reading-time">{post.data.readingTime} min read</span>
-        <div class="post-utility-pills">
+      {post.data.description && (
+        <p class="post-lead-callout">{post.data.description}</p>
+      )}
+
+      <div class="post-toolbar">
+        <div class="post-toolbar-left">
           {!post.data.pinned && !post.data.isSeriesIndex && (
             <button
               type="button"
@@ -109,19 +121,38 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
           >
             ☆ Save
           </button>
-          <button type="button" class="post-tool-btn" id="post-toolbox-btn" title="Open CTF Swiss-Army Toolbox (Alt+T)">🧰</button>
-          <button type="button" class="post-tool-btn" id="prose-font-dec" aria-label="Decrease font size" title="Smaller text">A-</button>
-          <button type="button" class="post-tool-btn" id="prose-font-inc" aria-label="Increase font size" title="Larger text">A+</button>
+          <button
+            type="button"
+            class="post-focus-btn"
+            id="post-focus-btn"
+            aria-pressed="false"
+            title="Toggle distraction-free Focus Reading mode"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+            </svg>
+            <span>Focus</span>
+          </button>
         </div>
-        {post.data.tags.map((tag) => (
-          <a class="tag" href={`/tag/${tag}/`}>{tag}</a>
-        ))}
+
+        <div class="post-toolbar-right">
+          <button type="button" class="post-tool-btn" id="post-toolbox-btn" title="Open CTF Swiss-Army Toolbox (Alt+T)">
+            🧰 Toolbox
+          </button>
+          <div class="font-stepper" role="group" aria-label="Reading text size">
+            <button type="button" class="post-tool-btn" id="prose-font-dec" aria-label="Decrease font size" title="Smaller text">A-</button>
+            <button type="button" class="post-tool-btn" id="prose-font-inc" aria-label="Increase font size" title="Larger text">A+</button>
+          </div>
+        </div>
       </div>
 
-      {post.data.description && (
-        <p class="post-description-typed" id="animated-post-description" data-text={post.data.description}>
-          {post.data.description}
-        </p>
+      {post.data.tags.length > 0 && (
+        <div class="post-tag-strip" aria-label="Article tags">
+          {post.data.tags.map((tag) => (
+            <a class="tag" href={`/tag/${tag}/`}>#{tag}</a>
+          ))}
+        </div>
       )}
     </header>
 
@@ -151,6 +182,9 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
             <span class="stoc-count" id="sticky-toc-count">1 / {tocHeadings.length}</span>
             <span class="stoc-caret" aria-hidden="true">▾</span>
           </button>
+          <div class="stoc-prog-track" aria-hidden="true">
+            <span class="stoc-prog-fill" id="sticky-toc-prog"></span>
+          </div>
         </div>
         <nav class="sticky-toc-drawer" id="sticky-toc-drawer" aria-label="Table of Contents" hidden>
           <ul class="sticky-toc-list">
@@ -206,23 +240,33 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
 
   <script is:inline>
     (() => {
-      function runTypewriter() {
-        const el = document.getElementById('animated-post-description');
-        if (!el || el.dataset.typed) return;
-        el.dataset.typed = '1';
-        const text = el.getAttribute('data-text') || '';
-        if (!text || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        el.textContent = '';
-        let i = 0;
-        const step = () => {
-          if (!el.isConnected) return;
-          if (i < text.length) {
-            el.textContent += text.charAt(i++);
-            setTimeout(step, 24);
-          }
-        };
-        step();
+      const FOCUS_KEY = 'sui-focus-read-v1';
+
+      function syncFocusRead() {
+        const btn = document.getElementById('post-focus-btn');
+        if (!btn) {
+          document.body.classList.remove('is-focus-read');
+          return;
+        }
+        let active = false;
+        try { active = sessionStorage.getItem(FOCUS_KEY) === '1'; } catch {}
+        document.body.classList.toggle('is-focus-read', active);
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+
+        if (!btn.dataset.bound) {
+          btn.dataset.bound = '1';
+          btn.addEventListener('click', () => {
+            const next = !document.body.classList.contains('is-focus-read');
+            document.body.classList.toggle('is-focus-read', next);
+            btn.classList.toggle('is-active', next);
+            btn.setAttribute('aria-pressed', String(next));
+            try { sessionStorage.setItem(FOCUS_KEY, next ? '1' : '0'); } catch {}
+            window.suiseiSfx?.play?.(next ? 'tab' : 'pop');
+          });
+        }
       }
+
       function initStickyToc() {
         const wrap = document.getElementById('sticky-toc-wrap');
         if (!wrap || wrap.dataset.bound) return;
@@ -232,6 +276,7 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
         const drawer = document.getElementById('sticky-toc-drawer');
         const curEl = document.getElementById('sticky-toc-current');
         const cntEl = document.getElementById('sticky-toc-count');
+        const progEl = document.getElementById('sticky-toc-prog');
         const links = Array.from(wrap.querySelectorAll('a[data-toc-slug]'));
         const total = links.length;
         if (!total) return;
@@ -258,10 +303,13 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
         });
 
         const headingEls = links
-          .map((a) => ({ a, el: document.getElementById(a.getAttribute('data-toc-slug') || '') }))
+          .map((a) => ({ a, slug: a.getAttribute('data-toc-slug') || '', el: document.getElementById(a.getAttribute('data-toc-slug') || '') }))
           .filter((x) => x.el);
 
+        let lastActiveSlug = '';
         function markActive(slug) {
+          if (!slug || slug === lastActiveSlug) return;
+          lastActiveSlug = slug;
           let activeItem = null;
           links.forEach((a) => {
             const match = a.getAttribute('data-toc-slug') === slug;
@@ -274,29 +322,55 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
           }
         }
 
-        if (headingEls.length && 'IntersectionObserver' in window) {
-          const io = new IntersectionObserver(
-            (entries) => {
-              const visible = entries
-                .filter((en) => en.isIntersecting)
-                .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-              if (visible[0]?.target?.id) markActive(visible[0].target.id);
-            },
-            { rootMargin: '-8% 0px -74% 0px', threshold: 0 }
-          );
-          headingEls.forEach((h) => io.observe(h.el));
+        function updateOnScroll() {
+          if (!wrap.isConnected) return;
+          // Scroll-position active section tracking (never gets stuck on tall code blocks!)
+          const threshold = 128;
+          let current = headingEls[0]?.slug || '';
+          for (let i = 0; i < headingEls.length; i++) {
+            const top = headingEls[i].el.getBoundingClientRect().top;
+            if (top <= threshold) {
+              current = headingEls[i].slug;
+            } else {
+              break;
+            }
+          }
+          markActive(current);
+
+          if (progEl) {
+            const article = document.querySelector('.prose');
+            if (article) {
+              const rect = article.getBoundingClientRect();
+              const totalScrollable = Math.max(1, article.offsetHeight - window.innerHeight * 0.6);
+              const pct = Math.max(0, Math.min(100, ((-rect.top + 80) / totalScrollable) * 100));
+              progEl.style.width = `${pct.toFixed(1)}%`;
+            }
+          }
         }
-        markActive(headingEls[0]?.el?.id || links[0]?.getAttribute('data-toc-slug') || '');
+
+        let rafPending = false;
+        const onScroll = () => {
+          if (rafPending) return;
+          rafPending = true;
+          requestAnimationFrame(() => {
+            rafPending = false;
+            updateOnScroll();
+          });
+        };
+
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', onScroll, { passive: true });
+        updateOnScroll();
       }
 
-      if (!window.__suiTypewriterBound) {
-        window.__suiTypewriterBound = true;
+      if (!window.__suiPostReaderBound) {
+        window.__suiPostReaderBound = true;
         document.addEventListener('astro:page-load', () => {
-          runTypewriter();
+          syncFocusRead();
           initStickyToc();
         });
       }
-      runTypewriter();
+      syncFocusRead();
       initStickyToc();
     })();
   </script>

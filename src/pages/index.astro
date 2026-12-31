@@ -46,7 +46,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
 ---
 
 <BaseLayout>
-  <!-- Upgraded Luxury Welcome Concert-Pass Modal -->
+  <!-- Upgraded Luxury Holographic Budokan Concert-Pass Welcome Modal -->
   <Fragment slot="before-shell">
     <div id="welcome-overlay"></div>
     <div id="welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-heading">
@@ -59,8 +59,10 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
       <div class="particle-container" id="welcome-particles" aria-hidden="true"></div>
       <div class="welcome-card">
         <div class="welcome-visual-col">
+          <span class="welcome-pass-tag" aria-hidden="true">VIP PASS · GEN 0</span>
           <div class="welcome-stage-wrap" id="welcome-suisei-tap" role="button" tabindex="0" title="Tap Sui-chan!">
             <div class="welcome-stage-halo" aria-hidden="true"></div>
+            <div class="welcome-stage-orbit" aria-hidden="true"></div>
             <img
               src="https://hololive.hololivepro.com/wp-content/uploads/2020/06/Hoshimachi-Suisei_pr-img_02.png"
               alt="Hoshimachi Suisei"
@@ -76,9 +78,18 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
         </div>
 
         <div class="welcome-copy-col">
-          <h1 id="welcome-heading">Welcome</h1>
-          <p class="welcome-lead">I'm <strong>SuiiKawaii</strong> — CTF player &amp; Hoshiyomi ☄️</p>
-          <p class="welcome-oshi-line">🌠 <strong>Hoshimachi Suisei is my lovely oshi — don't forget to sub her channel!!</strong></p>
+          <span class="welcome-eyebrow">✦ HOSHIYOMI ARCHIVE · 2023–2026</span>
+          <h1 id="welcome-heading">Welcome to SuiiKawaii</h1>
+          <p class="welcome-lead">CTF player, security researcher &amp; devoted <strong>Hoshiyomi</strong> ☄️</p>
+          <p class="welcome-oshi-line">🌠 <strong>Hoshimachi Suisei is my oshi — sub to her channel!!</strong></p>
+
+          <div class="welcome-stats-strip" aria-label="Blog overview">
+            <span><b>{allPosts.length}</b> Deep Posts</span>
+            <span class="ws-sep" aria-hidden="true">·</span>
+            <span><b>{seriesStats.length}</b> CTF Tracks</span>
+            <span class="ws-sep" aria-hidden="true">·</span>
+            <span><b>{totalTracks}</b> Suisei Songs</span>
+          </div>
 
           <div class="welcome-link-group">
             <span class="wlg-label">CTF &amp; Code</span>
@@ -93,7 +104,7 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             <span class="wlg-label">Socials</span>
             <ul class="welcome-links wl-socials">
               <li><a href="https://x.com/suii_kawaii" target="_blank" rel="noopener noreferrer">𝕏</a></li>
-              <li><a href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+              <li><a href="https://www.instagram.com/suii_kawaii/" target="_blank" rel="noopener noreferrer">IG</a></li>
               <li><a href="https://www.threads.com/@suii_kawaii" target="_blank" rel="noopener noreferrer">Threads</a></li>
               <li><a href="https://www.facebook.com/SuiiKawaii" target="_blank" rel="noopener noreferrer">Facebook</a></li>
               <li><a href="https://www.tiktok.com/@suii_kawaii?lang=en" target="_blank" rel="noopener noreferrer">TikTok</a></li>
@@ -102,8 +113,12 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
 
           <div class="welcome-cta-row">
             <button type="button" class="welcome-enter-btn" id="welcome-enter-btn">
-              Enter ☄️
+              Enter Archive ☄️
             </button>
+            <a class="welcome-shrine-btn" href="/oshi/">
+              ✦ Visit Shrine
+            </a>
+            <span class="welcome-esc-hint" aria-hidden="true">Esc</span>
           </div>
         </div>
         <audio id="welcome-audio" src="/assets/audio/welcome.mp3" preload="none"></audio>
@@ -278,14 +293,14 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
   <section class="section-block animate-in" style="--delay: 75ms;">
     <div class="section-header">
       <h2>Tracks</h2>
-      <div class="track-header-right">
-        <div class="platform-tabs" id="track-platform-tabs" role="tablist" aria-label="Filter tracks by platform">
-          <button type="button" class="pf-tab active" data-pf="all">All ({seriesStats.length})</button>
-          {trackPlatforms.map((pf) => (
-            <button type="button" class="pf-tab" data-pf={pf}>{pf}</button>
-          ))}
-        </div>
-        <a class="section-more" href="/series/">All →</a>
+      <a class="section-more" href="/series/">All {seriesStats.length} →</a>
+    </div>
+    <div class="platform-tabs-bar">
+      <div class="platform-tabs" id="track-platform-tabs" role="tablist" aria-label="Filter tracks by platform">
+        <button type="button" class="pf-tab active" data-pf="all">All ({seriesStats.length})</button>
+        {trackPlatforms.map((pf) => (
+          <button type="button" class="pf-tab" data-pf={pf}>{pf}</button>
+        ))}
       </div>
     </div>
     <div class="series-track-grid" id="series-track-grid">
@@ -387,9 +402,14 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
               </div>
               <div class="post-meta">
                 <span class:list={['row-diff-pill', `diff-${post.data.difficulty.toLowerCase()}`]}>{post.data.difficulty}</span>
-                {post.data.tags.map((tag) => (
+                {post.data.tags.slice(0, 4).map((tag) => (
                   <a class="tag" href={`/tag/${tag}/`}>#{tag}</a>
                 ))}
+                {post.data.tags.length > 4 && (
+                  <span class="tag-more" title={post.data.tags.slice(4).map((t) => `#${t}`).join(' ')}>
+                    +{post.data.tags.length - 4}
+                  </span>
+                )}
               </div>
             </div>
             <div class="post-row-aside">
@@ -628,6 +648,9 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
           });
           closeBtn?.addEventListener('click', closeWelcome);
           overlay?.addEventListener('click', closeWelcome);
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && modal?.classList.contains('active')) closeWelcome();
+          });
         }
 
         /* ---- 2. Interactive Hoshimachi Suisei Stage + Lounge Tabs + Omikuji ---- */
