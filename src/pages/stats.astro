@@ -236,7 +236,7 @@ const statsBootJson = safeJsonForHtml({
         if (!canvas || canvas.dataset.bound) return;
         canvas.dataset.bound = '1';
 
-        let boot = { totalPosts: 1000, solvableTotal: 985, seriesCount: 24, domains: [], yearTotals: [] };
+        let boot = { totalPosts: 500, solvableTotal: 485, seriesCount: 24, domains: [], yearTotals: [] };
         try {
           boot = JSON.parse(document.getElementById('stats-boot-data')?.textContent || '{}');
         } catch {}

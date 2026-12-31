@@ -215,6 +215,7 @@ async function main() {
 
   const postsRaw = await fs.readFile(SEARCH_JSON, 'utf8');
   const posts = JSON.parse(postsRaw);
+  const playbooksCount = posts.filter((p) => p.category === 'Playbooks').length;
 
   // Pre-resize local chibi mascot once in memory for fast compositing across all 1,007 cards!
   let chibiComposite = null;
@@ -250,11 +251,11 @@ async function main() {
       out: path.join(OG_DIR, 'playbooks.png'),
       data: {
         title: 'Playbooks & 1-Click Security Cheatsheet Hub',
-        subtitle: '97 Field Manuals across AI Security, Web/API, Cloud/K8s, Binary/RE, DFIR & Crypto',
+        subtitle: `${playbooksCount} Field Manuals across AI Security, Web/API, Cloud/K8s, Binary/RE, DFIR & Crypto`,
         category: 'Playbooks',
         difficulty: 'Intermediate',
         series: 'FIELD MANUAL',
-        date: '97 GUIDES',
+        date: `${playbooksCount} GUIDES`,
         tags: ['ai-security', 'kubernetes', 'dfir', 'cheatsheets'],
       },
     },
@@ -277,7 +278,7 @@ async function main() {
         subtitle: '2023–2026 Contribution Heatmap, Live 6-Domain Mastery Radar & PNG Card Studio',
         category: 'Stats',
         difficulty: 'Intermediate',
-        series: '1000 POSTS',
+        series: `${posts.length} POSTS`,
         date: 'LIVE D1 SYNC',
         tags: ['heatmap', 'radar', 'ctf-stats', 'profile-card'],
       },
@@ -298,11 +299,11 @@ async function main() {
       out: path.join(OG_DIR, 'tags.png'),
       data: {
         title: 'Standardized Security & CTF Tag Directory',
-        subtitle: 'Browse 1,000 technical write-ups and playbooks by vulnerability class & tooling',
+        subtitle: `Browse ${posts.length} deep technical write-ups and playbooks by vulnerability class & tooling`,
         category: 'Linux',
         difficulty: 'Beginner',
         series: 'TAXONOMY',
-        date: '1000 POSTS',
+        date: `${posts.length} POSTS`,
         tags: ['web', 'pwn', 'crypto', 'forensics'],
       },
     },

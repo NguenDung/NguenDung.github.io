@@ -1,69 +1,115 @@
 ---
 title: "HTB — Fuse: Hardening Print Spooler & SeLoadDriverPrivilege Audits"
 description: "Disabling Print Spooler on servers and enforcing password expiration hygiene — practical walkthrough, root-cause analysis, and defensive engineering checklist."
-pubDate: "2023-10-28"
+pubDate: "2023-11-11"
 slug: "htb-fuse-printer-spooler-and-password-rotation"
 category: "Linux"
 series: "hackthebox"
-seriesOrder: 49
+seriesOrder: 23
 difficulty: "Intermediate"
 tags: ["hackthebox", "active-directory", "priv-esc", "blue-team"]
 officialUrl: "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3"
 featured: false
 comments: true
-readingTime: 6
+readingTime: 4
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this note we break down **HTB — Fuse: Hardening Print Spooler & SeLoadDriverPrivilege Audits**, focusing on **Disabling Print Spooler on servers and enforcing password expiration hygiene** with reproducible verification steps and durable defensive takeaways.
+Konbanwa, **SuiiKawaii** here! ✨ **HTB — Fuse** is a classic Active Directory print-server assessment that connects two seemingly routine operational habits—publishing verbose printer queue logs and rotating predictable seasonal passwords—to one of Windows' highest-risk user rights: **`SeLoadDriverPrivilege`**. Here is how those trust gaps look during an audit and how to lock them down cleanly.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/advice/linux.gif)
 
----
+## Engagement Context: Print Infrastructure & AD Hygiene
 
-## 1. Overview & Security Context
-
-Disabling Print Spooler on servers and enforcing password expiration hygiene — practical walkthrough, root-cause analysis, and defensive engineering checklist.
-
-### Root Cause & Core Principle
-Security regressions in **Linux** challenges almost always trace back to implicit trust across a boundary — trusting client-supplied parameters, skipping canonicalization, reusing cryptographic nonces, or granting broader runtime privileges than required.
-
-| Field | Detail |
-|---|---|
-| **Core Focus** | Disabling Print Spooler on servers and enforcing password expiration hygiene |
-| **Difficulty** | Intermediate |
-| **Category** | Linux |
-| **Tags** | `#hackthebox` · `#active-directory` · `#priv-esc` · `#blue-team` |
+Enterprise print servers sit in an awkward trust zone: they serve unauthenticated or broad internal web queues (`PaperCut` / IPP status pages), hold AD service accounts with elevated group memberships such as **Print Operators**, and run the **Print Spooler (`Spooler`)** service with `SYSTEM` privileges. Fuse demonstrates how small leaks in print metadata cascade into domain host escalation when password policies and Windows privilege assignments are lax.
 
 ---
 
-## 2. Practical Reference & Verification
+## Auditing Print Queues & Password Expiration Workflows
 
-Use the clean reference snippet below to verify, test, or harden this behavior inside an authorized lab or audit environment:
+During initial reconnaissance from a Linux audit workstation, print-status web interfaces and anonymous RPC queries frequently expose user account names, workstation hostnames, and even document titles containing temporary onboarding strings or seasonal passwords. Furthermore, when an account's password is flagged `STATUS_PASSWORD_MUST_CHANGE`, administrators sometimes set a predictable initial password intending the user to change it on first logon—leaving a window where that stale default works via password-change flows (`smbpasswd`).
 
 ```bash
-# Linux least-privilege & service isolation verification commands
-systemd-analyze security my-service.service | tail -n 12
-find / -perm -4000 -type f 2>/dev/null | sort
-ss -tulpn
+# Checking AD password age & must-change status safely from a Linux audit host
+$ ldapsearch -x -H ldap://dc.fuse.local -D "audit@fuse.local" -W \
+    -b "DC=fuse,DC=local" "(objectClass=user)" sAMAccountName pwdLastSet userAccountControl
+
+# Sample output flag analysis:
+# pwdLastSet: 0          -> User must change password at next logon
+# userAccountControl: 512 -> NORMAL_ACCOUNT (password expires per domain policy)
 ```
 
-### Key Walkthrough Steps
-1. **Map the trust boundary:** Identify exactly where untrusted inputs, headers, tokens, binaries, or cloud events cross into privileged logic.
-2. **Verify reproducibly:** Script deterministic verification checks so fixes remain testable in CI and post-patch audits.
-3. **Harden structurally:** Replace brittle blocklists with architecture-level guarantees (strict schemas, AEAD, least privilege, and modern compiler mitigations).
+Two operational lessons jump out from this audit:
+- **Sanitize print job metadata:** Disable public/unauthenticated print-log portals (`http://<host>/printers` or PaperCut public logs) and avoid including user emails or document names in unauthenticated status views.
+- **Ban predictable seasonal rotation:** Forced 90-day rotation into patterns like `Fabricorp01` weakens security rather than strengthening it. Follow NIST SP 800-63B guidance: use long passphrases, screen against breached-password dictionaries, and reserve forced resets for suspected compromise.
 
 ---
 
-## 3. Defensive Checklist
+## Why `SeLoadDriverPrivilege` Is Equivalent to Kernel-Level Access
 
-- **Action:** Apply least privilege across IAM roles, Kubernetes RBAC, SUID binaries, and `sudoers` policies.
-- **Action:** Isolate workloads using non-root UIDs, dropped Linux capabilities, read-only roots, and seccomp-bpf.
-- **Action:** Replace static credentials and shell interpolation with short-lived OIDC identities and argument arrays.
+In Active Directory, members of the built-in **Print Operators** group automatically receive **`SeLoadDriverPrivilege`** so they can install printer drivers locally. On modern hosts, however, `SeLoadDriverPrivilege` allows the user to call `NtLoadDriver` against registry driver keys under `HKCU` (bypassing `HKLM` ACLs) to load *any* signed legacy driver—including third-party drivers known to contain arbitrary kernel read/write bugs (BYOVD, Bring Your Own Vulnerable Driver).
+
+Because kernel memory access equals `SYSTEM` control, `SeLoadDriverPrivilege` must be treated as equivalent to **Domain/Local Administrator** during privilege audits:
+
+```powershell
+# Audit which users/groups hold SeLoadDriverPrivilege on a host
+$tempCfg = "$env:TEMP\secpol_audit.cfg"
+secedit /export /cfg $tempCfg /quiet
+Select-String -Path $tempCfg -Pattern "SeLoadDriverPrivilege"
+Remove-Item $tempCfg -Force
+```
+
+If an audit returns `SeLoadDriverPrivilege = *S-1-5-32-544,*S-1-5-32-550` (`Administrators` and `Print Operators`), any compromised service account placed into `Print Operators` inherits kernel-driver loading rights across every server where that GPO applies.
 
 ---
 
-## Thanks for reading!
+## Server Hardening: Disabling Spooler & Auditing Driver Policies
 
-Until next time — **Otsumachi!!** 💙☄️✨
+Every server that does not physically manage shared printers—especially Domain Controllers, file servers, and jump hosts—should have the Print Spooler stopped and disabled to eliminate both local and remote RPC spooler attack surfaces:
 
-![Otsumachi](/assets/wink.gif)
+```powershell
+# Disable Print Spooler on non-print servers and verify HVCI / Vulnerable Driver Blocklist
+$spooler = Get-Service -Name Spooler -ErrorAction SilentlyContinue
+if ($spooler -and $spooler.Status -eq 'Running') {
+    Stop-Service -Name Spooler -Force
+}
+Set-Service -Name Spooler -StartupType Disabled
+
+# Verify Microsoft Vulnerable Driver Blocklist & Memory Integrity (HVCI)
+Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Config" `
+    -Name "VulnerableDriverBlocklistEnable" -ErrorAction SilentlyContinue
+Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\DeviceGuard |
+    Select-Object SecurityServicesRunning
+```
+
+At the Active Directory GPO level, explicitly overwrite `SeLoadDriverPrivilege` under **Computer Configuration -> Policies -> Windows Settings -> Security Settings -> Local Policies -> User Rights Assignment** so only `BUILTIN\Administrators` holds it, and move printer deployment to signed **Point and Print** packages restricted to administrators.
+
+---
+
+## Blue-Team Detection & Remediation Matrix
+
+Monitoring driver loads outside standard Windows directories catches abuse of `SeLoadDriverPrivilege` immediately in SIEM/EDR telemetry:
+
+```yaml
+title: Suspicious Kernel Driver Load Outside System32
+status: experimental
+logsource:
+  product: windows
+  category: driver_load
+detection:
+  selection:
+    EventID: 6
+  filter_standard:
+    ImageLoaded|startswith:
+      - 'C:\Windows\System32\drivers\'
+      - 'C:\Windows\System32\DriverStore\'
+  condition: selection and not filter_standard
+level: high
+```
+
+- **Disable `Spooler` via GPO** on all Domain Controllers and application servers.
+- **Audit `Print Operators` and `SeLoadDriverPrivilege`** regularly; never grant `Print Operators` to service accounts.
+- **Enable HVCI & the Microsoft Vulnerable Driver Blocklist** so legacy vulnerable drivers cannot be loaded even if an account holds `SeLoadDriverPrivilege`.
+
+Until next time — **Otsumachi!! 💙☄️✨**
+
+![Otsumachi](/assets/images/advice/suihi.gif)

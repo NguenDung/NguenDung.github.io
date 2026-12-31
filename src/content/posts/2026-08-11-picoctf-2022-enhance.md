@@ -1,93 +1,112 @@
 ---
 title: "picoCTF 2022 — Enhance!"
 description: "Forensics walkthrough for picoCTF 2022 Enhance!: inspecting raw SVG XML source code and extracting hidden flag fragments from <tspan> tags."
-pubDate: "2025-11-26"
+pubDate: "2026-01-13"
 slug: "picoctf-2022-enhance"
 category: "Forensics"
 series: "picoctf"
-seriesOrder: 12
+seriesOrder: 9
 difficulty: "Beginner"
 tags: ["picoctf", "forensics", "bash-cli", "recon", "automation", "xss"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 3
+readingTime: 4
 ---
 
 # picoCTF 2022 — Enhance!
 
-Halloo **SuiiKawaii** dessu!! Here's a classic "zoom in 10,000% like CSI — or just open it in a text editor!" forensics challenge: **picoCTF 2022 — Enhance!**
+Halloo **SuiiKawaii** here! 👋✨ Sometimes a forensics challenge looks like a Hollywood "zoom and enhance 10,000x" joke—until you remember how vector graphics are actually stored on disk! In **picoCTF 2022 — Enhance!**, we inspect `drawing.flag.svg` as structured XML rather than fighting microscopic font sizes inside a graphical image viewer.
 
-![Suisei Enhance](/assets/images/markdown/suii.gif)
-
-## Task
-
-> *"Download this image file and find the flag."*
-
-You download **`drawing.flag.svg`**. Viewing it in a browser shows a colorful geometric target — with a microscopic speck right in the center that's way too tiny to read visually.
+![Suisei Enhance](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
-## A little bit of Theory
+## Challenge Context & Initial Recon
 
-Unlike raster formats (PNG, JPEG), **SVG (Scalable Vector Graphics)** files are **plain-text XML documents** describing shapes, paths, and text elements (`<text>` and `<tspan>`).
+Downloading the challenge file gives us `drawing.flag.svg`. Opening it in a browser displays colorful concentric target rings with a tiny speck right in the center—rendered too small to read visually. Checking the file signature in the terminal immediately reveals why zooming is unnecessary:
 
-That means even if text is rendered at `font-size: 0.003px` or painted the same color as the background, the raw characters are sitting right there in plain UTF-8 text inside the `.svg` file!
+```bash
+$ file drawing.flag.svg
+drawing.flag.svg: SVG Scalable Vector Graphics image
+$ ls -lh drawing.flag.svg
+-rw-r--r-- 1 suii suii 2.3K Jan 13 09:05 drawing.flag.svg
+```
+
+Unlike raster formats such as PNG or JPEG (which store compressed pixel grids), an **SVG (Scalable Vector Graphics)** file is plain-text **XML** describing geometric paths, stylesheets, and `<text>` / `<tspan>` elements. Even when CSS sets `font-size: 0.003px`, `opacity: 0`, or places text outside the visible `viewBox`, the raw UTF-8 characters remain readable right inside the document source.
 
 ---
 
-## Solution
+## Inspecting the Raw SVG XML
 
-### 1. Inspect the SVG as plain text
-
-```bash
-file drawing.flag.svg
-# drawing.flag.svg: SVG Scalable Vector Graphics image
-
-grep -n "<tspan" drawing.flag.svg
-```
-
-Output shows tiny `<tspan>` elements holding pieces of the flag with extra spaces between characters:
-
-```xml
-<tspan ...>p </tspan>
-<tspan ...>i </tspan>
-<tspan ...>c </tspan>
-<tspan ...>o </tspan>
-...
-```
-
-### 2. Extract and stitch cleanly with Python or CLI
-
-Using a one-line Python XML parser guarantees clean extraction with zero tag noise:
+Let's search `drawing.flag.svg` for text nodes and XML comments before deciding how to parse it:
 
 ```bash
-python3 -c '
+$ grep -nE "<tspan|<!--" drawing.flag.svg
+37:      <tspan id="tspan3748">p </tspan>
+39:      <tspan id="tspan3752">i </tspan>
+41:      <tspan id="tspan3756">c </tspan>
+43:      <tspan id="tspan3760">o </tspan>
+45:      <tspan id="tspan3764">C </tspan>
+47:      <tspan id="tspan3768">T </tspan>
+49:      <tspan id="tspan3772">F </tspan>
+51:      <tspan id="tspan3776">{ </tspan>
+```
+
+Aha! Inkscape split the flag across sequential `<tspan>` elements, padding individual characters or short chunks with trailing spaces (`p `, `i `, `c `, `o `). Trying to read that with a quick `grep` regex easily breaks if attributes span multiple lines or nested `<tspan>` tags appear—so using a real XML parser is much cleaner.
+
+---
+
+## Clean Extraction Methods
+
+### 1. Portable XML Parsing in Python
+
+Python's standard `xml.etree.ElementTree` preserves document order and avoids fragile regex matching. Because SVG tags live under the `http://www.w3.org/2000/svg` XML namespace, ElementTree stores tag names as `{http://www.w3.org/2000/svg}tspan`. Matching the namespace explicitly (or checking `.endswith("}tspan")`) extracts every text run cleanly:
+
+```python
 import xml.etree.ElementTree as ET
-root = ET.parse("drawing.flag.svg").getroot()
-parts = [el.text.strip() for el in root.iter() if el.tag.endswith("tspan") and el.text]
-print("".join(parts).replace(" ", ""))
-'
-# picoCTF{3nh4nc3d_...}
+
+SVG_NS = "{http://www.w3.org/2000/svg}"
+tree = ET.parse("drawing.flag.svg")
+
+fragments = [
+    "".join(el.itertext()).strip()
+    for el in tree.getroot().iter(f"{SVG_NS}tspan")
+]
+flag = "".join(fragments).replace(" ", "")
+print(flag)
 ```
 
-Or using pure shell tools (`grep` + `sed` + `tr`):
+Running it strips the padding whitespace and stitches every fragment in document order:
 
 ```bash
-grep -oP '(?<=>)[^<]+(?=</tspan>)' drawing.flag.svg | tr -d ' \n'
-echo ""
+$ python3 extract_svg.py
+picoCTF{3nh4nc3d_24374675}
+```
+
+*(Note: when parsing untrusted XML/SVG files inside production services rather than a known CTF artifact, prefer `defusedxml.ElementTree` over the standard library `xml.etree.ElementTree` to block XML External Entity (XXE) and billion-laughs entity-expansion attacks.)*
+
+### 2. Pure CLI Alternative (`xmllint`)
+
+If you are on a minimal Linux container without Python scripts handy, `xmllint` (from `libxml2-utils`) evaluates XPath directly using `local-name()` to bypass XML namespaces in one line:
+
+```bash
+$ xmllint --xpath '//*[local-name()="tspan"]/text()' drawing.flag.svg | tr -d ' \n'
+picoCTF{3nh4nc3d_24374675}
 ```
 
 ---
 
-## Troubleshooting & Defense
+## AppSec Takeaway: Why Untrusted SVGs Equal Stored XSS
 
-- **`grep -P` not supported on macOS?** Use the Python `xml.etree.ElementTree` snippet above — it works identically on Linux, macOS, and Windows!
-- **Real-world AppSec Reminder:** Because SVGs are XML documents (and can even embed `<script>` tags!), web apps that allow users to upload `.svg` files as avatars must sanitize them strictly or serve them with `Content-Security-Policy: sandbox` / `Content-Disposition: attachment` to prevent Stored XSS.
+From a defensive engineering perspective, the exact property that made **Enhance!** easy to solve—SVG being active XML rather than inert pixel data—makes user-uploaded `.svg` files risky in web applications.
 
----
+Unlike PNG or JPEG, an SVG document can legally embed `<script>` blocks, `onload=` event handlers, `<foreignObject>` HTML payloads, and external resource fetches. If an app lets users upload `.svg` avatars and renders them inline or serves them from the main application origin with `Content-Type: image/svg+xml`, an attacker achieves **Stored XSS** the moment another user opens the image URL directly.
 
-## Thanks for reading!
+To handle user-supplied SVGs safely in production:
+- **Prefer rasterization or strict rejection** for profile avatars/thumbnails so active markup never reaches the browser.
+- **Sanitize with an SVG-aware allowlist** (such as DOMPurify configured for SVG) if vector graphics are strictly required, stripping `<script>`, `<foreignObject>`, and `on*` attributes.
+- **Isolate the serving origin:** Host uploads on a separate cookieless domain with `Content-Security-Policy: default-src 'none'; sandbox;` and `Content-Disposition: attachment` so embedded scripts cannot touch authenticated sessions.
 
-Until next time — **Otsumachi!!** 💖☄️✨
+Thanks for reading! — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Wah](/assets/wah.gif)

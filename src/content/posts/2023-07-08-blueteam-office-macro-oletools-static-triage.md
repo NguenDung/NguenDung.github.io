@@ -1,63 +1,126 @@
 ---
 title: "CyberDefenders — Malicious Office Document Triage with `olevba` & `mraptor`"
 description: "Extracting VBA macros, auto-execution triggers (`AutoOpen`), and external template injection links from Office documents safely without opening Word."
-pubDate: "2023-07-08"
+pubDate: "2023-08-01"
 slug: "blueteam-office-macro-oletools-static-triage"
 category: "Forensics"
 series: "blueteam"
-seriesOrder: 20
+seriesOrder: 10
 difficulty: "Intermediate"
 tags: ["cyberdefenders","forensics","phishing","yara","blue-team"]
 officialUrl: "https://cyberdefenders.org/"
 featured: false
 comments: true
-readingTime: 7
+readingTime: 4
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this note we break down **CyberDefenders — Malicious Office Document Triage with `olevba` & `mraptor`**, focusing on **Static OLE/OOXML macro inspection and neutralizing macro-based initial access** with practical verification snippets and durable defensive takeaways.
+Konmachi! **SuiiKawaii** here — phishing attachments remain one of the most common initial-access vectors in blue-team labs and enterprise SOC queues. The golden rule of document forensics is simple: **never open a suspicious `.doc`, `.docm`, `.xlsm`, or `.docx` inside Microsoft Office**—even in a VM if you only need fast static IOCs first. With `oletools` and basic OOXML inspection, we can extract VBA macros, auto-execution hooks, and remote template URLs safely in seconds.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
-## 1. Overview & Security Context
+## Threat Model: Legacy OLE2 vs. Modern OOXML
 
-Extracting VBA macros, auto-execution triggers (`AutoOpen`), and external template injection links from Office documents safely without opening Word.
+Malicious Office documents generally abuse one of two file formats:
 
-### Root Cause & Core Principle
-Legacy Office macros and remote DOTM template injection execute arbitrary scripts immediately if users click "Enable Content".
+| Format | Container Structure | Common Malicious Techniques |
+|---|---|---|
+| **OLE2 Binary (`.doc`, `.xls`)** | Compound Binary File (`D0 CF 11 E0`) with `Macros/VBA` streams | Embedded VBA macros with `AutoOpen`/`Document_Open`, stomped P-code (`VBA Stomping`), or obfuscated `Shell()`/`WScript.Shell` calls |
+| **OOXML (`.docx`, `.docm`, `.xlsm`)** | Standard ZIP archive containing XML parts and `_rels/*.rels` | `vbaProject.bin` inside `.docm`/`.xlsm`, or **Remote Template Injection** in `.docx` (`word/_rels/settings.xml.rels` pointing to an external `.dotm` URL) |
 
-| Field | Detail |
-|---|---|
-| **Core Focus** | Static OLE/OOXML macro inspection and neutralizing macro-based initial access |
-| **Difficulty** | Intermediate |
-| **Category** | Forensics |
-| **Tags** | `#cyberdefenders` · `#forensics` · `#phishing` · `#yara` · `#blue-team` |
+Notice that a plain `.docx` file cannot store embedded VBA macros directly—so adversaries abuse `settings.xml.rels` with `TargetMode="External"` to fetch a macro-enabled `.dotm` template over HTTP/SMB when the document opens!
 
 ---
 
-## 2. Practical Reference & Verification
+## Phase 1: Quick Triage with `oleid` & `mraptor`
 
-Use the clean reference snippet below to verify, test, or harden this behavior inside an authorized lab or audit environment:
+Start every document triage inside an isolated analysis container or read-only directory by fingerprinting the file structure with `oleid` and running `mraptor` (MacroRaptor), which evaluates whether a macro combines **AutoExec triggers**, **Write**, and **Execute** primitives:
 
 ```bash
-# Inspect Office document macros and suspicious auto-exec behaviors statically
-olevba --decode --deobf sample.docm
-mraptor sample.docm
+# 1. Compute immutable hashes and inspect container metadata before parsing
+sha256sum suspect_invoice.docm
+file suspect_invoice.docm
+
+# 2. Check container indicators (Encrypted? Macros? External relationships?)
+oleid suspect_invoice.docm
+
+# 3. Run MacroRaptor heuristic check (flags A=AutoExec, W=Write, X=Execute)
+mraptor suspect_invoice.docm
 ```
 
-### Key Walkthrough Steps
-1. **Map the trust boundary:** Identify exactly where untrusted inputs, headers, tokens, or files cross into privileged logic.
-2. **Verify reproducibly:** Script checks in Python, Bash, or SQL so findings can be re-tested cleanly after patching.
-3. **Fix at the architecture layer:** Replace brittle blocklists with strong primitives (prepared statements, allowlists, AEAD, least privilege).
+Sample `mraptor` output flags dangerous capability combinations without executing a single line of VBA:
+
+```text
+MacroRaptor 0.56 - http://decalage.info/python/oletools
+Flags: A=AutoExec, W=Write, X=Execute
+----------+-----+--------------------------------------------------------------
+Result    |Flags|File
+----------+-----+--------------------------------------------------------------
+SUSPICIOUS|A X  |suspect_invoice.docm
+```
 
 ---
 
-## 3. Defensive Checklist
+## Phase 2: Extracting & Deobfuscating VBA with `olevba`
 
-- **Action:** Block internet-originated Office macros by default (Mark-of-the-Web + Attack Surface Reduction rules).
-- **Action:** Inspect `word/_rels/settings.xml.rels` inside `.docx` ZIP archives for remote template URLs.
-- **Action:** Block Office apps from spawning child processes (`cmd.exe`, `powershell.exe`, `mshta.exe`) via EDR/ASR.
+Once `oleid` or `mraptor` confirms macros are present, extract the full VBA source and decode common string obfuscations (`Chr()`, hex strings, Base64, Dridex/StrReverse patterns) using `olevba`:
+
+```bash
+# Extract VBA streams, decode obfuscated strings, and show IOC summary table
+olevba --decode --reveal suspect_invoice.docm
+```
+
+Pay close attention to two sections at the bottom of `olevba`'s output:
+- **`AutoExec` keywords:** `Document_Open`, `AutoOpen`, `Workbook_Open`, `Auto_Open`, or ActiveX triggers like `InkPicture1_Painted` (which fire without classic `AutoOpen` names).
+- **Suspicious API / IOC keywords:** `CreateObject`, `WScript.Shell`, `MSXML2.XMLHTTP`, `URLDownloadToFileA`, `Environ`, `CallByName`, and `VirtualAlloc`.
+
+### Checking `.docx` Files for Remote Template Injection
+
+If `olevba` reports **no macros** on a suspicious `.docx` file, do not mark it benign yet! Unzip the OOXML package into a temporary inspection folder and grep `_rels/` for `External` targets:
+
+```bash
+# Inspect OOXML relationships without opening Word
+unzip -l suspect_resume.docx | grep -E '\.rels|vbaProject'
+unzip -p suspect_resume.docx word/_rels/settings.xml.rels | xmllint --format -
+```
+
+If you see `Type=".../attachedTemplate"` alongside `Target="https://..."` and `TargetMode="External"`, you have caught remote template injection!
+
+---
+
+## Phase 3: Detecting Indicators at Scale with YARA
+
+To catch similar phishes at the mail gateway or EDR ingestion pipeline, convert recurring macro stream markers and external-template XML signatures into a YARA rule:
+
+```yara
+rule Office_Suspicious_AutoExec_Or_ExternalTemplate {
+    meta:
+        description = "Detects Office VBA auto-exec patterns or OOXML external attachedTemplate links"
+        author = "SuiiKawaii"
+        severity = "high"
+    strings:
+        $ole_magic = { D0 CF 11 E0 A1 B1 1A E1 }
+        $zip_magic = { 50 4B 03 04 }
+        $vba_auto1 = "AutoOpen" ascii nocase
+        $vba_auto2 = "Document_Open" ascii nocase
+        $vba_exec1 = "WScript.Shell" ascii nocase
+        $vba_exec2 = "Powershell" ascii nocase
+        $ext_tmpl  = "attachedTemplate" ascii
+        $ext_mode  = "TargetMode=\"External\"" ascii
+    condition:
+        ($ole_magic at 0 and (any of ($vba_auto*)) and (any of ($vba_exec*))) or
+        ($zip_magic at 0 and $ext_tmpl and $ext_mode)
+}
+```
+
+---
+
+## Defensive & Endpoint Hardening Checklist
+
+- **Enforce Mark-of-the-Web (MotW) macro blocking:** Keep Microsoft's default internet-origin macro block enabled so files downloaded from email or browsers cannot execute VBA via "Enable Content".
+- **Deploy Attack Surface Reduction (ASR) rules:** Block all Office applications from creating child processes (`cmd.exe`, `powershell.exe`, `mshta.exe`, `wscript.exe`) and block Win32 API calls from Office macros.
+- **Strip or quarantine external `attachedTemplate` links:** Configure secure email gateways to inspect OOXML `_rels/settings.xml.rels` for `TargetMode="External"` URLs before delivery.
 
 ---
 

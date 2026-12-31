@@ -283,7 +283,7 @@ function isActive(href: string) {
       </div>
     </div>
 
-    <!-- Raycast-Style Command Palette Modal (1,000 Posts + 24 Series + Tags + Quick Actions!) -->
+    <!-- Raycast-Style Command Palette Modal (500 Deep Posts + 24 Series + Tags + Quick Actions!) -->
     <div class="modal-backdrop" id="search-modal" role="dialog" aria-modal="true" aria-label="Command Palette">
       <div class="modal-dialog search-dialog cmd-palette-dialog">
         <div class="cmd-head">
@@ -292,7 +292,7 @@ function isActive(href: string) {
             type="search"
             id="cmd-search-input"
             class="cmd-input"
-            placeholder="Search 1,000 posts, @series, #tags, or type > for commands…"
+            placeholder="Search 500 deep posts, @series, #tags, or type > for commands…"
             autocomplete="off"
           />
           <button type="button" class="hdr-btn" id="close-search" aria-label="Close">ESC</button>
@@ -647,7 +647,7 @@ function isActive(href: string) {
             { id: 'act-penlight', icon: '🎇', title: 'Toggle Concert Penlights', meta: 'Budokan glowsticks', kw: 'penlight concert glowstick budokan', run: () => { closeAllModals(); window.togglePenlightMode?.(); window.suiseiSfx?.play('penlight'); }},
             { id: 'act-email', icon: '✉', title: 'Subscribe to Email Alerts', meta: 'follow.it notifications', kw: 'email subscribe notify rss newsletter', run: () => { closeAllModals(); window.openSubscribeModal?.(); }},
             { id: 'nav-stats', icon: '📊', title: 'Open Stats & Profile Card Studio', meta: '/stats/ · Heatmap, Radar & PNG Export', kw: 'stats heatmap radar chart profile card png export', url: '/stats/' },
-            { id: 'nav-playbooks', icon: '📚', title: 'Open Playbooks & Cheatsheet Hub', meta: '/playbooks/ · 97 Guides + 1-Click Copy', kw: 'playbooks cheatsheet field manual guides copy', url: '/playbooks/' },
+            { id: 'nav-playbooks', icon: '📚', title: 'Open Playbooks & Cheatsheet Hub', meta: '/playbooks/ · Deep Guides + 1-Click Copy', kw: 'playbooks cheatsheet field manual guides copy', url: '/playbooks/' },
             { id: 'nav-oshi', icon: '✦', title: 'Open Hoshiyomi Shrine & Suisei-pedia', meta: '/oshi/ · Tetris, Omikuji, Quiz & Discography', kw: 'oshi shrine suisei pedia tetris omikuji guestbook quiz', url: '/oshi/' },
             { id: 'nav-series', icon: '🗂️', title: 'Browse All 24 Series & Roadmaps', meta: '/series/ · Learning tracks', kw: 'series tracks roadmaps platforms', url: '/series/' },
             { id: 'nav-tags', icon: '🏷️', title: 'Browse All Topic Tags', meta: '/tags/ · Standardized taxonomy', kw: 'tags topics index', url: '/tags/' },

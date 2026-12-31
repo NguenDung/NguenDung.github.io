@@ -10,7 +10,8 @@
     "check": "astro check",
     "sync-feeds": "node scripts/fetch-feeds.mjs",
     "new-post": "node scripts/new-post.mjs",
-    "posts": "node scripts/manage-posts.mjs"
+    "posts": "node scripts/manage-posts.mjs",
+    "audit-posts": "node scripts/audit-posts.mjs"
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.20",
