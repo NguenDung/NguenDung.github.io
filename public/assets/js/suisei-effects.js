@@ -885,6 +885,9 @@
     }
 
     const syncShimejiVis = () => {
+      if (pet && !pet.isConnected && document.body) {
+        document.body.appendChild(pet);
+      }
       pet.classList.toggle('is-hidden', !enabled || !prefs.enabled);
       const footBtn = document.getElementById('toggle-shimeji-btn');
       if (footBtn) footBtn.classList.toggle('is-on', enabled);
@@ -892,6 +895,9 @@
     syncShimejiVis();
 
     const bindFooterBtn = () => {
+      if (pet && !pet.isConnected && document.body) {
+        document.body.appendChild(pet);
+      }
       const footBtn = document.getElementById('toggle-shimeji-btn');
       if (footBtn && !footBtn.dataset.bound) {
         footBtn.dataset.bound = '1';
@@ -904,6 +910,7 @@
       }
       syncShimejiVis();
     };
+    document.addEventListener('astro:after-swap', syncShimejiVis);
     document.addEventListener('astro:page-load', bindFooterBtn);
     bindFooterBtn();
 
