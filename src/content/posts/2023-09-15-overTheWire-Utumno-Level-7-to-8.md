@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "memory-corruption", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno8.html"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 6 → 7**:
 ```bash
 ssh utumno7@utumno.labs.overthewire.org -p 2227
 # password: totiquegae
-````
+```
 
 Then move to the game folder:
 
@@ -44,6 +44,23 @@ Binary: **`/utumno/utumno7`**
   5. `jmp` does **`longjmp(saved_jmpbuf, arg)`**, bouncing back.
 
 **Goal:** Use the `strcpy` to overflow the stack and **control EIP**, then **return into a NOP sled + shellcode** placed in our argument string. The `setjmp/longjmp` dance makes offsets a bit quirky, but the core is a classic stack smash.
+
+---
+
+## Under the Hood: `setjmp` / `longjmp` Stack Mechanics
+
+Unlike a standard function return, `utumno7` transfers control via glibc's non-local jump pair (`_setjmp` / `longjmp`):
+
+```text
+  vuln() stack frame:
+    [ ebp - 0x120 ]  local_buf (strcpy destination)
+    [ ebp - 0x0a0 ]  jmp_buf  (saved EBX, ESI, EDI, EBP, ESP, EIP!)
+    [ ebp - 0x004 ]  ret_val
+    [ ebp + 0x000 ]  saved EBP / saved EIP
+```
+
+* **How `jmp_buf` sits inside the stack frame:** On 32-bit x86 Linux, `_setjmp(env)` snapshots callee-saved registers (`EBX`, `ESI`, `EDI`, `EBP`, `ESP`, and return `EIP`) right into the local `jmp_buf` struct at `[ebp - 0xa0]`. Because `local_buf` sits lower at `[ebp - 0x120]` (`0x80` = 128 bytes below `jmp_buf`), an unbounded copy into `local_buf` reaches the saved `EBP`/`ESP`/`EIP` slots inside `jmp_buf` *before* `vuln()` ever returns—so when `longjmp()` restores those registers, control transfers immediately.
+* **How modern glibc defends `jmp_buf` (`PTR_MANGLE`):** Modern glibc XOR-encrypts the saved `ESP` and `EIP` entries inside `jmp_buf` using a per-process random `pointer_guard` stored in thread-local storage (`%gs:0x18` on x86 / `%fs:0x30` on x86-64) and rotates the bits (`rol`). Combined with `-fstack-protector-strong`, `NX`, and bounded copies (`strlcpy`/`snprintf`), overwriting a stack `jmp_buf` crashes cleanly rather than redirecting execution.
 
 ---
 

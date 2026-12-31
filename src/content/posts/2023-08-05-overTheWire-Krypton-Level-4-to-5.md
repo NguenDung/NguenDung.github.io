@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "crypto", "classical-cipher", "frequency-analysis", "ssh"]
 officialUrl: "https://overthewire.org/wargames/krypton/krypton4.html"
 comments: true
-readingTime: 2
+readingTime: 6
 ---
 
 ## Login
@@ -20,9 +20,9 @@ Log in as **krypton4** using the password from Level 3 → 4.
 ```bash
 ssh krypton4@krypton.labs.overthewire.org -p 2231
 # password: BRUTE
-````
+```
 
-> Why? Each level is a separate UNIX user. To solve 4 → 5, you must be `krypton4`.
+> Why? Each Krypton level corresponds to a distinct Linux UID. As shown in `ls -la` below, `krypton5` carries `-rw-r-----` (`0640`) permissions owned by `krypton4:krypton4`—the kernel's VFS layer rejects `open(2)` calls from any other unprivileged user.
 
 ## Task
 
@@ -31,11 +31,28 @@ ssh krypton4@krypton.labs.overthewire.org -p 2231
 This level uses a **Vigenère cipher**. You have two longer English ciphertexts and you **know the key length is 6**.
 The password for level 5 is stored in `krypton5`, encrypted with the **same 6-letter key**.
 
-## A little bit of Theory
+## Polyalphabetic shifts & column slicing
 
-* **Vigenère** = repeating-key Caesar: each position is shifted by the corresponding letter of the key.
-* Knowing the **key length** lets you segment the text into 6 columns; each column behaves like a **Caesar** shift and can be cracked with frequency analysis (Kasiski / Friedman ideas).
-* Once the key is known, decryption is straightforward.
+Unlike monoalphabetic substitution, a **Vigenère cipher** is **polyalphabetic**: it cycles through $L$ separate Caesar shifts defined by a repeating keyword $K = (k_0, k_1, \dots, k_{L-1})$:
+
+$$c_i = (p_i + k_{i \bmod L}) \bmod 26, \qquad p_i = (c_i - k_{i \bmod L}) \bmod 26$$
+
+* **Byte arithmetic mod 26:** In ASCII, uppercase letters `A`–`Z` occupy bytes `0x41`–`0x5A`, so mapping a character `ch` into $\mathbb{Z}_{26}$ is simply `ord(ch) - ord('A')`. Each position is shifted by the corresponding letter of the repeating key.
+* **Coset decomposition:** Knowing $L = 6$ reduces a $26^6 = 308,915,776$ joint keyspace into **six independent 26-way Caesar shifts** ($6 \times 26 = 156$ candidates total). Every index $i \equiv r \pmod 6$ belongs to column $r$ and preserves English letter frequencies rotated cyclically by $k_r$, which solvers rank using the $\chi^2$ goodness-of-fit statistic.
+
+```
+Ciphertext stream (spaces stripped):
+  Index:   0  1  2  3  4  5 |  6  7  8  9 10 11 | 12 ...
+  Key:    k0 k1 k2 k3 k4 k5 | k0 k1 k2 k3 k4 k5 | k0 ...
+
+Slice into 6 independent Caesar cosets:
+  Column 0: indices 0, 6, 12, ...  --> shifted by k0
+  Column 1: indices 1, 7, 13, ...  --> shifted by k1
+  ...
+  Column 5: indices 5, 11, 17, ... --> shifted by k5
+```
+
+* **Direct inversion:** Once the 6 key letters are recovered, subtracting $k_{i \bmod 6} \pmod{26}$ from each ciphertext letter recovers the plaintext deterministically.
 
 **Further reading:**
 
@@ -91,7 +108,7 @@ The password for level 5 is stored in `krypton5`, encrypted with the **same 6-le
    YYTCS JZIB AGY...
    ```
 
-   These are long ciphertexts used to deduce the key.
+   These are long ciphertexts (`1,740` bytes in `found1` and `2,943` bytes in `found2`) used to deduce the key. Notice the grouping spaces (`YYTCS JZIB AGY...`): classical cipher challenges strip punctuation and group letters for readability. Those spaces are **not** encrypted bytes—only `A`–`Z` characters advance the key index $i \bmod 6$.
 
    ![cat](/assets/images/krypton/level-4-to-5/cat.jpg)
 
@@ -110,7 +127,15 @@ The password for level 5 is stored in `krypton5`, encrypted with the **same 6-le
    Key: FREKEY
    ```
 
-   *Why?* Longer texts give robust frequency statistics per column → the solver can infer the 6 Caesar shifts (i.e., the key).
+   *Why?* Splitting `found1` (~1,450 letters) across 6 columns leaves ~240 letters per column—plenty for `E`, `T`, `A`, and `O` peaks to dominate statistical noise. Using `found2` provides ~400 letters per column, sharpening the $\chi^2$ score for each Caesar shift even further.
+
+   **Alternative offline check (`python3`):** You can cross-check the per-column frequencies locally without touching a web solver. Using `tr -cd 'A-Z' | wc -c` confirms the true alphabetic sample count, and slicing the stripped string in Python with `s[i::6]` inspects the top letters in each of the 6 cosets:
+
+   ```bash
+   python3 -c "import re, collections; s=re.sub('[^A-Z]','',open('found2').read()); print([collections.Counter(s[i::6]).most_common(3) for i in range(6)])"
+   ```
+
+   Because the top character in each column usually maps to plaintext `E` (shift `4`), subtracting `4` modulo 26 from the dominant letter gives an immediate local sanity check on `FREKEY`.
 
    ![config](/assets/images/krypton/level-4-to-5/config.jpg)
    ![key placeholder](/assets/images/krypton/level-4-to-5/key.jpg)
@@ -130,7 +155,7 @@ The password for level 5 is stored in `krypton5`, encrypted with the **same 6-le
    CLEARTEXT
    ```
 
-   *Why?* `krypton5` is encrypted with the same key. Once the key is known, the short ciphertext decrypts immediately.
+   *Why?* `krypton5` is encrypted with the exact same 6-letter key. Notice how the solver skips whitespace separators so key indices `0..5` stay aligned strictly with the alphabetic characters. Once the key is known, the short ciphertext decrypts immediately.
    
    ![kryp5](/assets/images/krypton/level-4-to-5/kryp5.jpg)
    ![setin](/assets/images/krypton/level-4-to-5/setin.jpg)
@@ -151,9 +176,19 @@ CLEARTEXT
 
 **Troubleshooting**
 
-* **Key looks wrong / gibberish output** → Try the other long ciphertext (`found2`) or ensure you set **key length = 6** when cracking.
-* **Multiple keys suggested** → Prefer the one that makes clean English for both `found1` and `found2`.
-* **Manual route (no web)** → Segment the ciphertext into 6 columns and run frequency analysis per column to derive 6 Caesar shifts, then assemble the key.
+* **Key looks wrong / gibberish output** → Try the larger ciphertext (`found2`, 2,943 bytes vs 1,740 bytes in `found1`) or verify that **key length = 6** is set and spaces/newlines are not counted as key-advancing positions.
+* **Multiple keys suggested** → In a ~240-letter column, `T` or `A` can occasionally edge out `E`. Prefer the key that produces clean English across **both** `found1` and `found2`.
+* **Manual route (no web)** → Strip non-`A-Z` characters, slice into 6 columns (`s[0::6]` through `s[5::6]`), and pick the shift $k_r$ minimizing $\chi^2$ error per column.
+
+## Hardening note: repeating keystreams and modern nonce reuse
+
+Mathematically, Vigenère is a **periodic running-key stream cipher** with a 6-byte repeating keystream (`FREKEYFREKEY...`). Reusing a short keystream across positions—and across separate files (`found1`, `found2`, `krypton5`)—breaks confidentiality because an attacker can group bytes encrypted under the same offset and exploit language redundancy.
+
+The exact same mathematical flaw still breaks modern cryptography whenever **nonces are reused** in stream ciphers or counter-mode AEADs such as **AES-CTR**, **AES-GCM**, or **ChaCha20-Poly1305**. In CTR mode, encryption computes $C = P \oplus E_K(\text{Nonce} \parallel \text{Counter})$. Reusing the same `(Key, Nonce)` across two messages produces:
+
+$$C_1 \oplus C_2 = (P_1 \oplus S) \oplus (P_2 \oplus S) = P_1 \oplus P_2$$
+
+The keystream $S$ cancels out completely, degrading a 256-bit modern cipher into a classical two-time pad vulnerable to frequency analysis and crib-dragging. Production systems prevent this by enforcing unique 96-bit nonces (or 192-bit random nonces in XChaCha20), monotonic per-session counters, and periodic key rotation via HKDF.
 
 ---
 

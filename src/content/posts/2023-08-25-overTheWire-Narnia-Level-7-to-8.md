@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "pwn", "format-string", "got-overwrite", "gdb", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/narnia/narnia8.html"
 comments: true
-readingTime: 3
+readingTime: 7
 ---
 
 ## Login
@@ -42,6 +42,26 @@ Goal: **redirect execution to `hackedfunction()`** (which sets SUID and spawns `
   1. Put the **address of `ptrf`** (where the function pointer lives) **into our input** so it sits on the stack,
   2. Pad the output with enough characters so that the byte count equals the **address of `hackedfunction`**,
   3. Use `%<k>$n` to write that count **into `ptrf`**, thus overwriting it with `hackedfunction`’s address.
+
+### Under the Hood: Non-PIE `.text`, `%n` vs. `%hn`, and Stack Layout
+
+A few low-level ELF and ABI details explain why this payload is reliable:
+
+* **Non-PIE `.text` vs. stack ASLR:** `hackedfunction()` sits at `0x08048724`, the classic 32-bit non-PIE executable base (`0x08048000`). Because the binary is not compiled as a Position Independent Executable (PIE), `.text` addresses stay constant across every run—even if stack ASLR shifts where `ptrf` itself lives (`0xffffd638`). Since the program prints `ptrf`'s stack address before `snprintf` runs, our automation script can read `PTRF` dynamically while keeping the padding constant.
+* **Why `snprintf` still tracks the full `%134514464d` count:** `snprintf` caps what it copies into its destination buffer, preventing a buffer overflow, yet its formatting engine still counts every character it *would* emit for `%134514464d` and writes that total (`4 + 134514464 = 0x08048724`) into `*ptrf` when it reaches `%2$n`.
+* **Single `%n` vs. split `%hn` writes:** Because `0x08048724` (~134.5 million) sits low in the 32-bit address space, formatting that many characters with one `%n` completes in a fraction of a second. If the target address lived high in memory (such as `0xf7xxxxxx` in `libc`, over 4 billion), a single `%n` would overflow a signed 32-bit `int` or stall; real-world exploits split the write into two 16-bit half-words using `%hn` (`short *`) at `ptrf` and `ptrf + 2`.
+
+```text
+Stack view during snprintf(..., user_input):
++------------------------------------+
+| snprintf internal args             |
++------------------------------------+
+| slot #1: unrelated stack word      |  <-- %1$n crashes here (bad pointer)
+| slot #2: 0xffffd638 (from argv[1]) |  <-- %2$n dereferences 0xffffd638!
+| ...                                |
+| ptrf (at 0xffffd638): 0x080486ff   |  <-- overwritten with 0x08048724
++------------------------------------+
+```
 
 **Further reading**
 
@@ -75,6 +95,12 @@ Key facts we now have:
 
 * **`hackedfunction` = `0x08048724`**
 * **`ptrf` is stored at stack address e.g. `0xffffd638`** (the number in parentheses)
+
+You can also inspect the ELF layout with companion tools before running the exploit:
+
+* **`nm /narnia/narnia7 | grep function`** or **`objdump -d -M intel /narnia/narnia7`** confirms the exact symbol addresses of `goodfunction` and `hackedfunction` and shows the indirect `call` through `ptrf`.
+* **`readelf -h /narnia/narnia7`** reports `Type: EXEC (Executable file)` rather than `DYN`, confirming PIE is disabled so `0x08048724` stays fixed across executions.
+* **`ltrace /narnia/narnia7 AAAA.%x.%x.%x`** displays the exact `snprintf` call arguments safely with SUID privileges dropped (`AT_SECURE`).
 
 ---
 
@@ -127,7 +153,13 @@ cat /etc/narnia_pass/narnia8
 ## Why `%2$n`?
 
 On this binary the first stack slot consumed by the format machinery isn’t our injected address. The **second** slot is our `0xffffd638`, so `%2$n` hits the correct pointer. If it didn’t, we’d continue brute-forcing (`%3$n`, `%4$n`, …).
-You can verify indexes by sprinkling `%x`/`%p` to dump the stack, then counting.
+You can verify indexes deterministically instead of brute-forcing crashes by putting a recognizable 4-byte marker at the start and dumping stack words with `%x`:
+
+```bash
+./narnia7 'AAAA.%1$x.%2$x.%3$x'
+```
+
+Whichever slot prints `41414141` (`"AAAA"` in ASCII hex) is the exact `%<k>$n` index to target—here, slot 2.
 
 ---
 
@@ -140,6 +172,7 @@ You can verify indexes by sprinkling `%x`/`%p` to dump the stack, then counting.
   * Subtract the number of already printed bytes before `%n`. If you begin with the raw 4-byte address, **subtract 4** → **134514464**.
 * **Garbage from your shell** → Your terminal ate backslashes. Always use Python to emit **raw bytes** as shown.
 * **Addresses differ** → Use the addresses your binary prints (do not copy mine verbatim).
+* **NUL byte in `ptrf`'s address?** If the printed `(0xffffd600)` address ends in `00`, `argv[1]` terminates early at the NUL byte. Slightly changing your argument length or adding a dummy environment variable shifts the stack frame by a few bytes to clear `0x00`.
 
 ---
 
@@ -182,6 +215,17 @@ mohthuphog
 ```
 
 (Use the one your box prints.)
+
+---
+
+## Why This Bug Class Disappears on Modern Linux
+
+Turning a single `snprintf` call into an arbitrary function-pointer overwrite requires several legacy conditions to line up at once. Modern Linux compilers and runtime hardening break that chain at multiple stages:
+
+* **Static format literals + `-Werror=format-security`:** Wrapping user input as `snprintf(buf, sizeof(buf), "%s", argv[1])` ensures `%n` is never interpreted. Modern compilers flag non-constant format strings by default, and distributions enable `-Werror=format-security` to reject them at build time.
+* **`_FORTIFY_SOURCE` runtime checks:** Compiling with `-O2 -D_FORTIFY_SOURCE=2` replaces `snprintf` with `__snprintf_chk`, which aborts immediately if `%n` appears in a writable format string (such as `argv` on the stack).
+* **PIE + Full ASLR:** Compiling with `-fPIE -pie` turns the binary into an `ET_DYN` object whose `.text` addresses—including `hackedfunction`—randomize on every run, breaking fixed decimal padding like `134514464`.
+* **Control-Flow Integrity (CFI):** Compiler and hardware CFI checks validate indirect calls like `ptrf()` so execution cannot jump to arbitrary functions outside the expected call-target set.
 
 ---
 

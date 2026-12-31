@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "memory-corruption", "got-overwrite", "gdb", "xor"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno4.html"
 comments: true
-readingTime: 3
+readingTime: 7
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 2 → 3**:
 ```bash
 ssh utumno3@utumno.labs.overthewire.org -p 2227
 # password: zuudafiine
-````
+```
 
 Then head to the game folder:
 
@@ -43,7 +43,43 @@ Binary: **`/utumno/utumno3`**
 
 ---
 
+## Under the Hood: Relative Stack Write & XOR Offset Math
+
+Unlike a classic linear `strcpy` overflow, `/utumno/utumno3` does not smash contiguous bytes across a buffer boundary. Instead, it exposes an **unbounded indexed single-byte write** relative to `EBP`.
+
+Walking through the compiler-generated x86 instructions in `main` reveals three details:
+
+1. **Strength reduction for `3 * i`:** Instead of emitting an `imul` instruction, the compiler computes `3 * i` using two additions (`mov edx, eax`, `add eax, eax`, `add eax, edx`). That value then XORs the first `getchar()` byte (`xor ecx, eax`), obfuscating the index across loop iterations.
+2. **Indexed byte write relative to `EBP`:** At `<+90>`, the second `getchar()` byte (`AL`) is written to `[ebp + ebx*1 - 0x24]`. Because `EBX` comes from a zero-extended byte (`movzx`), `EBX` can take any value in `0x00..0xff`, allowing writes across a 256-byte window from `EBP - 0x24` up to `EBP + 0xdb`.
+3. **Why a byte-by-byte write matters:** On little-endian x86, the 4-byte saved return address lives at `[EBP + 4]` through `[EBP + 7]` (least-significant byte first). We only need four loop iterations—8 input bytes total—to rewrite `RET` cleanly without touching adjacent stack slots.
+
+```text
+  stdin pair (i = 0..3):  [ byte_0 (selector) ]  [ byte_1 (value) ]
+                                  |                       |
+                                  v                       |
+                     EBX = byte_0 ^ (3 * i)               |
+                                  |                       |
+                                  v                       v
+  Stack write:   *(uint8_t *)(EBP + EBX - 0x24)   =    byte_1
+
+  High addresses
+    [ EBP + 0x07 ]  saved RET MSB   <-- i=3: EBX = 0x2b (input: 0x2b ^ 9 = 0x22)
+    [ EBP + 0x06 ]  saved RET       <-- i=2: EBX = 0x2a (input: 0x2a ^ 6 = 0x2c)
+    [ EBP + 0x05 ]  saved RET       <-- i=1: EBX = 0x29 (input: 0x29 ^ 3 = 0x2a)
+    [ EBP + 0x04 ]  saved RET LSB   <-- i=0: EBX = 0x28 (input: 0x28 ^ 0 = 0x28)
+    [ EBP + 0x00 ]  saved EBP
+    [ EBP - 0x24 ]  base of indexed write (EBX = 0)
+    [ EBP - 0x3c ]  selector history buffer buf[i]
+  Low addresses
+```
+
+Notice how clean the selector math becomes once written as an inverse XOR: since `(desired_EBX ^ (3 * i)) ^ (3 * i) == desired_EBX`, computing `first_byte = (0x24 + 4 + i) ^ (3 * i)` gives exact selector bytes `0x28, 0x2a, 0x2c, 0x22` for `i = 0, 1, 2, 3`.
+
+---
+
 ## Source Code (Disassembly Excerpt)
+
+As a quick static check before running `gdb`, `objdump -d -M intel /utumno/utumno3` lets you trace how `ECX` transfers into `EBX` between `<+59>` and `<+85>`, while `readelf -l /utumno/utumno3` confirms `GNU_STACK` is executable (`RWE`) and `checksec` shows no stack canary or PIE.
 
 Core logic around the loop:
 
@@ -223,7 +259,20 @@ python -c "print '\x28\x9c\x2a\xdc\x2c\xff\x22\xff'" | /utumno/utumno3
 * **Can’t hit the right byte?** Recompute the selector for each iteration using `first_byte = desired_EBX ^ (3*i)`, then ensure `EBP + EBX - 0x24` equals the exact target (`EBP+4+i`).
 * **RET shows garbage / wrong endianness?** You’re writing bytes **LSB → MSB**. Confirm target addresses and write order in `gdb`.
 * **No sled visible?** Increase NOP count in `EGG` and re-scan the stack (`x/1200x $esp-1200`).
-* **Shellcode path mismatch?** Ensure the **symlink** `/tmp/axc` exists and points to `/etc/utumno_pass/utumno4`.
+* **Shellcode path mismatch?** Ensure the **symlink** `/tmp/axc` exists and points to `/etc/utumno_pass/utumno4`. Using a short 8-character path (`/tmp/axc`) avoids awkward padding or bad bytes inside the `execve` argument vector when `/bin/cat` runs under `utumno4` EUID.
+* **Why `gdb` vs shell addresses drift:** Remember that `gdb` modifies environment variables and disables SUID privilege elevation via `ptrace`, so a 500-byte NOP sled in `EGG` gives plenty of margin when switching back to `/utumno/utumno3` directly.
+
+---
+
+## Hardening Note: Why Stack Canaries Miss This Bug
+
+One subtle defensive takeaway from Utumno 3 is that **stack canaries (`-fstack-protector`) do not stop non-linear indexed writes**. A canary protects against contiguous overflows by placing a secret value between local buffers and saved `EBP`/`RET`. Because `[ebp + ebx - 0x24]` jumps directly to `EBP + 4..7` without overwriting `[ebp - 4]`, the canary stays untouched and passes its check right before `ret` transfers control to the corrupted address.
+
+Eliminating this bug class requires defense in depth:
+
+* **Explicit bounds validation:** Validate array indices against the exact allocated buffer size (`if (ebx >= BUF_LEN) abort();`) rather than trusting byte-sized user inputs as offsets.
+* **W^X / NX enforcement:** Marking stack and environment pages non-executable (`NX`) prevents code parked in `EGG` from executing even if `RET` is hijacked.
+* **ASLR + Shadow Stacks / CFI:** Address Space Layout Randomization prevents static `0xffffdc9c` targeting, while hardware Control-Flow Enforcement (Intel CET shadow stack) compares `RET` against a kernel-protected return stack before jumping.
 
 ---
 

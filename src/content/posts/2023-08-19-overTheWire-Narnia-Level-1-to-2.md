@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "pwn", "shellcode", "suid", "xor", "ssh"]
 officialUrl: "https://overthewire.org/wargames/narnia/narnia2.html"
 comments: true
-readingTime: 2
+readingTime: 6
 ---
 
 ## Login
@@ -36,12 +36,25 @@ If the environment variable **`EGG`** is missing, the program quits. If it’s p
 
 ## A little bit of Theory
 
-* `ret = getenv("EGG"); ret();` ⇒ whatever raw bytes are in `EGG` get executed.
-* The binary is SUID **narnia2**. Some shells may drop privileges if **RUID ≠ EUID**.
+* `ret = getenv("EGG"); ret();` casts a `char *` environment pointer into a function pointer `int (*ret)()` and executes an indirect `call` (e.g. `call eax`) directly to that address. At the CPU level, x86 makes no distinction between data strings and machine code — instruction fetch simply reads bytes from `EIP` as long as the page mapping has execute permission (`PROT_EXEC`).
+* **Why NX / DEP matters**: On modern Linux binaries, the stack and initial environment block (`envp`) are marked read/write only (`RW`, non-executable) via the `PT_GNU_STACK` ELF header and the CPU's NX/XD page-table bit. Jumping to `EGG` on an NX-enabled binary triggers an immediate `SIGSEGV`. `narnia1` is intentionally built with an executable stack (`RWE`) so you can practice writing raw machine code.
+* **Environment strings and the NUL-byte constraint**: Process environment entries live on the stack as contiguous NUL-terminated `"KEY=VALUE\0"` C-strings. Any `0x00` byte inside `EGG` prematurely terminates the string during `export` or `getenv()`, and shell command substitution `$(...)` strips or rejects NUL bytes anyway. That is why every instruction in the payload uses **null-free encodings**:
+  * `xor eax, eax` (`\x31\xc0`) zeroes `eax` in 2 bytes without an immediate `0`.
+  * `mov al, 0x31` (`\xb0\x31`) sets the syscall number in the low 8-bit register instead of `mov eax, 0x31` (which would embed three `\x00` bytes).
+  * Pushing `//bin/sh` (`\x68\x2f\x2f\x73\x68` + `\x68\x2f\x62\x69\x6e`) makes the path exactly 8 bytes so no NUL padding is needed; the Linux VFS collapses duplicate slashes (`//bin/sh` == `/bin/sh`).
+* **SUID privilege retention (`geteuid` + `setreuid` + `execve`)**: Even though `narnia1` runs with `EUID = narnia2`, its `RUID` is still `narnia1`. Standard `/bin/sh` (`dash`) detects `RUID != EUID` at startup and drops `EUID` back down to `RUID` unless the caller explicitly aligns them first. Our 32-bit x86 `int 0x80` shellcode therefore runs three syscalls in sequence:
 
-  * Safe pattern: call **`geteuid()`** then **`setreuid(euid, euid)`** **before** spawning `/bin/sh`.
-* Environment variables are NUL-terminated. A **`\x00`** inside your payload will **truncate** it. Use **null-free shellcode**.
-* 32-bit Linux system calls via **`int 0x80`** are perfect here.
+```text
+  EGG in envp (stack)
+  +-------------------------------------------------------------------+
+  | 1. xor eax/ebx/ecx/edx; mov al, 0x31; int 0x80  --> geteuid()     |
+  |    returns EUID (narnia2) in EAX                                  |
+  | 2. xchg ebx, eax; mov ecx, ebx; mov al, 0x46; int 0x80            |
+  |    --> setreuid(euid, euid) sets RUID = EUID = narnia2            |
+  | 3. push 0; push "//bin/sh"; execve("/bin/sh", ["/bin/sh", 0], 0)  |
+  |    --> al = 0x0b, int 0x80 replaces image with narnia2 shell      |
+  +-------------------------------------------------------------------+
+```
 
 **Further reading:**
 
@@ -135,9 +148,18 @@ nairiepecu
 
 ---
 
+## Inspecting ELF protections & tracing syscalls
+
+Before running arbitrary bytes in `EGG`, you can verify the binary's memory permissions and test your shellcode behavior safely:
+
+* **Verify executable stack with `readelf`**: Run `readelf -l /narnia/narnia1` and inspect the `GNU_STACK` program header. Seeing `RWE` (Read, Write, Execute) instead of `RW` confirms why bytes in `envp` on the stack can execute; `objdump -d -M intel /narnia/narnia1` shows `getenv@plt` followed by an indirect `call` in `main`.
+* **Trace syscalls with `strace`**: If your shellcode crashes, `strace ./narnia1` prints each `int 0x80` syscall (`geteuid32`, `setreuid32`, `execve`) and its return value. Remember that `ptrace` disables SUID elevation (`AT_SECURE`), so `geteuid` reports `narnia1` under `strace` — verify the sequence works there, then run `./narnia1` directly to escalate.
+
+---
+
 ## Troubleshooting
 
-* **Segmentation fault** → Your `EGG` likely contains a `\x00` and got truncated. Generate bytes with `sys.stdout.buffer.write(b"...")`, not `print("...")`.
+* **Segmentation fault** → Your `EGG` likely contains a `\x00` and got truncated, or a byte was mangled by shell quoting. Generate bytes with `sys.stdout.buffer.write(b"...")`, not `print("...")`, and keep `export EGG=$(...)` double-quoted or clean of trailing newlines/word-splitting surprises (`0x20`/`0x09` if unquoted).
 * **Shell drops privileges** (`whoami` shows `narnia1`) → Ensure you used the `geteuid/setreuid` sequence and that the binary is SUID narnia2:
 
   ```bash
@@ -145,6 +167,16 @@ nairiepecu
   cat /proc/self/status | sed -n 's/^Uid:/Uid:/p'   # Euid should be narnia2
   ```
 * **Program still prints “Give me something to execute…”** → You’re in a new shell without the var. Re-export `EGG` in the same session before running `./narnia1`.
+
+---
+
+## Why this bug class disappears on modern Linux
+
+Several layers of compiler, kernel, and hardware protection block `getenv` -> function-pointer execution on modern systems:
+
+* **Strict C type checking**: Assigning `char *` (`getenv`) to `int (*)()` (`ret`) violates C type rules; modern compilers (`GCC 14+`, `Clang`) reject `-Wincompatible-pointer-types` as a compile error.
+* **Hardware `W^X` / NX enforcement**: Default builds emit `PT_GNU_STACK` with `RW` (never `E`), causing an immediate `SIGSEGV` if control flow jumps into stack, heap, or `envp` memory.
+* **ASLR, PIE, and `AT_SECURE`**: ASLR and PIE randomize stack and code mappings, while `ld.so` scrubs dangerous loader variables (`LD_PRELOAD`, `LD_LIBRARY_PATH`) under `AT_SECURE` for SUID binaries — though any SUID program must still treat custom variables like `EGG` as untrusted input.
 
 ---
 

@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "encoding", "reverse-engineering", "ssh"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan5.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ---
@@ -22,7 +22,7 @@ Log in as **leviathan4** using the password from Level 3 → 4.
 ```bash
 ssh leviathan4@leviathan.labs.overthewire.org -p 2223
 # password: WG1egElCvO
-````
+```
 
 > Why? Each Leviathan level is a different UNIX user. To solve 4 → 5, you must be `leviathan4`.
 
@@ -36,18 +36,26 @@ There’s something interesting in your home directory — find it and extract t
 
 ## A little bit of Theory
 
-* Sometimes binaries don’t hide a *password* — they output **encoded data** you must transform.
-* If you see a long string of `0`/`1`, think **binary → ASCII**.
-  Common quick decoders:
+* **Bitstreams and 8-bit ASCII framing:** Standard printable ASCII characters live in `0x20`–`0x7E`, stored in memory and emitted on stdout as **8-bit octets** in **MSB-first** (big-endian bit) order. Each byte's top bit is `0`, followed by the 7-bit character code:
 
-  * `perl -0777 -pe 's/\s+//g; $_ = pack("B*", $_)'`
-  * `xxd -r -b` (expects **groups of 8 bits**)
+```
+bitstream:  01101100  01100101  01110110  01101001  ...
+hex:          0x6C      0x65      0x76      0x69
+ASCII:         'l'       'e'       'v'       'i'
+```
+
+* **Recon inside hidden dot-directories:** On UNIX filesystems, any name starting with `.` is omitted by plain `ls` (a convention for user config files, not a security boundary). Running `ls -la` or `find . -maxdepth 2` surfaces hidden folders like `.trash/`.
+* **Inspect before executing:** Before running an unfamiliar binary from a hidden folder, `file` checks its format (e.g., dynamically linked 32-bit/64-bit ELF vs. shell script), and `strings` / `ltrace` / `strace` let you preview what it prints or opens without guessing.
+* **Perl `pack("B*", ...)` vs. `xxd -r -b`:**
+  * `perl -0777 -pe 's/\s+//g; $_ = pack("B*", $_)'` slurps the whole stream (`-0777`), strips spaces/newlines so octet boundaries stay aligned, and interprets the bitstring in MSB-first order (`"B*"` uppercase—lowercase `"b*"` reverses bit order within each byte and produces gibberish).
+  * `xxd -r -b` converts binary dumps back into raw bytes, but expects space- or newline-delimited 8-bit groups rather than an unbroken stream or arbitrary line wraps.
 
 **Further reading:**
 
 * <a href="https://perldoc.perl.org/perlrun" target="_blank" rel="noopener">Perl one-liners (`-pe`, `-0777`)</a>
-* <a href="https://perldoc.perl.org/functions/pack" target="_blank" rel="noopener">Perl `pack` function</a>
+* <a href="https://perldoc.perl.org/functions/pack" target="_blank" rel="noopener">Perl `pack` function (`B*` vs `b*`)</a>
 * <a href="https://manpages.ubuntu.com/manpages/noble/en/man1/xxd.1.html" target="_blank" rel="noopener">xxd(1) — Ubuntu manpage</a>
+* <a href="https://man7.org/linux/man-pages/man1/strings.1.html" target="_blank" rel="noopener">`strings(1)` — inspect printable ELF strings</a>
 
 
 ---
@@ -114,11 +122,33 @@ There’s something interesting in your home directory — find it and extract t
 
 ---
 
+## Companion tools: Python fallback & static inspection
+
+If a minimal container lacks `perl` or `xxd`, Python's standard library decodes an 8-bit stream in one line by slicing every 8 characters and converting base-2 integers to bytes:
+
+```bash
+./.trash/bin | python3 -c "import sys; b = ''.join(sys.stdin.read().split()); print(bytes(int(b[i:i+8], 2) for i in range(0, len(b), 8)).decode())"
+```
+
+You can also inspect `.trash/bin` without decoding its output manually first: `readelf -s .trash/bin` or `objdump -d -M intel .trash/bin` shows whether it opens `/etc/leviathan_pass/leviathan5` dynamically or loops over a static buffer in `.rodata` emitting `"0"`/`"1"` characters byte by byte.
+
+---
+
+## Security takeaway: encoding and obscurity are not protection
+
+This level illustrates two common misconceptions in software and systems security:
+
+1. **Encoding is not encryption:** Representing ASCII text as `0`/`1` bits, hexadecimal, or Base64 changes only the *representation*, not confidentiality. There is no secret key; anyone who recognizes 8-bit ASCII framing reverses the transform deterministically. True confidentiality requires authenticated encryption (such as AES-GCM or ChaCha20-Poly1305) with keys kept outside the binary and off untrusted hosts.
+2. **Dot-directories are not access control:** Placing `bin` inside `.trash/` hides it from a casual `ls`, which is pure security by obscurity. UNIX enforces access through ownership and permission bits (`chmod 0700` on directories/files owned by the target user), not hidden filenames. Notice also that `.trash/bin` does not even need a SUID bit to leak data if the secret is baked into the binary or readable to `leviathan4`.
+
+---
+
 ## Troubleshooting
 
-* **No output?** Run `./.trash/bin` from the **leviathan4** home directory.
-* **`xxd` complains?** Make sure bits are grouped into 8s (`sed 's/.\{8\}/& /g'`) or use the Perl one-liner.
-* **Weird leading characters?** Use the Perl command that strips whitespace before `pack`.
+* **No output?** Run `./.trash/bin` from the **leviathan4** home directory (or check `ls -la .trash` to verify execute permissions).
+* **`xxd` complains or drops characters?** Make sure bits are grouped into clean 8-bit octets (`sed 's/.\{8\}/& /g'`) with all stray spaces/newlines stripped first via `tr -cd '01'`, or switch to the Perl / Python one-liner.
+* **Garbled output in Perl?** Double-check uppercase `"B*"` (MSB-first) instead of lowercase `"b*"` (LSB-first), and ensure whitespace is stripped before calling `pack`.
+* **Weird leading characters?** Use the Perl command that strips whitespace before `pack` so an extra newline does not shift every subsequent 8-bit slice.
 
 ---
 

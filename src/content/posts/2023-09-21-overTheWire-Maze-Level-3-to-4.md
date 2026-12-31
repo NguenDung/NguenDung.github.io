@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "elf-internals", "ghidra", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze4.html"
 comments: true
-readingTime: 3
+readingTime: 6
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the **maze3** account from the previous level.
 ```bash
 ssh maze3@maze.labs.overthewire.org -p <PORT>
 # password: deekaihiek
-````
+```
 
 > Binary for this challenge: `/maze/maze4`
 
@@ -34,7 +34,7 @@ Abuse `/maze/maze4`’s ELF-parsing checks to make it **exec a file of our choos
 
 ## A little bit of Theory
 
-`maze4` opens the file you provide and **pretends** it’s an ELF. It reads the first 52 bytes into an `Elf32_Ehdr` (header) and then, using `ehdr.e_phoff`, seeks and reads 32 bytes into an `Elf32_Phdr` (program header). Then it validates:
+`maze4` opens the file path you provide and **pretends** it’s an ELF executable. It reads the first 52 (`0x34`) bytes into an `Elf32_Ehdr` (ELF header) and then, trusting `ehdr.e_phoff`, seeks to that offset and reads 32 (`0x20`) bytes into an `Elf32_Phdr` (program header). Then it validates:
 
 ```c
 // pseudo-code (decompiled)
@@ -52,12 +52,23 @@ if (phdr.p_paddr == ehdr.e_ident[8] * ehdr.e_ident[7]  &&  st.st_size < 120) {
 
 Notes:
 
-* `ehdr.e_ident[7]` and `[8]` are bytes 7 and 8 of the file. In a real ELF these are **OSABI** and **ABIVERSION**, but here they’re just “whatever’s at offsets 7 and 8”.
-* `phdr.p_paddr` is a 32-bit value located **12 bytes** into the 32-byte `Elf32_Phdr`.
-* The file must be **< 120 bytes**.
-* If the check passes, `execv(argv[1], NULL)` runs your file. If it starts with a shebang, the kernel will treat it as a script.
+* `ehdr.e_ident[7]` and `[8]` are bytes 7 and 8 of the file. In a valid ELF these are `EI_OSABI` and `EI_ABIVERSION`, but `maze4` never verifies the `\x7fELF` magic bytes (`e_ident[0..3]`), `e_type`, or `e_machine`, so those fields are simply whatever raw bytes sit at offsets 7 and 8.
+* `phdr.p_paddr` is a 32-bit little-endian integer located **12 bytes (`0x0c`)** into the 32-byte `Elf32_Phdr` (right after `p_type`, `p_offset`, and `p_vaddr`). Because `maze4` never checks that `e_phoff >= 52`, `Elf32_Phdr` can even **overlap** inside the 52-byte header.
+* The file size from `stat()` must be **< 120 bytes** (narrowing out normal compiled binaries, which carry hundreds of bytes of headers and sections).
+* If the check passes, `execv(argv[1], NULL)` invokes `sys_execve` inside the privileged `maze4` process. Inside the Linux kernel, `search_binary_handler()` inspects the file's leading magic bytes: `binfmt_elf` rejects it (`-ENOEXEC`), and `binfmt_script` takes over if the file begins with `#!`. The kernel then parses the interpreter path (`/bin/sh`) and re-dispatches `execve` with `argv = ["/bin/sh", argv[1]]`, inheriting `maze4`'s SUID effective UID.
 
-The trick: craft a tiny text file whose bytes satisfy the math, then make it a **script that spawns `/bin/sh`**.
+The trick: craft a 64-byte **ELF/shell polyglot** whose overlapping byte offsets satisfy the arithmetic while remaining valid `/bin/sh` script syntax on lines 1 and 2:
+
+```text
+Offset   Size  ELF field             Polyglot content
+0x00     10B   e_ident[0..9]         "#!/bin/sh\n"  -> [7]='s' (0x73), [8]='h' (0x68)
+0x0A      9B   e_ident[10..15]+type  "/bin/sh\n"    -> spawns interactive shell
+0x13      9B   padding               "AAAAAAAAA"    -> filler up to e_phoff
+0x1C      4B   ehdr.e_phoff          0x00000020     -> overlaps phdr inside header!
+0x20     12B   p_type/offset/vaddr   "BBBBBBBBBBBB" -> unchecked by maze4
+0x2C      4B   phdr.p_paddr          0x00002eb8     -> 0x73 * 0x68 = 0x2eb8
+0x30     16B   p_filesz..p_align     "B"*16         -> finishes 32-byte phdr
+```
 
 ---
 
@@ -86,7 +97,7 @@ Therefore we must set **`phdr.p_paddr = 0x00002eb8`**.
 
 ### 2) Make `ehdr.e_phoff` point where we place `phdr`
 
-`e_phoff` is at offset **0x1c (28)** inside the first 52 bytes. We’ll put the value `0x20` so the second read starts at file offset **0x20**.
+`e_phoff` sits at offset **0x1c (28)** inside the first 52 bytes. We write `0x20` there so the second `read()` starts at file offset **0x20**, overlapping the tail of `ehdr` and keeping the total file to just **64 bytes (`0x40`)**. Because `/bin/sh` reads its script line-by-line, line 1 (`#!/bin/sh`) is ignored as a comment and line 2 (`/bin/sh`) immediately spawns an interactive shell—so the interpreter never tries to parse the binary `AAAA...`/`BBBB...` padding on line 3 until you exit that shell.
 
 ### 3) Lay out the file
 
@@ -123,7 +134,7 @@ PY
 chmod +x /tmp/hello
 ```
 
-This file is well under 120 bytes.
+This file is 64 bytes—well under the 120-byte ceiling—and satisfies both `maze4`'s header arithmetic and `binfmt_script` dispatch.
 
 ### 4) Trigger `maze4` and pop a shell
 
@@ -153,8 +164,18 @@ ishipaeroo
 * We **fake** an ELF header in the first 52 bytes.
 * By choosing a shebang `#!/bin/sh\n`, the bytes at offsets 7 and 8 are `'s'` and `'h'`, so their product is `0x2eb8`.
 * We set `ehdr.e_phoff = 0x20` and place a fake `Elf32_Phdr` there with `p_paddr = 0x2eb8`.
-* File size < 120 → all checks pass → program calls `execv` on our file.
-* Kernel treats it as a script and executes `/bin/sh`, which gives us a shell.
+* File size is 64 bytes (< 120) → all checks pass → `maze4` calls `execv` on our file.
+* Kernel `binfmt_script` sees `#!`, launches `/bin/sh /tmp/hello` under `maze4`'s SUID effective UID, and line 2 opens an interactive shell.
+
+---
+
+## Inspecting the polyglot with readelf, xxd, and ltrace
+
+You can confirm the parser differential between `maze4` and standard Linux ELF tooling with three quick commands:
+
+* **`xxd /tmp/hello`** (or `hexdump -C /tmp/hello`): Displays the exact 64-byte layout so you can visually verify `'s'` (`0x73`) and `'h'` (`0x68`) at offsets `0x07`–`0x08`, `0x00000020` at `0x1c`, and `0x00002eb8` at `0x2c`.
+* **`readelf -h /tmp/hello`**: Immediately rejects the file as not being an ELF because the `\x7fELF` magic bytes are absent—highlighting that `maze4` trusted an unvalidated `read()` directly into `Elf32_Ehdr`.
+* **`ltrace /maze/maze4 /tmp/hello`**: Lets you observe `read()`, `lseek()`, and `puts("valid file, executing")` in sequence. (As with any SUID binary, tracing under `ltrace`/`strace` strips SUID privileges, so it shows the validation path without escalating.)
 
 ---
 
@@ -166,7 +187,16 @@ ishipaeroo
   * At offset 0x1c you really wrote `\x20\x00\x00\x00`
   * At offset 0x20+12 you really wrote `\xb8\x2e\x00\x00`
 * Make sure the file is executable: `chmod +x /tmp/hello`.
-* Remember **little-endian** when writing integers.
+* Remember **little-endian** when writing 32-bit integers (`0x20` → `\x20\x00\x00\x00`, `0x2eb8` → `\xb8\x2e\x00\x00`), and watch out for short reads/seeks if you test malformed files under 52 bytes.
+
+---
+
+## Defensive takeaway: header validation and TOCTOU
+
+`maze4` illustrates two classic systems-programming mistakes when handling untrusted file paths inside a privileged (SUID) binary:
+
+1. **Missing magic and bounds validation:** Populating `struct Elf32_Ehdr` via `read()` does not make a file an ELF. A safe parser checks `read()`/`lseek()` return values, verifies `e_ident[EI_MAG0..EI_MAG3] == "\x7fELF"` and `e_ident[EI_CLASS] == ELFCLASS32`, rejects overlapping headers (`e_phoff >= sizeof(Elf32_Ehdr)`), and validates `e_phoff + sizeof(Elf32_Phdr) <= st.st_size` with overflow-safe arithmetic.
+2. **SUID `execv()` and TOCTOU race conditions:** Calling `stat()`/`open()`/`read()` on `argv[1]` and then `execv(argv[1], NULL)` by pathname creates a classic **Time-of-Check to Time-of-Use (TOCTOU)** race: an attacker could swap `/tmp/hello` via symlink or `rename()` between validation and `execv()`. Even without a race, an SUID binary should never `execv()` an arbitrary user-writable file. Modern Linux deployments combine **`nosuid` mounts** on `/tmp`, **`fs.protected_symlinks`**, **`fstat(fd)` + `fexecve(fd, ...)`** on trusted root-owned paths, and kernel hardening that rejects `execve` calls with `argv == NULL` / `argc == 0` alongside standard compiler protections (NX, PIE/ASLR, stack canaries, Full RELRO).
 
 ---
 

@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "format-string", "sockets", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze8.html"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
 ## Login
@@ -168,6 +168,14 @@ jopieyahng
   Make sure you’re connecting while it’s listening, and that your payload goes via **netcat** (no newline mangling).
 * **ASLR pain?**
   The env address is fairly stable on this box for these levels; if it shifts, re-measure and adjust the two widths.
+
+---
+
+## Defensive Takeaway: Stopping Format-String & GOT Overwrites
+
+Two classic defenses eliminate this entire attack chain on modern Linux servers:
+1. **Constant format strings + `-Wformat -Werror=format-security`:** Never pass user-controlled data as the format parameter; write `snprintf(replybuf, sizeof(replybuf), "%s is wrong ^_^\n", buf)`. On glibc compiled with `_FORTIFY_SOURCE >= 2`, writable `%n` specifiers inside non-read-only format strings trigger an immediate abort (`*** %n in writable segment detected ***`).
+2. **Full RELRO (`-Wl,-z,relro,-z,now`):** Resolves all dynamic symbols eagerly at startup and remaps `.got` / `.got.plt` pages read-only (`PROT_READ`), so attempting to overwrite `GOT(strlen)` fails immediately with a write fault instead of redirecting execution. Verify RELRO on any binary with `readelf -l <bin> | grep RELRO` and `readelf -d <bin> | grep BIND_NOW`.
 
 ---
 

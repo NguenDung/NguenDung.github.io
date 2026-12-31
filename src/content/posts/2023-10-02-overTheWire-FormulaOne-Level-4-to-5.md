@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "pwn", "networking", "sockets", "memory-corruption", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone5.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Connect to the FormulaOne game as **formulaone4**:
 ```bash
 ssh formulaone4@formulaone.labs.overthewire.org -p 2232
 # password: (from previous level)
-````
+```
 
 ---
 
@@ -124,11 +124,29 @@ int main(int ac, char **av, char **env)
 
 ---
 
-## Theory
+## Under the hood: what `nemo1.c` is actually trying to do
 
-This program sets up **signal handlers** (`SIGINT`, `SIGCONT`) and allows interaction with buffers of fixed size (`buf2`, `envar`). There is clearly a chance for **buffer overflow / pointer overwrite**.
+At first glance, `nemo1.c` looks like a stack challenge because `func1()` allocates `char envar[NBUFSIZ+1]` on the stack, but the real target—`buf`, `brrr`, `mfptrr`, and `buf2[NBUFSIZ]`—consists of **global variables in the `.bss` segment** (uninitialized static storage).
 
-However, the crucial piece is this runtime check:
+The exploit path chains three distinct C bugs together:
+
+1. **Uninitialized `key` & deterministic PRNG (`check_main`):**
+   `main()` calls `srand(0xcafebabe)` and loops `while(*(++tmp)) func1(*tmp)` over the `envp` array (skipping `env[0]` because of the pre-increment `++tmp`). Each call to `func1()` copies up to `1024` bytes of an environment string into a stack buffer `envar[NBUFSIZ+1]` and returns without clearing it, leaving controlled bytes behind on the stack just below `main()`'s frame. Next, `check_main(av)` declares `long key;` **uninitialized**. If `HOME` is present and at least two bytes long (`home[1] != '\0'`), it computes `key = rand() + (int)home[0] + (int)home[1]`. Because glibc `rand()` returns a value in `[0, 0x7fffffff]` and two signed `char` values add at most `254`, `a + b + c` can never exceed `0x800000fd`—nowhere near `0xdeadbeef`. To reach `0xdeadbeef`, you have to unset `HOME` (or make it shorter than two bytes) so the assignment is skipped, allowing `key` to inherit `0xdeadbeef` from the residual stack bytes left by `func1()`'s `envar` buffer.
+2. **Signal-handler race (`TIMER`, `SIGINT`, `SIGCONT`):**
+   Once `key == 0xdeadbeef` passes, `check_main()` registers `int_handler` on `SIGINT` and `cont_handler` on `SIGCONT`. If `TIMER` is set in the environment, `sleep(1)` pauses *after* installing the signal handlers but *before* `buf = malloc(...)` overwrites `buf` from `av[1]`. Sending `SIGINT` during that window fires `int_handler()` while `buf` still points to `strdup(getenv("BUFFER"))` (or after `sleep(1)`, to `av[1]`). Notice also that calling `printf()`, `memcpy()`, and `exit()` inside a signal handler violates async-signal-safety (`signal-safety(7)`).
+3. **Unsigned `size_t` integer underflow (`int_handler`):**
+   Look closely at the length check before the copy:
+   ```c
+   if(strlen(buf) >= NBUFSIZ -1) {
+       exit(1);
+   }
+   memcpy(buf2,buf,strlen(buf)-1);
+   ```
+   If `buf` is an empty string (`""`, so `strlen(buf) == 0`), `0 >= 1023` is false—and then `strlen(buf) - 1` underflows unsigned `size_t` arithmetic to `SIZE_MAX` (`0xffffffff` on 32-bit, `0xffffffffffffffff` on 64-bit). That turns a guarded copy into an unbounded `.bss` overflow out of `buf2`, aiming to overwrite the function pointer `mfptrr` before `mfptrr(0)` is invoked.
+
+### Why the `.bss` layout guard blocks modern builds
+
+Before any of that logic runs, `main()` checks the relative addresses of the two `.bss` globals:
 
 ```c
 if((long)&buf2 > (long)&mfptrr) {
@@ -137,33 +155,45 @@ if((long)&buf2 > (long)&mfptrr) {
 }
 ```
 
-This ensures the relative stack layout must match a specific pattern (pointer `mfptrr` below `buf2`). On modern GCC / glibc builds, this layout is different, so the exploit path doesn’t work anymore.
+Because `memcpy` writes upward toward higher virtual addresses, `buf2` can only overflow into `mfptrr` if `&buf2 < &mfptrr`:
 
-That means the challenge is tied to a **specific compiler and memory layout** from when the wargame was first released.
+```text
+Legacy layout (&buf2 < &mfptrr):       Modern GCC layout (&buf2 > &mfptrr):
+Low addresses                          Low addresses
++-------------------------+            +-------------------------+
+| char buf2[1024]         |            | void (*mfptrr)()        |
++-------------------------+            +-------------------------+
+| ...                     |  overflow  | ...                     |
++-------------------------+    --->    +-------------------------+
+| void (*mfptrr)()        |            | char buf2[1024]         |
++-------------------------+            +-------------------------+
+High addresses                         High addresses
+```
+
+In older GCC/binutils toolchains (where tentative globals went into `COMMON` symbols and linkers often ordered or grouped symbols differently from declaration order), `buf2` could end up below `mfptrr`. On modern GCC (especially with `.bss` placement by alignment/declaration order and `-fno-common` enabled by default since GCC 10), `mfptrr` sits at a lower address than `buf2`, so `&buf2 > &mfptrr` is true and the binary exits immediately.
 
 ---
 
-## Solution
+## Why it stalls on modern builds (and how to verify)
 
-1. The intended exploit path is to trigger a buffer overflow and overwrite the function pointer `mfptrr` so that it points to malicious code.
-2. Unfortunately, the stack check aborts execution on modern systems:
+1. The intended exploit chain was to pass the `key == 0xdeadbeef` check, trigger `int_handler()` via `SIGINT` with an empty `buf`, and let the `size_t` underflow overwrite `mfptrr` with controlled data before `mfptrr(0)` executes.
+2. On the live server, executing the binary hits the layout check right away:
 
    ```
    [!] Sorry, it's unlikely you can exploit this with your version of gcc.
    ```
-3. This effectively blocks us unless we recompile with an older GCC that arranged variables differently.
-
-So while we can inspect and understand the vulnerable code, we can’t practically exploit it on the current OTW servers.
+3. You can confirm the exact symbol ordering yourself with `nm -n /formulaone/formulaone5 | grep -E 'buf2|mfptrr'` or `readelf -s /formulaone/formulaone5`—both list the `.bss` virtual addresses of `buf2` and `mfptrr` directly, and `objdump -d /formulaone/formulaone5` shows the `(long)&buf2 > (long)&mfptrr` comparison compiled into `main`. If you want to study the chain hands-on locally, compile a non-SUID copy of `nemo1.c` in a lab VM and inspect it under `gdb` (`p &buf2`, `p &mfptrr`, `disas check_main`) to see both the `.bss` ordering and where `key` lands relative to `func1`'s `envar` frame. Unless you recompile `nemo1.c` with a legacy toolchain or a custom linker script that places `buf2` before `mfptrr`, the SUID binary on the server cannot reach the vulnerable `check_main` path.
 
 ---
 
-## Conclusion
+## Why this bug class disappears on modern Linux
 
-This is the last *playable* level of FormulaOne. The intended exploit (overwriting the function pointer after manipulating buffers + signals) only works on certain legacy GCC versions.
+Even without the binary's own self-check, modern compiler toolchains and Linux hardening eliminate several links in this chain at once:
 
-Because of that, the OverTheWire admins left the challenge code up as a curiosity, but it cannot be solved under the current server configuration.
+* **Compiler diagnostics & `-fno-common`:** `-Wall -Wuninitialized` flags `long key` being read without guaranteed assignment, `-Wsign-conversion` / static analyzers flag `strlen(buf) - 1` when `strlen` can be `0`, and `-fno-common` stops tentative globals from relying on legacy `COMMON` symbol ordering.
+* **Memory-layout & relocation hardening:** Full RELRO (`-Wl,-z,relro,-z,now`), PIE, and ASLR randomize segment bases and protect GOT/function pointers, while modern code replaces raw `memcpy`/`strncpy` + manual `strlen - 1` math with explicit bounds checks (`if (len > 0 && len < sizeof(buf2))`) and avoids non-async-signal-safe calls (`printf`, `memcpy`) inside signal handlers.
 
-It’s a slightly anti-climactic ending, but that’s the nature of older wargames — sometimes compilers and protections evolve, breaking old challenges.
+Because the OverTheWire maintainers left `formulaone5` and `nemo1.c` intact on disk as a historical artifact, it still serves as a clean case study in how toolchain evolution can silently invalidate legacy `.bss` adjacency exploits.
 
 ---
 

@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "shellcode", "gdb", "xor"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno3.html"
 comments: true
-readingTime: 3
+readingTime: 7
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 1 → 2**:
 ```bash
 ssh utumno2@utumno.labs.overthewire.org -p 2227
 # password: ceewaceiph
-````
+```
 
 Then move to the game folder:
 
@@ -40,7 +40,47 @@ Binary: **`/utumno/utumno2`**
 
 ---
 
+## A Little Bit of Theory: `execve()`, Process Startup, and Stack Layout
+
+When you run a program from a shell like `bash`, the shell calls `execve(pathname, argv, envp)` and passes `argv[0] = pathname` by convention. Inside the Linux kernel (`load_elf_binary` and `create_elf_tables`), the kernel builds the initial user-space stack from high addresses downward before handing control to the dynamic linker and `_start`:
+
+```text
+High addresses
+  +-----------------------------------+
+  | Argument & environment strings    |  <- NUL-terminated strings (argv[], envp[])
+  +-----------------------------------+
+  | NULL                              |  <- end of envp[]
+  | envp[0], envp[1], ... envp[9] ... |  <- array of char* pointers
+  +-----------------------------------+
+  | NULL                              |  <- end of argv[]
+  | argv[0], ...                      |  <- omitted when argv == NULL
+  +-----------------------------------+
+  | argc                              |  <- 0 if execve(..., NULL, envp)
+  +-----------------------------------+  <- initial ESP at _start
+Low addresses
+```
+
+Because `argc` is simply the count of non-NULL entries in `argv`, calling `execve("/utumno/utumno2", NULL, envp)` from a C wrapper sets `argc = 0`—a state you cannot trigger directly from an interactive shell without `exec -a` tricks (which still keep `argc >= 1`).
+
+Inside `main` on 32-bit x86 (System V i386 ABI), arguments sit above the saved frame pointer (`EBP`) and saved return address (`EIP`), while local variables sit below `EBP`:
+
+```text
+  [ EBP + 0x0c ]  pointer array (envp base in this frame)
+  [ EBP + 0x08 ]  argc (must equal 0)
+  [ EBP + 0x04 ]  saved EIP (return address)   <-- overwritten at byte 24
+  [ EBP + 0x00 ]  saved EBP
+  [ EBP - 0x0c ]  dst (12-byte local buffer)   <-- strcpy writes upward from here
+```
+
+Notice the offset math: `envp + 0x28` advances by `40` bytes (`10 * 4`-byte pointers on 32-bit x86), selecting `envp[9]`. Because `strcpy` stops only at a `0x00` byte, any string in `envp[9]` longer than the local frame allocation overwrites `saved EBP` and `saved EIP`. Meanwhile, all environment strings (including `envp[8]`) remain parked at higher stack addresses, making `envp[8]` a convenient staging area for code when the stack is marked executable.
+
+Note also how SUID execution works at the VFS layer: `/utumno/utumno2` has the setuid bit owned by `utumno3`. When our wrapper calls `execve()`, the kernel transitions `euid` to `utumno3` so the spawned shell inherits permissions to read `/etc/utumno_pass/utumno3`. Under `gdb` or `strace`, however, Linux drops SUID privilege escalation for unprivileged callers (`ptrace` safety), so debugging runs execute as `utumno2` and stack addresses can shift slightly compared to a direct shell run.
+
+---
+
 ## Source Code / Disassembly Notes
+
+Before opening `gdb`, you can inspect the binary statically with `objdump -d -M intel /utumno/utumno2 | less` to locate `main` and `strcpy@plt`, or run `readelf -l /utumno/utumno2` to inspect the `GNU_STACK` program header—confirming `RWE` (Read/Write/Execute) permissions on the stack segment.
 
 From `gdb`:
 
@@ -235,6 +275,17 @@ gcc -m32 -static code.c -o code && ./code && whoami && cat /etc/utumno_pass/utum
   * Avoid bad bytes in environment strings.
   * Use more NOPs if needed; adjust the address a little (±0x10).
 * **32-bit toolchain errors?** Compile with **`-m32`** and assemble with **`-f elf32`**.
+* **Stack address mismatch outside `gdb`?** `gdb` injects extra environment variables (such as `LINES` and `COLUMNS`) and may alter `argv[0]` expansion, shifting stack addresses by tens of bytes. Inspect `env` in both contexts or widen the NOP sled.
+
+---
+
+## Why This Bug Class Disappears on Modern Linux
+
+Three independent layers neutralize this entire class of vulnerability on contemporary distributions:
+
+1. **Kernel `argc == 0` hardening:** Following CVE-2021-4034 (PwnKit), modern Linux kernels (`fs/exec.c`) and `glibc` (`__libc_start_main`) reject or safely handle `execve()` invocations with empty `argv` (`argc == 0`), preventing SUID binaries from being driven into unexpected `argc == 0` code paths.
+2. **Compiler & linker protections:** Building with `-fstack-protector-strong` places a random stack canary between `[ebp-0xc]` and `[ebp]`, aborting before `ret` if `strcpy` overflows the local buffer. Replacing `strcpy` with bounded primitives (`snprintf`, `strlcpy`, or explicit length checks) eliminates the root cause in source code.
+3. **OS memory protections (`NX` + `ASLR`):** Modern binaries mark `GNU_STACK` as non-executable (`RW` without `E`), causing CPU hardware (`NX` bit) to fault immediately if `EIP` jumps into an environment variable on the stack. Full ASLR (`randomize_va_space = 2`) also randomizes the stack base on every `execve()`, preventing static guesses like `0xffffdfb0`.
 
 ---
 

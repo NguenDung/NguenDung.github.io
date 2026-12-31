@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "permissions", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit10.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Log in as **bandit9** using the password you just obtained from Level 8 → 9.
 ```bash
 ssh bandit9@bandit.labs.overthewire.org -p 2220
 # password: 4CKMh1JI91bUIZZPXDqGanal4xvAg0JM
-````
+```
 
 > Why? Each Bandit level is a separate UNIX user. To solve 9 → 10, you must be the `bandit9` user.
 
@@ -32,14 +32,22 @@ The password for the next level is stored in **`data.txt`** and appears as a **h
 
 ## A little bit of Theory
 
-* **`strings`** extracts printable (ASCII) sequences from a (possibly) binary file.
+Running `cat` on a binary file is a fast way to wreck your terminal session. Raw bytes like `0x1b` (`ESC`) can trigger VT100/ANSI escape sequences that garble your prompt, switch character sets, or spam BEL (`0x07`) chimes. Instead, you want a scanner that walks the raw byte stream and keeps only printable runs.
 
-  * Minimum length: `-n 4` (often default).
-  * Show offsets (optional): `-t x` (hex) or `-t d` (decimal).
-* **`grep`** filters lines by pattern.
+* **`strings`** acts as a sliding-window byte filter over any file (ELF binary, firmware dump, or mixed blob like `data.txt`):
+  * By default, GNU `strings` outputs contiguous sequences of **4 or more** printable ASCII bytes (`0x20`–`0x7e` plus `0x09` tab) ended by a non-printable byte (`0x00` or binary noise). You can change that threshold with `-n <len>`.
+  * On structured ELF binaries, some builds default to scanning only initialized data sections (`.rodata`, `.data`); passing `-a` forces a full-file scan, though unstructured files already get scanned end-to-end.
+  * Show byte offsets with `-t x` (hex) or `-t d` (decimal) to see where a string lives inside the file.
+* **`grep`** filters lines by pattern:
+  * Extended regex `-E '={3,}'` matches any line containing at least three consecutive `=` characters.
+* **Why the `=` anchor matters:** Printable ASCII (`0x20`–`0x7e`) covers 95 out of 256 possible byte values (~37%). Across tens of kilobytes of random binary noise, four printable bytes appear next to each other purely by chance all the time. Filtering for `={3,}` drops all that statistical chaff immediately.
 
-  * Regex for three-or-more equals signs: `-E '={3,}'`
-* Pipe `strings` → `grep` to cut noise fast.
+```text
+data.txt byte stream:
+  [0x9f 0x00 0xc3 0x1b ...] ──▶ skipped (non-printable)
+  [0x3d 0x3d 0x3d 0x20 0x46 0x47 ...] ──▶ emitted: "=== FGUW..." ──▶ matched by grep
+  [0x00 0x88 0xfe ...] ──▶ resets window
+```
 
 **Further reading:**
 
@@ -55,7 +63,7 @@ The password for the next level is stored in **`data.txt`** and appears as a **h
    ls -l
    ```
 
-   *Why?* Sanity check that `data.txt` exists and you’re in the right place.
+   *Why?* Sanity check that `data.txt` exists, isn't empty, and is readable by `bandit9`. If you run `file data.txt` here, you'll see `data` rather than `ASCII text`, confirming binary bytes are mixed in.
 
 ![ls data.txt](/assets/images/bandit/level-9-to-10/file.jpg)
 
@@ -67,7 +75,7 @@ The password for the next level is stored in **`data.txt`** and appears as a **h
    strings data.txt | grep -E '={3,}[A-Za-z0-9+/=]{8,}'
    ```
 
-   *Why?* `strings` surfaces human-readable chunks; `grep` narrows to the few lines preceded by equals signs.
+   *Why?* `strings` strips control bytes and splits printable runs onto separate lines; `grep` pins down the handful of lines marked with multiple equals signs. Note that if there's a space between `===` and the password, the first command catches it while the stricter regex expects no space—start broad, tighten only if needed.
 
 ![strings + grep](/assets/images/bandit/level-9-to-10/succes.jpg)
 
@@ -77,7 +85,7 @@ The password for the next level is stored in **`data.txt`** and appears as a **h
    strings -t x data.txt | grep -E '={3,}'
    ```
 
-   *Why?* Offsets help you verify where the readable text sits inside the file (not required to solve).
+   *Why?* Printing hex offsets tells you whether the readable chunks sit near the header, scattered through the middle, or appended to the tail of the file—handy later when inspecting firmware blobs or patched binaries.
 
 4. **Copy the password** (no extra spaces/newlines).
 
@@ -88,6 +96,20 @@ The password for the next level is stored in **`data.txt`** and appears as a **h
    ssh bandit10@bandit.labs.overthewire.org -p 2220
    # paste the password you just found when prompted
    ```
+
+## Alternative Approach & Pitfalls
+
+If `strings` isn't installed in a minimal container or embedded BusyBox shell, `grep` itself can scan binary streams with `-a` (`--text`) alongside `-oE` to extract just the matching run:
+
+```bash
+grep -a -E '={3,}' data.txt
+```
+
+Or strip non-printable bytes manually with `tr -cd '[:print:]\n' < data.txt | grep '==='`, though without newlines in the binary blob everything collapses onto one giant line—which is exactly why `strings` emits a newline at every non-printable boundary.
+
+Two real-world `strings` traps to keep in mind:
+* **UTF-16LE blind spot:** Windows/PE binaries and `.NET` assemblies store wide strings as two bytes per character (`'A' 0x00 'B' 0x00`). Default `strings` stops at the `0x00` and prints nothing; pass `-e l` (little-endian 16-bit) when hunting strings in Windows executables.
+* **Locale interference:** Under UTF-8 locales, certain byte sequences get treated differently by text tools. Running `LC_ALL=C` locks byte-by-byte ASCII behavior.
 
 ## Password
 
@@ -102,6 +124,16 @@ FGUW5ilLVJrxX9kMYMmlN4MgbpfMiqey
 * Too much output from `strings`? → Add the filter: `grep -E '={3,}'`.
 * Still nothing? → Try the looser `grep '==='` (regex flavors differ slightly).
 * Odd characters? → Force C locale: `LC_ALL=C strings data.txt | grep '==='`.
+* Messed up your terminal by accidentally running `cat data.txt`? → Type `reset` and press Enter to reinitialize the tty state.
+
+## Hardening Note: Secrets Left in Binaries
+
+Running `strings` is almost always the first 10 seconds of triage on an unfamiliar binary, Android APK, firmware image, or core dump. Compiling C or Go source into machine code does **not** encrypt string literals—constants sit right inside `.rodata` in plaintext.
+
+In production builds:
+* Never bake API keys, internal staging URLs, or signing secrets into compiled binaries or mobile apps. Inject them at runtime from a secret manager or issue short-lived tokens.
+* Run `strip --strip-unneeded` on release binaries if you want to drop internal symbol names (though `.rodata` literals remain visible).
+* Zero sensitive memory buffers with `explicit_bzero()` before freeing them so secrets never survive in crash core dumps (`gcore`) or swap.
 
 ---
 
@@ -114,4 +146,3 @@ FGUW5ilLVJrxX9kMYMmlN4MgbpfMiqey
 Until next time — **Otsumachi!!** 💖☄️✨
 
 ![Cinema](/assets/images/advice/cinema.gif)
-

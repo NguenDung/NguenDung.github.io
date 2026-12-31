@@ -10,19 +10,19 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "permissions", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit2.html"
 comments: true
-readingTime: 2
+readingTime: 3
 ---
 
 ## Login
 
-Log in as **bandit1** using the password you found in the previous level.
+Log in as **bandit1** using the password from the previous level:
 
 ```bash
 ssh bandit1@bandit.labs.overthewire.org -p 2220
 # password: ZjLjTmM6FvvyRnrb2rfNWOZOTa6ip5If
-````
+```
 
-> Why? Each Bandit level is a different UNIX user. To solve 1 → 2, you must be logged in as `bandit1`.
+> Why? Each Bandit level is a separate UNIX user. To read files inside `/home/bandit1`, you must hold `bandit1`'s UID.
 
 ## Task
 
@@ -32,30 +32,37 @@ The password for the next level is stored in a file named **-** (a single hyphen
 
 ## A little bit of Theory
 
-* In many UNIX tools, a lone **`-`** means **“use standard input”** (stdin) instead of a file path.
-  Example: `cat -` waits for you to type, then echoes what you type.
-* To read a **file literally named `-`**, you must prevent the command from treating it as stdin or an option. Common ways:
+At the Linux kernel / VFS layer, `-` is a completely legal filename — the only two bytes forbidden in a Linux filename are `/` (path separator) and `\0` (NUL string terminator).
 
-  * **Prefix with a path**: `cat ./-` or `cat /home/bandit1/-`
-  * **Use option terminator**: `cat -- -` (everything after `--` is a filename, not an option)
-* Quick reminders:
+The trap here lives in **userspace argument parsing**, not the filesystem. Almost every GNU/POSIX command-line tool parses `argv` via `getopt()` before opening any file:
 
-  * `ls -la` lists all files, including hidden ones, and shows ownership/permissions.
-  * Absolute path **`/home/bandit1/-`** always works regardless of your current directory.
+```
+Command              How cat interprets argv[1]              Result
+------------------   -------------------------------------   -------------------------
+cat -                Special token: read fd 0 (stdin)        Hangs waiting for input
+cat -- -             "--" ends option parsing; "-" is file   Opens "-" on disk
+cat ./-              Starts with '.', not '-'                Opens "./-" on disk
+cat < -              Shell opens "-" as fd 0 before exec()   Reads "-" via stdin
+```
+
+* **`cat -` hangs:** By POSIX convention, a bare `-` tells utilities to read **standard input (stdin)** instead of an on-disk path. `cat -` sits there echoing whatever you type until you send EOF (`Ctrl+D`).
+* **Prefixing a path (`./-` or `/home/bandit1/-`):** Because the argument starts with `.` or `/`, `getopt()` skips option/stdin handling and passes the string straight to `openat()`.
+* **Option terminator (`--`):** Everything after `--` is forced into positional filename operands, so `cat -- -` treats `-` as a literal filename rather than a flag or stdin marker (note: `--` works for most GNU coreutils like `cat`, `rm`, and `grep`, though a handful of tools still treat a lone `-` after `--` as stdin — `./-` is universally safe).
 
 **Further reading:**
 
 * <a href="https://www.google.com/search?q=dashed+filename" target="_blank" rel="noopener">Why a dash `-` is tricky as a filename </a>
 * <a href="https://linux.die.net/abs-guide/special-chars.html" target="_blank" rel="noopener">Bash special characters (ABS Guide) </a>
 
-## Solution 
+## Solution
+
 1. **Verify where you are**
 
    ```bash
    pwd
    ```
 
-   *Why?* Confirms you start in `/home/bandit1` (the home directory).
+   *Why?* Confirms you landed in `/home/bandit1`.
 
 2. **List files to see the target**
 
@@ -63,7 +70,7 @@ The password for the next level is stored in a file named **-** (a single hyphen
    ls -la
    ```
 
-   *Why?* Ensures the file named `-` really exists and shows its permissions.
+   *Why?* Confirms `-` sits in the current directory and shows its size and permissions.
 
 3. **Read the file named `-` safely**
 
@@ -71,20 +78,23 @@ The password for the next level is stored in a file named **-** (a single hyphen
    cat ./-
    ```
 
-   *Why?* Using `./-` treats `-` as a literal filename in the current directory, avoiding the stdin special meaning.
+   *Why?* `./-` resolves to the exact same inode as `-`, without starting with a hyphen.
 
-   *Alternatives (both valid):*
+   *Other valid ways to bypass `cat`'s parser:*
 
    ```bash
    cat -- -
    cat /home/bandit1/-
+   cat < -
    ```
+
+   Notice that `cat < -` works for a totally different reason: **Bash** resolves `-` via `open()` during shell redirection and attaches it to file descriptor `0`, so `cat` never sees `-` in `argv` at all.
 
 ![cat](/assets/images/bandit/level-1-to-2/succes.jpg)
 
-4. **Copy the password** (avoid trailing spaces/newlines).
+4. **Copy the password** (double-check there are no trailing spaces or newlines).
 
-5. **Log into the next level (bandit2)**
+5. **Log into the next level (`bandit2`)**
 
    ```bash
    exit
@@ -92,19 +102,23 @@ The password for the next level is stored in a file named **-** (a single hyphen
    # paste the password you just found when prompted
    ```
 
+### Quick pitfalls
+
+* **Terminal looks frozen after `cat -`:** You accidentally started reading from stdin. Press `Ctrl+D` (EOF) or `Ctrl+C` to break out.
+* **`cat: invalid option -- '...'`:** Happens on files starting with `-` when you forget `./` or `--`.
+* **`No such file or directory`:** Confirm `pwd` is `/home/bandit1` or use the full path `/home/bandit1/-`.
+
 ## Password
 
 > This is the password shown in my run; if yours differs, copy the one from your own terminal output.
 
-```
+```text
 263JGJPfgU6LtdEvgfWU1XP5yac29mFx
 ```
 
-**Troubleshooting**
+## Why this matters in production
 
-* `cat: invalid option -- '-'` → Use `cat ./-` or `cat -- -` instead of `cat -`.
-* `No such file or directory` → Confirm you’re in `/home/bandit1` or use the absolute path `/home/bandit1/-`.
-* `Permission denied` → Double-check you’re logged in as `bandit1`.
+Dash-prefixed filenames aren't just a quirky puzzle — they cause **argument injection** vulnerabilities. If a cron job or backup script runs an unguarded wildcard like `tar cf /backup/out.tar *` or `rm *` inside an untrusted directory, an attacker who drops files named `--checkpoint=1` and `--checkpoint-action=exec=sh payload.sh` can turn a wildcard expansion into arbitrary command execution. Always anchor globs with `./*` or insert `--` before expanded filenames (e.g., `rm -- "$file"`).
 
 ---
 
@@ -117,5 +131,3 @@ The password for the next level is stored in a file named **-** (a single hyphen
 Until next time — **Otsumachi!!** 💖☄️✨
 
 ![Cinema](/assets/images/advice/cinema.gif)
-
-

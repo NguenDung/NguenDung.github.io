@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "ssh", "permissions"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit19.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Log in as **bandit18** using the password you obtained from Level 17 → 18.
 ```bash
 ssh bandit18@bandit.labs.overthewire.org -p 2220
 # password: x2gLTTjFwMOhQ8oWNbMN362QKxfRqGlO
-````
+```
 
 > Why? Each Bandit level is a separate UNIX user. To solve 18 → 19, you must be the `bandit18` user.
 
@@ -31,11 +31,26 @@ ssh bandit18@bandit.labs.overthewire.org -p 2220
 The password for the next level is stored in a file called **`readme`** in the home directory.
 **Problem:** Someone modified **`.bashrc`** to **log you out immediately** on SSH login.
 
-## A little bit of Theory
+## Shell Startup Mechanics: Why `.bashrc` Fires (and When It Bypasses)
 
-* **Interactive shells** read `~/.bashrc` and can be scripted to `exit` right away (you’ll see `Byebye!`).
-* You can **bypass interactive login** by asking SSH to **run a command directly** (non-interactive), e.g. `cat readme`.
-* Alternatives: **`scp`**/`sftp` to pull the file without opening an interactive shell.
+When you run `ssh bandit18@...` with no command, `sshd` allocates a pseudo-terminal (PTY) and spawns your login shell as `-bash` (an **interactive login shell**). On Debian/Ubuntu systems like Bandit, `-bash` reads `/etc/profile` and `~/.profile`, and `~/.profile` explicitly sources `~/.bashrc`. Near the bottom of `bandit18`'s `~/.bashrc`, a trap prints `Byebye!` and executes `exit`, slamming the door before you ever see a prompt.
+
+So why does passing `'cat readme'` work? When you supply a remote command to `ssh`, `sshd` skips PTY allocation and invokes `bash -c 'cat readme'`—a **non-interactive** shell. Even on Debian builds where Bash checks `~/.bashrc` under SSH (`SSH_SOURCE_BASHRC`), the very first lines of Ubuntu/Debian's default `~/.bashrc` run an interactive guard:
+
+```bash
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+```
+
+Because `$-` does not contain `i` in `bash -c 'cat readme'`, `~/.bashrc` hits `return` immediately and exits the file *before* reaching the `Byebye!` trap at the bottom.
+
+```text
+ssh user@host                  --> PTY + interactive login shell --> .profile --> .bashrc (past guard) --> Byebye! (kicked)
+ssh user@host 'cat readme'     --> no PTY, bash -c 'cat readme' --> .bashrc hits `return` (not *i*) --> prints readme!
+scp / sftp                     --> subsystem / non-interactive  --> never enters interactive shell   --> transfers file!
+```
 
 **Further reading:**
 
@@ -51,7 +66,7 @@ The password for the next level is stored in a file called **`readme`** in the h
    ssh bandit18@bandit.labs.overthewire.org -p 2220
    ```
 
-   *Why?* You’ll be kicked out immediately due to `.bashrc`. That’s the point of the level.
+   *Why?* Confirms you have the right `bandit18` password—auth succeeds, then `~/.bashrc` prints `Byebye!` and closes the connection.
 
    ![Byebye placeholder](/assets/images/bandit/level-18-to-19/bye.jpg)
 
@@ -61,7 +76,7 @@ The password for the next level is stored in a file called **`readme`** in the h
    ssh -p 2220 bandit18@bandit.labs.overthewire.org 'cat readme'
    ```
 
-   *Why?* This executes `cat readme` **without** launching an interactive shell, so `.bashrc` doesn’t log you out.
+   *Why?* Forces `sshd` to run `cat readme` non-interactively via `bash -c`, hitting the `*i*` early return in `.bashrc` and streaming `readme` straight back to your local `stdout`.
    If you prefer absolute paths:
 
    ```bash
@@ -69,6 +84,14 @@ The password for the next level is stored in a file called **`readme`** in the h
    ```
 
    ![ssh-cat placeholder](/assets/images/bandit/level-18-to-19/a.jpg)
+
+   *Bonus — want a full interactive shell anyway?* Pass `-t` to allocate a PTY and launch a clean shell that ignores rc files:
+
+   ```bash
+   ssh -t -p 2220 bandit18@bandit.labs.overthewire.org 'bash --norc'
+   ```
+
+   The outer `bash -c` skips the trap (non-interactive), and the inner `bash --norc` skips reading `~/.bashrc` altogether, dropping you right into `bandit18`'s home directory.
 
 3. **(Option B) Copy the file out with `scp`**
 
@@ -85,6 +108,8 @@ The password for the next level is stored in a file called **`readme`** in the h
    cat ./bandit19.pass
    ```
 
+   Note the uppercase `-P` for port in `scp`/`sftp` (whereas `ssh` uses lowercase `-p`—a classic flag mismatch!).
+
    ![scp placeholder](/assets/images/bandit/level-18-to-19/b.jpg)
 
 4. **(Option C) Use `sftp`**
@@ -94,6 +119,8 @@ The password for the next level is stored in a file called **`readme`** in the h
    sftp> get readme -
    sftp> bye
    ```
+
+   `sftp` talks to `sshd`'s SFTP subsystem rather than an interactive bash prompt, letting you list files (`ls`) and stream `readme` safely.
 
    ![sftp placeholder](/assets/images/bandit/level-18-to-19/c.jpg)
 
@@ -106,7 +133,6 @@ The password for the next level is stored in a file called **`readme`** in the h
    # paste the password you just extracted
    ```
 
-
 ## Password
 
 > This is the password from my run; if yours differs, use the one your terminal printed.
@@ -115,13 +141,15 @@ The password for the next level is stored in a file called **`readme`** in the h
 cGWpMaKXVwDUNgPAVJbWYuGHVn9zl3j8
 ```
 
-**Troubleshooting**
+## Troubleshooting
 
-* **Still seeing `Byebye!`?** → Ensure you used the **remote command** form (quotes matter):
+* **Still seeing `Byebye!`?** → Ensure you passed the remote command as an argument after the host (quotes keep spaces/args intact on the remote side):
   `ssh -p 2220 bandit18@bandit.labs.overthewire.org 'cat readme'`
-* **Permission denied (publickey)?** → You accidentally tried logging with a key instead of a password. Use the password from 17 → 18.
+  Also verify you didn't accidentally pass `-t` without a command—allocating a PTY without a command still launches an interactive login shell and triggers the trap.
+* **Permission denied (publickey)?** → If you still have `-i ./bandit17.key` or an agent loaded from Level 16, SSH might fail key auth before asking for a password. Use the password from 17 → 18 (or add `-o PubkeyAuthentication=no`).
+* **`scp` complains about `-p` or behaves like SFTP?** → `ssh` takes `-p 2220`; `scp` and `sftp` take uppercase `-P 2220`. On modern OpenSSH (9.0+), `scp` uses the SFTP protocol under the hood by default rather than the legacy `scp -t/-f` remote shell command—either way, it avoids launching an interactive shell prompt, and adding `-O` forces the legacy protocol if you ever test an older server.
 * **Weird characters/newlines** → Re-run and copy only the line printed by `cat readme`.
-* **Command not found** → Use absolute path: `'/bin/cat /home/bandit18/readme'`.
+* **Command not found** → Use an explicit binary path: `'/bin/cat /home/bandit18/readme'`.
 
 ---
 
@@ -136,6 +164,10 @@ ssh -p 2220 bandit18@bandit.labs.overthewire.org 'cat /home/bandit18/readme'
 # (paste the printed line as the password)
 ```
 
+## Hardening Note: `.bashrc` Is Not Access Control
+
+Putting `exit` or a restricted menu inside `.bashrc` or `.profile` is a classic broken defense. Users can bypass startup scripts on the client side simply by passing a command (`ssh host 'id'`), spawning `bash --norc`, or using `scp`/`sftp`. If an account should never get shell access or should only run one specific command (like `git` or backups), enforce it server-side in OpenSSH: use `/usr/sbin/nologin` in `/etc/passwd`, configure `ForceCommand internal-sftp` with `ChrootDirectory` in `/etc/ssh/sshd_config`, or restrict individual keys with `command="...",no-pty,no-port-forwarding` inside `authorized_keys`.
+
 ---
 
 **Congrats 🎉** You bypassed the interactive shell trap and extracted the next password — welcome to **bandit19**!
@@ -147,4 +179,3 @@ ssh -p 2220 bandit18@bandit.labs.overthewire.org 'cat /home/bandit18/readme'
 Until next time — **Otsumachi!!** 💖☄️✨
 
 ![Cinema](/assets/images/advice/cinema.gif)
-

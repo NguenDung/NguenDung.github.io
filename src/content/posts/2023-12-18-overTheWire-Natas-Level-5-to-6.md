@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "web", "php", "recon"]
 officialUrl: "https://overthewire.org/wargames/natas/natas6.html"
 comments: true
-readingTime: 1
+readingTime: 3
 ---
 
 ## Login
@@ -23,13 +23,25 @@ Credentials: **natas6:0RoJwHdSKWFTYR5WuiAewauSuNaBXned**
 
 ## Task
 
-The page asks for a **secret**. If the secret is correct, it will reveal the password for **natas7**.
+The page asks for a **secret**. If the secret is correct, it will reveal the password for **natas7**. Unlike the previous cookie challenge, there’s nothing interesting hiding in headers—the clue sits inside the server-side source link right on the page.
 
-## A little bit of Theory
+## Under the hood: PHP `include` vs. static file serving
 
-* The page links to **“View sourcecode”**, which shows the PHP behind the challenge.
-* PHP can **include** other files with `include` / `require`. If the included file is web-accessible, you might read it directly.
-* Comparing `$_POST['secret']` to a variable (like `$secret`) often means the real value sits in an included file.
+At first glance, putting `$secret` in a separate file like `includes/secret.inc` looks organized. The bug comes from how the web server (Apache) treats `.php` files versus `.inc` files inside the web root:
+
+```text
+Request 1: GET /index.php
+  Apache -> sees .php -> hands off to PHP engine -> include("includes/secret.inc")
+         -> runs PHP locally, never exposes source -> sends HTML to client
+
+Request 2: GET /includes/secret.inc
+  Apache -> sees .inc (NOT mapped to PHP handler) -> treats as static text file
+         -> streams raw bytes of secret.inc directly to the browser!
+```
+
+When `index.php` executes `include "includes/secret.inc";`, the PHP interpreter reads that file off disk and evaluates its code inside the same server process—the client only ever sees the final `print` output.
+
+Requesting `/includes/secret.inc` directly over HTTP is a completely different code path. Unless the server explicitly registers `.inc` with the PHP handler or denies HTTP access to `includes/`, Apache serves it as plain text—handing us the exact variable definition. (And even if `.inc` *were* executed as PHP, putting config files inside `DocumentRoot` is fragile the moment a server upgrade resets a handler rule.)
 
 **Further reading:**
 
@@ -40,7 +52,7 @@ The page asks for a **secret**. If the secret is correct, it will reveal the pas
 
 1. **Open the provided source**
 
-   Click **“View sourcecode”** on the page.
+   Click **“View sourcecode”** on the page (`index-source.html`).
 
    ```php
    <?php
@@ -58,17 +70,19 @@ The page asks for a **secret**. If the secret is correct, it will reveal the pas
 
    ![view-source](/assets/images/natas/level-5-to-6/source.jpg)
 
-   *Why?* It includes `includes/secret.inc`, which likely defines `$secret`.
+   *Why this catches our eye:* `includes/secret.inc` is referenced by a relative path inside the web directory, and `$secret` isn’t defined anywhere else in `index.php`.
+
+   *(Side note for PHP nerds: notice `$secret == $_POST['secret']` uses loose comparison `==` instead of `===`, though since we can just grab the literal string, we don’t even need type juggling here.)*
 
 2. **Read the included file directly**
 
    Visit:
 
-   ```
+   ```text
    http://natas6.natas.labs.overthewire.org/includes/secret.inc
    ```
 
-   You’ll see something like:
+   Depending on your browser, the page might look blank at first because `<?php ... ?>` gets parsed as an unknown HTML tag—open **View Page Source** (`Ctrl+U`) or inspect the raw response to see:
 
    ```php
    <?php
@@ -80,23 +94,48 @@ The page asks for a **secret**. If the secret is correct, it will reveal the pas
 
 3. **Submit the secret**
 
-   Paste the secret into the form and press **Submit**.
+   Paste the secret value from `secret.inc` into the form and press **Submit**.
 
    ![success](/assets/images/natas/level-5-to-6/success.jpg)
 
    The page prints the password for **natas7**.
 
+## Skipping the browser with `curl`
+
+You can fetch the secret and submit the POST form straight from a terminal:
+
+```bash
+# 1. Grab the raw contents of secret.inc
+curl -s -u natas6:0RoJwHdSKWFTYR5WuiAewauSuNaBXned \
+  http://natas6.natas.labs.overthewire.org/includes/secret.inc
+
+# 2. POST the extracted secret (include submit=Submit!)
+curl -s -u natas6:0RoJwHdSKWFTYR5WuiAewauSuNaBXned \
+  -d "secret=<EXTRACTED_SECRET>&submit=Submit" \
+  http://natas6.natas.labs.overthewire.org/
+```
+
+Notice `-d` must include `submit=Submit` because the PHP code checks `if (array_key_exists("submit", $_POST))` before even looking at `$_POST['secret']`.
+
 ## Password
 
-```
+```text
 bmg8SvU1LizuWjx3y7xkNERkHxGre0GS
 ```
 
-**Troubleshooting**
+## Gotchas
 
-* Getting **“Wrong secret”**? → Copy the secret **exactly** from `secret.inc` (no spaces/newlines).
-* Can’t open `secret.inc`? → Make sure the path is correct: `/includes/secret.inc` (case-sensitive).
-* Still stuck? → Re-check the Basic Auth credentials for **natas6**.
+* **Blank page on `/includes/secret.inc`?** → Browsers treat `<?php ... ?>` as an HTML/XML processing tag and hide it during rendering. Press `Ctrl+U` (View Source) or use `curl` so you see the raw response body.
+* **Getting “Wrong secret”?** → Copy only the string inside the quotes (no trailing spaces or newlines).
+* **Nothing prints when testing with `curl`?** → Remember `submit=Submit` in the POST body—without that key, `array_key_exists("submit", $_POST)` evaluates to `false` and the script skips the check silently.
+* **404 on the path?** → Linux paths are case-sensitive: `/includes/secret.inc`.
+
+## Why this matters in production
+
+In real engagements, this exact pattern shows up constantly—not just with `.inc` files, but with `.env`, `config.php.bak`, `wp-config.php~`, or an exposed `.git/` directory accidentally deployed inside `/var/www/html`. Two simple rules eliminate the whole bug class:
+
+1. **Store sensitive includes outside the web root** (for example, `/var/www/config/secret.inc` included via `../config/secret.inc` while `DocumentRoot` points to `/var/www/public`).
+2. **Block direct HTTP access** to helper extensions and internal folders in Apache/Nginx (`FilesMatch "\.(inc|bak|env|sql)$"` → `Require all denied`), and avoid hardcoding secrets in PHP source altogether by loading them from environment variables.
 
 ---
 

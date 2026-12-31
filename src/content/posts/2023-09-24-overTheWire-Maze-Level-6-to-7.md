@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "elf-internals", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze7.html"
 comments: true
-readingTime: 2
+readingTime: 4
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the **maze6** account from the previous level.
 ```bash
 ssh maze6@maze.labs.overthewire.org -p <PORT>
 # password: pohninieng
-````
+```
 
 > Binary for this challenge: `/maze/maze7`
 
@@ -34,25 +34,24 @@ Abuse the unsafe buffer handling in `Print_Shdrs()` to **overflow the stack** an
 
 ## A little bit of Theory
 
-The program loads ELF headers and prints section headers:
+`maze7` acts as a miniature ELF section-header parser: `main()` parses the 52-byte 32-bit ELF file header (`Elf32_Ehdr`), pulls `e_shentsize` (the declared byte size of each section-header entry at offset `0x2e` = 46 bytes into the header) and `e_shnum` (number of sections at offset `0x30`), and forwards them to `Print_Shdrs()`.
 
-* `main` reads the ELF header, then calls `Print_Shdrs()`.
-* Inside `Print_Shdrs`, there’s a local `dummy` buffer at **ebp-60**.
-* Then comes this dangerous line:
+```text
+  32-bit Elf32_Ehdr (trusted from disk without bounds check):
+    offset 0x00..0x2d : e_ident, e_type, e_machine, e_shoff ...
+    offset 0x2e (2 B) : e_shentsize = 0x0044 (68 bytes)  ◀── attacker-controlled!
+    offset 0x30 (2 B) : e_shnum     = 0x0000
 
-```c
-read(fd, p, size);
+  Print_Shdrs() stack frame:
+    [ ebp - 0x3c ]  char dummy[60]   ◀── read(fd, &dummy, e_shentsize)
+    [ ebp + 0x00 ]  saved EBP (4 B)
+    [ ebp + 0x04 ]  saved EIP (4 B)  ◀── reached at byte 64..68 (0x44)!
 ```
 
-Where `p = &dummy`.
-→ If `size > 60`, the `read` **overflows the stack frame**, smashing saved EIP.
-
-Key notes:
-
-* By controlling `size`, we control how far we overwrite.
-* Setting `size = 0x44 (68)` makes it overwrite saved EIP cleanly.
-* Other parameters (`num`, `shstrndx`, etc.) don’t matter if we make them **zero**.
-* We only need the loop to run once, so `num = 0`.
+* **Trusting file-format size headers:** Standard 32-bit ELF section headers (`Elf32_Shdr`) are always 40 bytes (`0x28`), so the author sized the local stack buffer at 60 bytes assuming `e_shentsize` would never exceed `sizeof(Elf32_Shdr)`. Because `read(fd, p, size)` uses the attacker-supplied `e_shentsize` field straight from the file without checking `size <= sizeof(dummy)`, setting `e_shentsize = 0x44` (68 bytes) writes cleanly past the 60-byte buffer across `saved EBP` and `saved EIP`.
+* **Why `num = 0` helps:** Keeping `e_shnum = 0` prevents additional loop iterations from clobbering state after the first `read()`, letting `Print_Shdrs()` immediately execute `leave; ret`.
+* **Companion static inspection:** Run `objdump -d -M intel /maze/maze7` and `pahole` / `<elf.h>` (`struct Elf32_Ehdr`) to verify every header field offset (`e_shoff` at `0x20`, `e_shentsize` at `0x2e`, `e_shnum` at `0x30`).
+* **Defensive takeaway (binary parser hardening):** Never use untrusted length fields parsed from binary formats (ELF, PE, PNG, PDF, ZIP, Protobuf) as raw `read()`/`memcpy()` byte counts into fixed buffers. Validate `e_shentsize == sizeof(Elf32_Shdr)` strictly, fuzz file parsers with `libFuzzer`/`AFL++` under AddressSanitizer (`-fsanitize=address`), and compile with stack canaries and `NX`.
 
 ---
 

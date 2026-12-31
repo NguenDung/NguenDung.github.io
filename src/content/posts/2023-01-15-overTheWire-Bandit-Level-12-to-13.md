@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "permissions", "encoding", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit13.html"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Log in as **bandit12** using the password you just obtained from Level 11 → 12
 ```bash
 ssh bandit12@bandit.labs.overthewire.org -p 2220
 # password: 7x16WNeHIi5YkIhWsfFIqoognUTyj9Q4
-````
+```
 
 > Why? Each Bandit level is a different UNIX user. To solve 12 → 13 you must be logged in as `bandit12`.
 
@@ -30,16 +30,30 @@ ssh bandit12@bandit.labs.overthewire.org -p 2220
 
 The password for the next level is in **`data.txt`**, which is a **hexdump of a file** that has been **compressed multiple times**. Recreate the original binary and keep unpacking until you reach readable text.
 
-## A little bit of Theory
+## Theory: Magic Bytes & Layered Containers
 
-* **Hexdump ↔ binary**
-  `xxd -r` converts a hexdump back to raw bytes.
-* **Use `file` to choose the right tool**
-  `file` will tell you if the data is `gzip`, `bzip2`, a `tar` archive, or already plain text.
-* **Common unpackers**
-  `gunzip` (gzip), `bunzip2` (bzip2), `tar xf` (tar archives).
-* **Work in `/tmp`**
-  You’ll rename and create lots of files; `/tmp` is writable and disposable.
+Filename extensions on Linux are just a social convention—most tools don't trust them, and neither should you. Under the hood, every binary container announces its format through **magic bytes** at fixed byte offsets, which `file` reads via `libmagic`:
+
+| Format | Magic Signature | What It Actually Does |
+| :--- | :--- | :--- |
+| `gzip` | `1f 8b 08` at offset `0` | Compresses a single stream (DEFLATE) |
+| `bzip2` | `42 5a 68` (`BZh`) at offset `0` | Compresses a single stream (Burrows–Wheeler) |
+| `tar` | `75 73 74 61 72` (`ustar`) at offset `257` | Bundles files/metadata into 512-byte blocks **without** compression |
+
+Understanding why `tar` exists alongside `gzip`/`bzip2` clears up a lot of Linux confusion: `gzip` and `bzip2` only compress one byte stream, so `tar` packs files and permissions together first, and `gzip` or `bzip2` wraps the resulting `.tar` stream afterward.
+
+Before any decompression happens, we have to turn the text hexdump back into raw bytes with `xxd -r`:
+* A standard `xxd` line has three columns: `[offset:] [hex bytes] [ASCII preview]`.
+* **`xxd -r`** reads the offset and middle hex columns and ignores the right-hand ASCII preview (a useful detail if you ever hand-patch a hex dump—editing the ASCII column alone does nothing).
+* **Work in a private `/tmp` dir (`mktemp -d`):** Home directories in Bandit are read-only, and creating a named directory like `/tmp/work` on a shared multi-user box risks collisions with other players. `mktemp -d` creates an isolated `0700` directory.
+
+```text
+data.txt (hex text) ──[xxd -r]──▶ raw bytes ──▶ [file -b check]
+                                                  ├─ gzip  ──▶ gunzip
+                                                  ├─ bzip2 ──▶ bunzip2
+                                                  ├─ tar   ──▶ tar xf
+                                                  └─ ASCII ──▶ cat password
+```
 
 **Further reading:**
 
@@ -63,7 +77,7 @@ The password for the next level is in **`data.txt`**, which is a **hexdump of a 
    ls -l
    ```
 
-   *Why?* We’ll create/rename intermediate files. Working in `/tmp` avoids cluttering your home and guarantees write permissions.
+   *Why?* `mktemp -d` generates a unique directory under `/tmp` owned exclusively by `bandit12` (`drwx------`), keeping your intermediate artifacts private and isolated from other players.
 
 ![copy to tmp](/assets/images/bandit/level-12-to-13/copy.jpg)
 
@@ -74,7 +88,7 @@ The password for the next level is in **`data.txt`**, which is a **hexdump of a 
    file data
    ```
 
-   *Why?* `xxd -r` turns the hex back into raw bytes. Then `file` tells you what format the bytes are in (gzip/bzip2/tar/text), so you know the next command to run.
+   *Why?* `xxd -r` converts the hex pairs back into raw binary bytes. Running `file data` immediately inspects the first magic header—typically `gzip compressed data`—so you never have to guess which unpacker comes first.
 
 ![xxd reverse](/assets/images/bandit/level-12-to-13/xxd.jpg)
 
@@ -96,7 +110,7 @@ The password for the next level is in **`data.txt`**, which is a **hexdump of a 
    file data
    ```
 
-   *Why?* The file has multiple compression layers. `file` is the compass: it prevents guesswork and errors like “not in gzip format”.
+   *Why?* `gunzip` and `bzip2 -d` check for `.gz` / `.bz2` suffixes before overwriting in place (otherwise they refuse with `unknown suffix -- ignored`). Alternatively, `zcat data > next` and `bzcat data > next` decompress directly from stdin/stdout without needing `mv` renames at all.
 
 4. **Read the plaintext**
 
@@ -104,7 +118,7 @@ The password for the next level is in **`data.txt`**, which is a **hexdump of a 
    cat data
    ```
 
-   *Why?* When `file` says `ASCII text` (or similar), you’ve reached the final content—the next level’s password.
+   *Why?* Once `file` reports `ASCII text`, every compression and archive wrapper is gone and only the password line remains. (Clean up afterward with `rm -rf "$WORKDIR"` before logging out.)
 
 5. **Copy the password** (no extra spaces/newlines).
 
@@ -137,7 +151,7 @@ while :; do
 done
 ```
 
-*Why?* A tiny loop keeps the workflow consistent (the working file is always named `data`) and avoids manual mistakes across many layers.
+*Why?* `file -b` outputs the brief description without the filename prefix, making pattern matching clean inside a `case` block while keeping a single predictable filename (`data`) across every iteration.
 
 ![final password](/assets/images/bandit/level-12-to-13/succes.jpg)
 
@@ -159,6 +173,12 @@ FO5dwFsc0cbaIiH0h8J2eUks2vdTDwAn
   Use `ls -lt` to spot the newest file, then `mv <that-file> data` and continue the loop.
 * **Lost track of filenames**
   Keep renaming the current working file back to `data` after each step. It makes the loop (and your brain) much happier.
+
+## Defender's View: Archive Bombs & `/tmp` Hygiene
+
+Automating nested decompression is fun in a wargame, but in production services it introduces two classic failure modes:
+* **Decompression bombs & Zip Slip:** If a backend blindly unpacks user-uploaded archives in a loop without bounding recursion depth, total extracted bytes, and output paths, a 10 KB nested gzip/zip bomb can exhaust disk or RAM in seconds—and `tar` entries containing `../` paths (or symlinks pointing outside the extraction folder) can overwrite arbitrary files.
+* **Predictable `/tmp` paths:** `/tmp` has mode `1777` (world-writable with the sticky bit). Creating fixed names like `/tmp/bandit12` on a multi-user host lets another local user pre-create symlinks or inspect files before permissions are tightened. Always allocate temp space via `mktemp -d` (`0700`) and remove it on exit.
 
 ---
 

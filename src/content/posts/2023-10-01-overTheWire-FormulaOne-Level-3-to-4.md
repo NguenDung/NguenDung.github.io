@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "pwn", "networking", "sockets", "mitigations", "automation", "pwntools"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone4.html"
 comments: true
-readingTime: 2
+readingTime: 8
 ---
 
 ---
@@ -22,7 +22,7 @@ We’ll start from the creds we got in the previous post.
 ```bash
 ssh formulaone2@formulaone.labs.overthewire.org -p 2232
 # password (at the time): OvQAKUM3BrvbH4pKjBJBCOUpTGSDjNum
-````
+```
 
 List the game directory:
 
@@ -82,12 +82,31 @@ int main(int argc, char *argv[]){
 
 Key observations:
 
-* Two buffers of different sizes: shared `ptr[1024]` vs local `buf[256]`.
-* Uses `memcpy` (unsafe) into the 256B stack buffer.
-* A size gate `if (echo->sz < sizeof(buf))` blocks direct large copies — but we can **race** it:
+* **Asymmetric buffer sizes & `memcpy`:** `echo->ptr` holds 1024 bytes in System V shared memory, while `buf` is a 256-byte local array on `doecho()`'s stack frame. Because `memcpy` copies raw bytes up to `echo->sz` without null-byte termination, overflowing `buf` writes directly into saved frame state.
+* **Signed-to-unsigned comparison subtlety:** `sizeof(buf)` has type `size_t` (unsigned). Under C integer promotion rules, `echo->sz < sizeof(buf)` converts `echo->sz` to unsigned too—so passing a negative `sz` fails the check (`(unsigned)-1 >= 256`). That forces us to use a **TOCTOU double-fetch race**:
+  1. Set `sz = 255` so the branch evaluates true (`255 < 256`).
+  2. Flip `sz` to `280` in the narrow window after the comparison (and `printf("The msg is...\n")`) before `memcpy` reads `echo->sz` again for its size argument.
+* **Kernel IPC permissions & `SHM_EXEC`:** `keys[argv[1][0] & 3]` selects one of four hardcoded keys from the low 2 bits of `argv[1][0]`. `shmget(..., 8192, IPC_CREAT | 0777)` makes that shared physical segment world-writable by `formulaone2` while `formulaone3` runs with elevated `euid` via its setuid bit. Crucially, `shmat(shmid, NULL, SHM_EXEC)` maps those pages with `PROT_EXEC`, creating a writable + executable memory region even though the binary's stack is marked non-executable (`NX`).
 
-  1. Set `sz = 255` so the copy happens.
-  2. Very briefly later, flip `sz` to a value > 256 so the copy overflows.
+### Stack layout & static inspection
+
+On 32-bit x86, the compiler places `buf[256]` below local temporaries (`shmid`) and the saved frame registers:
+
+```text
+Low addresses (ESP)
++-----------------------------------+
+| char buf[256]          (offset 0) |
++-----------------------------------+
+| alignment / int shmid  (12 bytes) |
++-----------------------------------+
+| Saved EBP              (offset 268)
++-----------------------------------+
+| Saved EIP (RET)        (offset 272)
++-----------------------------------+
+High addresses
+```
+
+Before coding an exploit, you can verify both the `[ebp-offset]` of `buf` and the segment flags using `objdump -d -M intel /formulaone/formulaone3` (to read the `lea` / `sub esp` offsets inside `doecho`) and `ipcs -m` (to check active SysV shared memory segments and permissions).
 
 ### Quick PoC (prove we can crash)
 
@@ -142,11 +161,11 @@ NX            NX enabled      # stack non-exec → place shellcode in SHM
 PIE           No PIE
 ```
 
-Because NX is on, we’ll place shellcode in **shared memory** and redirect the return address to jump there.
+Because NX (`PT_GNU_STACK` marked `RW`) prevents executing bytes placed inside `buf` on the stack, we stage our shellcode in **shared memory** (`SHM_EXEC`) and overwrite the saved return address at offset `272` to jump into it. With `No PIE`, binary code addresses stay static, and `No canary` means nothing verifies stack integrity before `ret`.
 
 ### Shellcode
 
-We’ll cat the password file of the next user:
+We use 32-bit Linux `int 0x80` shellcode (`open` + `sendfile` to fd `1`) to stream the password file of the next user straight to stdout:
 
 ```text
 # generated (pwntools) to: cat /etc/formulaone_pass/formulaone3
@@ -208,7 +227,7 @@ Run the helper in background, then spam the binary:
 # …repeat a few times until it hits
 ```
 
-If the race + overflow lands, you’ll see the password printed.
+Notice that `*(int*)(m->ptr + 272) = (int)(m->ptr + 100)` writes the attacker's `shmat()` virtual address into the payload. That works when the target environment lacks ASLR on `mmap`/`shmat` bases (so `shmat(shmid, NULL, ...)` lands at the same virtual address in both processes), and the 100+ byte `0x90` NOP sled absorbs small layout shifts. Once the TOCTOU race lands, `doecho()` returns into shared memory and prints the password.
 
 **Password obtained (at the time):**
 
@@ -236,7 +255,9 @@ NX            NX enabled
 PIE           No PIE
 ```
 
-So the difference is a **stack canary** (random canary; first byte null on 32-bit). Without a canary leak, we’re left with **brute force**.
+So the key difference is GCC's **stack canary** (`-fstack-protector`). Under the hood on 32-bit x86 Linux, the kernel passes 16 random bytes via the `AT_RANDOM` auxiliary vector at process startup, and glibc stores a 4-byte canary word in thread-local storage at `gs:0x14`. In every protected function's prologue, the compiler copies `gs:0x14` onto the stack right between local buffers (`buf[256]`) and saved `EBP`/`EIP`; before `ret`, the epilogue compares the stack slot against `gs:0x14` and aborts via `__stack_chk_fail` if they differ.
+
+On 32-bit glibc, the least-significant byte of the canary is forced to `\x00` to block string-function leaks (`printf("%s")`, `strcpy`). That leaves 3 random bytes (`2^24 = 16,777,216` possibilities). Crucially, because our harness spawns a fresh `execl()` process on every attempt, the kernel generates a new `AT_RANDOM` canary each time—so we cannot leak or brute-force the canary byte-by-byte as you would against a forking network daemon. Without an info-leak bug, each successful race is an independent `1 / 2^24` guess.
 
 ### How long will brute force take?
 
@@ -352,15 +373,20 @@ int main(int argc,char**argv){
 }
 ```
 
-When it finally lands, the binary prints the next password (for the next user).
+When it finally lands, the binary prints the next password (for the next user). Note a few practical caveats when running a noisy race-plus-canary brute-forcer:
 
+* Each `fork()` + `execl()` spawns a child with redirected stdout/stderr pipes (`dup2`), while `select()` with a 200 ms timeout and `kill(cpid, SIGKILL)` + `waitpid()` prevents zombie processes or stalled children from exhausting process limits.
+* Toggling `m->sz` with a busy loop instead of `usleep()` raises race-hit probability (~12% vs ~2.5%), but burns CPU and drops throughput to ~200 executions/sec—so tuning `race_us` around the scheduler's typical wakeup latency gives better overall throughput.
 
 ---
 
-## Conclusion
+## Hardening note: how modern Linux shuts down both paths
 
-* **Normal path (3)**: shared-memory race → overflow 256B stack buffer → jump into shellcode in SHM → dump password.
-* **Hard path (3-hard)**: adds **stack canary** → without a leak, practical option is **brute-force** (3-byte entropy on 32-bit), which is slow but feasible with tuning.
+Comparing `formulaone3` and `formulaone3-hard` shows how layered mitigations raise exploitation cost—and where root-cause fixes still matter most:
+
+* **Stack canaries & architecture width:** A 32-bit canary adds 24 bits of entropy, turning an instant exploit into ~78 hours of noisy `SIGABRT` crashes; on 64-bit x86_64, 56 bits of canary entropy (`2^56`) makes stateless brute-forcing completely infeasible.
+* **ASLR on `mmap`/`shmat` + `W^X`:** Full ASLR randomizes shared-memory attachment addresses per process so `m->ptr + 100` would no longer match the victim's mapping, and omitting `SHM_EXEC` preserves `NX` across IPC segments.
+* **Source-level TOCTOU fix:** The cleanest fix is reading `echo->sz` into a local variable once (`size_t len = echo->sz;`), validating `len < sizeof(buf)`, and passing `len` to `memcpy`—removing the double-fetch bug entirely.
 
 ---
 

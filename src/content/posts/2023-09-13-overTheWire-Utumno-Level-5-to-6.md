@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "shellcode", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno6.html"
 comments: true
-readingTime: 2
+readingTime: 4
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 4 → 5**:
 ```bash
 ssh utumno5@utumno.labs.overthewire.org -p 2227
 # password: woucaejiek
-````
+```
 
 Then move to the game folder:
 
@@ -42,6 +42,27 @@ Binary: **`/utumno/utumno5`**
   * Otherwise it uses `strcpy(dst, s)` → overflow when `len > 12`.
 
 **Goal:** Force `argc==0`, ensure enough environment variables, then overflow the stack via the printed env var to **control EIP** and **return into a NOP sled + shellcode** stored in another env var.
+
+---
+
+## Under the Hood: `argc == 0` and Broken Bounds Logic
+
+Two classic C systems quirks combine in `utumno5`:
+
+```text
+  execve("/utumno/utumno5", NULL, envp)
+       │
+       ├── Linux kernel populates argv[] = { NULL } ──▶ argc == 0
+       ├── main() indexes envp[9] directly without verifying envp length
+       └── hihi(envp[9]):
+             ├── local char dst[12]  (at ebp-0x0c)
+             ├── if (strlen(s) > 19) strncpy(dst, s, 20)  ──▶ copies 20 B into 12 B!
+             └── else                strcpy(dst, s)        ──▶ copies up to 19 B into 12 B!
+```
+
+* **How `argc == 0` works in POSIX:** Shells normally set `argv[0]` to the program name so `argc >= 1`, yet the raw `execve(path, argv, envp)` syscall allows passing an empty argument vector (`argv = { NULL }`), producing `argc == 0` inside `main()`.
+* **Why the bounds check fails in both branches:** Even when `strlen(s) > 19`, `hihi()` passes `0x14` (20 bytes) to `strncpy()` for a 12-byte buffer—overflowing 4 bytes of saved `EBP` plus 4 bytes of saved `EIP` (12 + 4 + 4 = 20). And in the `<= 19` branch, `strcpy()` writes up to 20 bytes including the trailing NUL!
+* **Defensive engineering note:** This exact `argc == 0` assumption caused the real-world **CVE-2021-4034 (PwnKit)** vulnerability in Polkit's `pkexec` (which read `argv[1]` out of bounds into `envp[0]` when `argc == 0`). Modern Linux kernels (5.18+) now mitigate empty `argv` in `execve`, and defensive C code always checks `if (argc < 1 || argv[0] == NULL)` and bounds copies strictly to `sizeof(dst) - 1` alongside `-fstack-protector-strong`, `NX`, and `PIE`.
 
 ---
 

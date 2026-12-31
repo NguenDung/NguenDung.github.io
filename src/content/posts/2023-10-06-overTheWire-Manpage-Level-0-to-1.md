@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "pwn", "linux", "buffer-overflow", "gdb", "ssh", "shellcode"]
 officialUrl: "https://overthewire.org/wargames/manpage/manpage1.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -47,6 +47,27 @@ int main(int argc, char *argv[])
 ```
 
 The input is copied into a fixed 256-byte stack buffer using `strcpy` (unsafe), then the program calls `raise(SIGTERM)` if the length is long. We'll make the target **ignore** `SIGTERM` so execution continues into our shellcode.
+
+## Under the hood: signals across `execve()` and stack flow
+
+Two Linux kernel behaviors make this bypass clean and reliable:
+
+1. **Why `SIG_IGN` survives `execve()`:** Each process has a signal disposition table telling the kernel what to do when a signal arrives (`SIG_DFL` default action, `SIG_IGN` ignore, or a pointer to a custom handler function). During `execve()`, the kernel wipes the old address space and maps a brand-new binary image. Any custom handler pointer from the old process is meaningless in the new address space, so the kernel resets caught signals to `SIG_DFL`. Signals set to **`SIG_IGN`**, however, hold no user-space pointer and **remain ignored across `execve()`** (POSIX guarantees this, except for `SIGCHLD` in certain edge cases). When `manpage1` calls `raise(SIGTERM)`, the kernel checks its disposition table, sees `SIG_IGN`, and silently drops the signal.
+2. **Why `// no obos :)` fails after `strcpy`:** The source author added `if (strlen(buf) >= sizeof(buf) - 1)` to guard against an off-by-one or buffer overflow, *after* `strcpy(buf, argv[1])` had already written past `buf`. Because `buf` and the saved `EIP` are already overwritten before `raise(SIGTERM)` executes, ignoring `SIGTERM` lets `main` continue normally to `return 0;` and pop our forged return address:
+
+```text
+[wrapper: pwn]
+  |-- signal(SIGTERM, SIG_IGN)
+  |-- execve("/manpage/manpage1", arg, envp={NULL})
+         |
+         v
+[target: manpage1]  (inherits SIGTERM = SIG_IGN, empty envp!)
+  |-- strcpy(buf, argv[1])  --> overwrites buf[256] + EBP(4) + EIP(4)
+  |-- raise(SIGTERM)        --> ignored by kernel!
+  |-- main returns (ret)    --> pops forged EIP -> NOP sled -> /bin/sh
+```
+
+Passing `char* envp[] = { NULL };` in `pwn.c` does more than keep the wrapper tidy: environment strings live near the top of the user stack above `argv`, so an empty `envp` removes shell-specific variables (`PS1`, `LS_COLORS`, `SSH_TTY`) and keeps `&buf` highly consistent between runs.
 
 ## Approach
 
@@ -125,6 +146,26 @@ This yields a shell and the flag `febiukovie`.
 * `signal(SIGTERM, SIG_IGN)` remains in effect across `execve`, so the target ignores `raise(SIGTERM)` and continues running.
 * With `strcpy` into a 256-byte buffer and total input >260 bytes, we overwrite **EIP**.
 * Jumping into the NOP sled transfers control to our `/bin/sh` shellcode.
+
+## Companion inspection & debugging notes
+
+Before relying solely on trial-and-error in `gdb`, you can verify the binary's protections and exact frame offset with `checksec` or `objdump`:
+
+```bash
+objdump -M intel -d /manpage/manpage1
+readelf -l /manpage/manpage1 | grep -A1 GNU_STACK
+```
+
+* In `objdump`, inspect `main`'s stack allocation and the `lea eax, [ebp - ...]` instruction passed to `strcpy`. Seeing `buf` placed at `ebp - 0x100` (256 bytes below saved `EBP`) explains why `256 + 4 = 260` bytes reach the saved `EIP`—matching `100 (NOPs) + 28 (shellcode) + 132 ('A') = 260` in our payload.
+* **Aligning `gdb` with `./pwn`:** Remember that `gdb` injects extra environment variables (`LINES`, `COLUMNS`) and runs `/manpage/manpage1` directly rather than via `envp = { NULL }`. Inside `gdb`, you can run `unset environment` (or compare with `env -i` outside `gdb`) so `&buf` closely mirrors what `./pwn` sees at runtime. Also note that `gdb` drops SUID privileges when debugging `/manpage/manpage1`, so confirm `id` only when executing `./pwn` outside the debugger.
+
+## Defensive takeaway: why post-copy checks fail
+
+Validating buffer length *after* calling `strcpy` is a classic anti-pattern: once memory past `buf` is corrupted, control flow and local variables can no longer be trusted, and relying on `raise(SIGTERM)` delegates termination to a signal disposition inherited from an untrusted parent process.
+
+* **Check before copying:** Enforce bounds up front (`if (strlen(argv[1]) >= sizeof(buf)) _exit(1);`) or use `snprintf(buf, sizeof(buf), "%s", argv[1])` with truncation checks.
+* **Use un-ignorable termination:** If a security invariant fails, call `_exit(1)` or `abort()` (which actively unblocks and resets `SIGABRT` to `SIG_DFL` before raising it) rather than `raise(SIGTERM)`.
+* **Compiler & OS mitigations:** Enabling **Stack Canaries** (`-fstack-protector-strong`), **NX** (non-executable stack), and **ASLR + PIE** stops both the unchecked return overwrite and stack shellcode execution even if a length bug slips into production.
 
 ## Troubleshooting
 

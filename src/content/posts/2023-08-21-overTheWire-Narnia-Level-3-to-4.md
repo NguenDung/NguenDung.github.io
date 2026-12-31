@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "pwn", "buffer-overflow", "race-condition", "suid", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/narnia/narnia4.html"
 comments: true
-readingTime: 2
+readingTime: 6
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from Level 2 → 3 (`vaequeezee` in my run):
 ```bash
 ssh narnia3@narnia.labs.overthewire.org -p 2226
 # password: vaequeezee
-````
+```
 
 ---
 
@@ -28,22 +28,43 @@ ssh narnia3@narnia.labs.overthewire.org -p 2226
 
 Binary to exploit: **`/narnia/narnia3`**
 
-It takes a filename as argument, and copies its contents to a destination file. By default the destination file is **`/dev/null`**, but the program uses **unsafe strcpy into a small buffer**, so we can overflow and overwrite the destination path.
+It takes a filename as an argument and copies its first 31 bytes (`sizeof(buf) - 1`) to a destination file. By default the destination file is **`/dev/null`**, which discards the output. Because the program copies `argv[1]` into a 32-byte stack buffer using **unbounded `strcpy`**, we can overflow straight into the adjacent destination-path buffer (`ofile`) and redirect where those bytes are written—without needing shellcode or a saved return address (`RET`) overwrite.
 
 ---
 
-## A little bit of Theory
+## Under the hood: stack layout & SUID file permissions
 
-* `ofile[16] = "/dev/null";` → destination filename buffer is **16 bytes**.
-* `strcpy(ifile, argv[1]);` with **no bounds check** means supplying >32 bytes for `ifile` overflows into **`ofile`**.
-* Overwriting `ofile` lets us choose **where the program writes**.
-* Trick: create a **symlink** so the program writes the secret password file into a world-readable temp file.
+Even though `ofile[16]` is declared *before* `ifile[32]` in `main`, on 32-bit x86 the compiler lays `ofile` out at a **higher** virtual stack address than `ifile`. Because the stack grows downward (`high -> low`) while `strcpy` writes bytes upward (`low -> high`), copying more than 32 bytes into `ifile` spills straight into `ofile`:
+
+```text
+Low addresses                                           High addresses
++--------------+-----------------+------------------+--------+--------+
+| buf[32]      | ifile[32]       | ofile[16]        | EBP(4) | RET(4) |
++--------------+-----------------+------------------+--------+--------+
+                 --- strcpy(ifile, argv[1]) writes low -> high --->
+```
+
+Several C-string and Linux kernel details govern how this behaves:
+
+* **Overlapping buffers (`ifile` vs `ofile`):** `strcpy(ifile, argv[1])` writes one contiguous NUL-terminated string starting at `ifile`. There is no `\0` inserted at byte 32, so `ifile` spans `[0 .. end]` while `ofile` starts at `ifile + 32` (`[32 .. end]`). Both pathnames share the suffix from offset 32 onward.
+* **`O_RDWR` without `O_CREAT`:** Notice `open(ofile, O_RDWR)` does *not* include `O_CREAT`. The destination file must already exist and be writable, or `open` returns `-1` and exits.
+* **SUID `euid` & VFS checks:** `/narnia/narnia3` has the `setuid` bit set and is owned by `narnia4`. When run directly via `execve`, the process keeps `ruid = narnia3` and gets `euid = narnia4`. The Linux VFS checks `open(ifile, O_RDONLY)` against `euid = narnia4` (permitting reads of `/etc/narnia_pass/narnia4`), and also checks `open(ofile, O_RDWR)` against `euid = narnia4` (so our target file under `/tmp` needs permissive write rights such as `chmod 777` or `666`).
+* **Keep the destination path concise:** Because `ofile` is 16 bytes wide, suffixes longer than 15 characters (+ `\0`) spill past `ofile` toward adjacent stack slots (`ifd`/`ofd` or saved frame metadata), which is why verifying offsets in GDB matters.
+
+### Companion inspection & debugger caveat
+
+Before attaching GDB, run `objdump -d -M intel /narnia/narnia3` (or `readelf -s` / `strings`) to find the exact instruction address right before `call open@plt` for `ofile` instead of relying blindly on `*main+93`. Also note that `ptrace` (used by `gdb`, `strace`, and `ltrace`) causes the kernel to drop `setuid` elevation: inside GDB, `open("/etc/narnia_pass/narnia4", O_RDONLY)` fails with `EACCES` because `euid` stays `narnia3`. Test your padding and file redirection against a readable dummy file in `/tmp` inside GDB, then run `/narnia/narnia3` directly in your shell to capture the real password.
+
+* `ofile[16] = "/dev/null";` → destination filename buffer is **16 bytes** (`15` path characters plus NUL).
+* `strcpy(ifile, argv[1]);` with **no bounds check** means supplying >32 bytes for `ifile` overflows into **`ofile`** before `open()` is called.
+* Overwriting `ofile` lets us redirect **where the 31 copied bytes land** (`write(ofd, buf, sizeof(buf)-1)`).
+* Trick: create a **symlink** and a world-writable target file under `/tmp` so the SUID binary reads `/etc/narnia_pass/narnia4` and writes it where `narnia3` can read it.
 
 **Further reading**:
 
-* `man 3 strcpy`
+* `man 3 strcpy`, `man 2 open`, `man 2 execve`
 * [Unsafe string handling in C](https://en.wikipedia.org/wiki/Buffer_overflow)
-* Linux symlinks basics (`ln -s`)
+* Linux symlinks & sticky `/tmp` behavior (`ln -s`, `man 5 proc`)
 
 ---
 
@@ -104,7 +125,7 @@ gdb /narnia/narnia3
 (gdb) run $(python3 -c 'print("A"*32 + "BBBB")')
 ```
 
-Check `$eax` → now points to `"BBBB"`.
+Check `$eax` (passed as the pathname pointer to `open(ofile, O_RDWR)` in 32-bit `cdecl`) → now points to `"BBBB"`. That confirms byte 32 is the exact boundary where `ofile` begins.
 So after 32 chars, we control the output path.
 
 ---
@@ -155,7 +176,19 @@ thaenohtai
 
 * **Segmentation fault immediately** → You used too many/few padding bytes. The correct offset is **32**.
 * **Permission denied writing file** → Ensure your target is writable (e.g., `/tmp` with `chmod 777`).
-* **Garbage output** → Double-check your symlink points to the actual `/etc/narnia_pass/narnia4`.
+* **Garbage output or `error opening ...`** → Double-check that your symlink points to the actual `/etc/narnia_pass/narnia4`, that the output file already exists (`O_RDWR` will not create it), and that you are running `/narnia/narnia3` directly outside GDB (remember `gdb`/`strace`/`ltrace` drop `setuid` elevation).
+
+---
+
+## Defensive takeaway: why canaries alone wouldn't save this
+
+What makes `narnia3` instructive from a defensive engineering standpoint is that it is an **intra-frame data corruption** bug rather than a control-flow hijack. Even if you compiled this binary with `-fstack-protector-strong` (stack canaries) and `NX` (non-executable stack), the exploit still works: stack canaries are only verified right before `main` executes `ret`, whereas `ofile` is overwritten and passed to `open()` *within the same stack frame* long before `main` returns.
+
+Preventing this bug class requires fixing both the string handling and the privileged file operations:
+
+* **Compile-time & runtime bounds checking:** Replace `strcpy` with `snprintf` or an explicit `strnlen` check against `sizeof(ifile)`. Compiling with `-D_FORTIFY_SOURCE=2` (or `3`) also turns `strcpy` into `__strcpy_chk`, which knows `sizeof(ifile) == 32` at compile time and aborts on the 33rd byte before `open()` ever runs.
+* **Safe SUID file I/O:** Privileged binaries should drop effective privileges (`seteuid(getuid())`) before opening user-controlled paths, use `O_NOFOLLOW` to refuse symlinks, and avoid trusting paths inside world-writable directories.
+* **Kernel sticky-directory hardening:** Modern Linux kernels enable `fs.protected_symlinks=1` and `fs.protected_regular=1` by default, blocking SUID programs from following untrusted symlinks or writing to existing world-writable files they do not own in sticky directories like `/tmp`.
 
 ---
 

@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "buffer-overflow", "shellcode", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze6.html"
 comments: true
-readingTime: 3
+readingTime: 4
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the **maze5** account from the previous level.
 ```bash
 ssh maze5@maze.labs.overthewire.org -p <PORT>
 # password: epheghuoli
-````
+```
 
 > Binary for this challenge: `/maze/maze6`
 
@@ -165,6 +165,15 @@ cat /etc/maze_pass/maze6
 * **Crashes before return?** Re-check the **OFFSET** to EIP with `gdb` until it’s exact.
 * **Can’t get `getenv("EGG")`?** Ensure you exported `EGG` **in the same shell** that launches `gdb`/the binary.
 * **NX on?** Then you can’t execute the stack — switch to a **ret2libc** plan (e.g., call `system("/bin/sh")`). This level is intended for the NOP-sled approach, though.
+* **Environment address drift:** Remember `gdb` adds `LINES` and `COLUMNS` to `envp` and may change `argv[0]` path length. Running inside `env -i EGG="$EGG" /maze/maze6` keeps stack addresses tightly reproducible between `gdb` and your shell.
+
+---
+
+## Defensive Takeaway: Compiler Protections vs. Stack Buffer Overflows
+
+This level demonstrates why legacy C builds lacking compiler hardening fail completely when a fixed-size stack buffer accepts unbounded input:
+* **Bounds checking:** Never use `gets()` or unbounded `scanf("%s")`; enforce `fgets(buf, sizeof(buf), stdin)` or `fread(..., sizeof(buf) - 1, ...)`.
+* **Defense-in-depth flags:** Modern Linux distributions compile binaries by default with `-fstack-protector-strong` (stack canaries), `-D_FORTIFY_SOURCE=3`, `-z noexecstack` (hardware NX), and `-fPIE -pie` (full ASLR), making static stack/environment addresses unusable.
 
 ---
 

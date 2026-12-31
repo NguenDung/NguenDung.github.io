@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "recon", "bash-cli", "ssh"]
 officialUrl: "https://overthewire.org/wargames/leviathan/leviathan1.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ---
@@ -36,14 +36,24 @@ So this is a **recon challenge**: explore files, look for backups, and dig into 
 
 ---
 
-## A little bit of Theory
+## Permissions Under the Hood: Linux VFS and Discretionary Access Control
 
-* **Backups** are often overlooked: if misconfigured, they may leak sensitive info.
-* Recon basics:
+* **Discretionary Access Control (DAC):** Every file and directory inode on Linux stores three permission triads—**owner**, **group**, and **others**—along with an owning UID and GID. When a process calls `openat()` or `chdir()`, the Virtual File System (**VFS**) evaluates those bits in strict order: if your process UID matches the file owner, only the owner triad applies; otherwise, if your primary or supplementary GIDs match the file group, the group triad applies; otherwise, it falls back to the "others" triad.
+* **Directory `r` vs `x` bits (and why dotfiles aren't security):**
 
-  * `ls -la` → list files, including hidden ones.
-  * `head file` → peek at large files without scrolling.
-  * `grep pattern file` → search for useful keywords in big files.
+  * On a **directory**, `r` (`04`) lets you list filenames inside it (`getdents64`, used by `ls`), while `x` (`01`) is the **traverse/search** bit required to resolve pathnames through it (`cd` or opening a child file). A directory with `r-x` for a group lets group members both list entries and open known files inside, without letting them create or delete files (`w`).
+  * Prefixing a directory with `.` (like `.backup`) is purely a user-space convention in `ls` and shell globbing (`*`). The kernel treats `.backup` identically to any other directory inode; omitting `-a` on `ls` simply skips entries whose names begin with `.`.
+  * Dumping a 133 KB HTML file with `cat` floods scrollback, so we pair `head` (which stops after 10 lines to identify the format) with `grep` (which streams the file line-by-line via `read()` syscalls and prints only matching lines):
+
+```text
+Process: uid=leviathan0, gid=leviathan0
+   │
+   ├──▶ .backup (drwxr-x---  owner=leviathan1  group=leviathan0)
+   │       └─ uid != owner, gid == group → group triad "r-x" allows ls & cd
+   │
+   └──▶ bookmarks.html (-rw-r-----  owner=leviathan1  group=leviathan0)
+           └─ uid != owner, gid == group → group triad "r--" allows read()
+```
 
 **Further reading:**
 
@@ -53,7 +63,7 @@ So this is a **recon challenge**: explore files, look for backups, and dig into 
 
 ---
 
-## Solution
+## Step-by-Step Recon
 
 1. **List your home directory**
 
@@ -129,6 +139,28 @@ So this is a **recon challenge**: explore files, look for backups, and dig into 
 
 ---
 
+## Companion File Inspection Tools
+
+Before grepping blindly or assuming a file is plain text, a few quick companion tools save time on unfamiliar targets:
+
+* **`file bookmarks.html`** — inspects magic bytes and content headers so you know whether a file is ASCII/HTML text, a compressed archive, or a compiled ELF binary before printing it to your terminal.
+* **`stat .backup/bookmarks.html`** — displays the exact octal mode (`0640`), numeric UID/GID, byte size, and modification timestamps (`mtime`/`ctime`), making it obvious whether a backup was left readable to a shared group.
+* **`wc -l bookmarks.html`** — counts total lines so you know immediately whether a file is small enough for `less` or large enough to filter with `grep -i -n` (case-insensitive with line numbers).
+* **`find . -maxdepth 2 -readable`** — quickly surfaces every file or directory inside your home tree that your current user or group can read, even across nested hidden directories.
+
+---
+
+## Defensive Takeaway: Backup Hygiene and Group Permissions
+
+This challenge mirrors a common real-world exposure class: **excessive permissions on backup artifacts (CWE-276 / CWE-530)**. Notice why `leviathan0` was able to read `bookmarks.html` at all: the file belonged to `leviathan1`, yet its group ownership was set to `leviathan0` with mode `0640` (`-rw-r-----`). Meanwhile, the plaintext password sat inside an unencrypted Netscape bookmarks export—just like real incidents where developers leave browser profiles, `.env.bak` copies, or database dumps in shared directories.
+
+To eliminate this bug class in production:
+
+1. **Lock down backup `umask` and ownership:** Automated backup scripts and admin exports containing secrets should enforce `umask 0077` (`0700` for directories, `0600` for files) owned strictly by the target service account, never shared with an unprivileged group.
+2. **Never store credentials in convenience exports:** Bookmarks, shell history (`.bash_history`), and plaintext config backups are prime post-exploitation loot; secrets belong in dedicated secret managers or encrypted vaults, not URL query strings or HTML files.
+
+---
+
 ## Password
 
 ```
@@ -163,7 +195,7 @@ ssh leviathan1@leviathan.labs.overthewire.org -p 2223
 ---
 
 🎉 Congrats — you completed Leviathan **Level 0 → 1**.
-Lesson: **hidden backups = easy loot** if permissions are misconfigured.
+The main lesson here is straightforward: "hidden" dotfiles offer zero access control, and a single permissive group bit (`0640` / `0750`) turns a forgotten backup into an immediate credential leak.
 
 ---
 

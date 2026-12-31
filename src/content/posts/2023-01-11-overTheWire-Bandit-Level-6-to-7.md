@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "permissions", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit7.html"
 comments: true
-readingTime: 2
+readingTime: 3
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Log in as **bandit6** using the password you just obtained from Level 5 → 6.
 ```bash
 ssh bandit6@bandit.labs.overthewire.org -p 2220
 # password: HWasnPhtq9AVKe0dmk45nxy20cvUa6EG
-````
+```
 
 > Why? Each Bandit level is a separate UNIX user. To solve 6 → 7, you must be the `bandit6` user.
 
@@ -36,30 +36,26 @@ The password for the next level is stored **somewhere on the server** and the fi
 
 ## A little bit of Theory
 
-* Use **`find`** to search from the filesystem root `/` with multiple predicates:
+Searching the entire filesystem from `/` touches two core UNIX mechanisms: **inode ownership** and **standard file descriptors**.
 
-  * Owner: `-user bandit7`
-  * Group: `-group bandit6`
-  * Size: `-size 33c` (the `c` means **bytes**)
-  * Regular file (defensive): `-type f`
-* Searching from `/` will hit many restricted dirs and print errors. Suppress those **stderr** messages with:
+Every inode on disk stores a numeric `uid` and `gid`. When `find` starts, it resolves `-user bandit7` and `-group bandit6` against `/etc/passwd` and `/etc/group` once, then compares those numbers against each `stat()` result—so even if `bandit7` owns the target file, **`bandit6` group membership** can still grant read access (`-rw-r-----`).
 
-  ```bash
-  2>/dev/null
-  ```
-* Full example:
+At the same time, walking `/` will inevitably hit directories your user cannot traverse (`/root`, `/etc/ssl/private`, `/proc/<other-pid>/fd`). When `openat()` fails with `EACCES`, `find` prints `"Permission denied"` to **file descriptor 2 (`stderr`)**, while genuine matches go to **file descriptor 1 (`stdout`)**:
 
-  ```bash
-  find / -type f -user bandit7 -group bandit6 -size 33c 2>/dev/null
-  ```
-* After you get the path, **`cat <path>`** to reveal the password.
+```text
+find / ...
+  ├── fd 1 (stdout) ──► terminal (real hits only)
+  └── fd 2 (stderr) ──► 2>/dev/null ──► kernel null sink (Permission denied noise dropped)
+```
+
+Redirection `2>/dev/null` keeps `stdout` spotless—essential both for readability and if you ever pipe matches into `xargs`.
 
 **Further reading:**
 
 * <a href="https://man7.org/linux/man-pages/man1/find.1.html" target="_blank" rel="noopener">`find` command manual</a>
 * <a href="https://www.google.com/search?q=2%3E%2Fdev%2Fnull+meaning" target="_blank" rel="noopener">What does `2>/dev/null` mean?</a>
 
-## Solution 
+## Solution
 
 1. **Run `find` from the root with all constraints**
 
@@ -67,7 +63,7 @@ The password for the next level is stored **somewhere on the server** and the fi
    find / -type f -user bandit7 -group bandit6 -size 33c 2>/dev/null
    ```
 
-   *Why?* Walks the whole filesystem, returning only regular files that match the exact owner, group, and size.
+   *Why?* Walks the whole filesystem, filtering by regular file (`-type f`), owner UID, group GID, and exact 33-byte size while silencing `EACCES` errors on fd 2.
 
 ![find result](/assets/images/bandit/level-6-to-7/file.jpg)
 
@@ -84,7 +80,7 @@ The password for the next level is stored **somewhere on the server** and the fi
    # use the actual path you found in Step 1
    ```
 
-   *Why?* The matching file contains the next level’s password.
+   *Why?* Even though `bandit7` owns the file, its group is `bandit6` with read permission enabled, so your shell can open and read it.
 
 ![cat target](/assets/images/bandit/level-6-to-7/succes.jpg)
 
@@ -98,6 +94,22 @@ The password for the next level is stored **somewhere on the server** and the fi
    # paste the password you just found when prompted
    ```
 
+### Alternative: pruning virtual filesystems & inspecting mode bits
+
+On busy multi-user servers, sweeping `/proc`, `/sys`, and `/dev` wastes time and churns kernel virtual directories. Adding `-xdev` (stay on the root filesystem) or `-ls` lets you verify permissions right in the output:
+
+```bash
+find / -xdev -type f -user bandit7 -group bandit6 -size 33c -ls 2>/dev/null
+```
+
+That `-ls` column immediately confirms why `cat` works: you'll see group read (`r`) set for `bandit6` while world (`other`) has `---`.
+
+## Real-world takeaway: stray group ownership & "hiding" secrets
+
+Tucking a credential inside `/var/lib/dpkg/info/` illustrates a classic anti-pattern: **security through obscurity fails instantly against local enumeration**. Anyone with a low-privilege shell can query filesystem metadata across `/` in a couple of seconds.
+
+In production, this exact mistake happens when backup jobs, deployment tarballs, or `chgrp` commands leave an unprivileged service group (like `www-data` or `docker`) attached to sensitive config or key files owned by a higher-privilege account. Periodically auditing unexpected group-readable files (`find / -group <service-group> -perm -g=r`) catches cross-user leaks before an attacker does.
+
 ## Password
 
 > This is the password shown in my run; if yours differs, copy the one from your own terminal output.
@@ -108,7 +120,7 @@ morbNTDkSW6jIlUc0ymOdMaLnOlFVAaj
 
 **Troubleshooting**
 
-* Tons of “Permission denied”? → Keep `2>/dev/null` to silence stderr; the valid result will still print.
+* Tons of "Permission denied"? → Keep `2>/dev/null` to silence stderr; the valid result will still print. Make sure there is **no space** between `2` and `>`.
 * No result? → Double-check predicates (`-user bandit7 -group bandit6 -size 33c -type f`) and ensure the `c` suffix is present.
 * Multiple hits? → Very unlikely; if it happens, `ls -l <path>` to confirm owner/group/size = 33 bytes.
 

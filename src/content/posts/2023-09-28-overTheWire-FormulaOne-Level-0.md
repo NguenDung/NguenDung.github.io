@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "pwn", "networking", "ssh", "recon", "buffer-overflow"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone0.html"
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
 ## Login
@@ -19,7 +19,7 @@ readingTime: 4
   ```bash
   ssh formulaone0@formulaone.labs.overthewire.org -p 2232
   # password (at time of writing): 2w9lMSElHLSu6PigGsugLYdKiLV9BH84
-````
+```
 
 > ⚠️ Passwords can rotate; if the above doesn’t work, follow the Solution below to recover it again.
 
@@ -120,7 +120,19 @@ int main() {
 Although `PASSWD` defaults to `"s3cret"`, it’s typically **overridden at compile time**. So the real password is different.
 
 **Why this is vulnerable (side-channel):**
-Because the server closes the connection as soon as a byte is wrong, we can detect whether each next byte is correct by watching whether the connection **stays open** (good) or **closes immediately** (bad). That leaks the password **one character at a time**.
+Because the server closes the connection as soon as a byte is wrong, we can detect whether each next byte is correct by watching whether the connection **stays open** (good) or **closes immediately** (bad). That leaks the password **one character at a time**—turning the socket itself into a byte-by-byte prefix oracle:
+
+```
+Client sends prefix[0..i] (write half kept open, no '\n')
+   │
+   ├─► Byte i != PASSWD[i] ──► break ──► send("WRONG PASSWORD\n") + close(fd) [TCP FIN]
+   │
+   └─► Byte i == PASSWD[i] ──► loop advances to i+1 ──► recv() blocks waiting for byte i+1
+```
+
+Under the hood, `recv(fd, &buf, 1, 0)` puts the forked child to sleep in the kernel until 1 byte arrives in the socket receive buffer (or the peer closes, returning `0`). If every byte sent so far matches `PASSWD[0..i]`, the child blocks waiting for byte `i+1`; on a mismatch, `close(fd)` tears down the socket and returns `WRONG PASSWORD` immediately. Meanwhile, `main()` spawns a child via `fork()` per connection, and on full match `client()` maps `stdin`, `stdout`, and `stderr` to the socket with `dup2(fd, 0/1/2)` before running `system("/bin/sh")`.
+
+Modern binary mitigations—**NX**, **ASLR**, **PIE**, **stack canaries**, and **RELRO**—do not stop this bug because no stack or heap memory is ever corrupted; the leak comes purely from early-exit control flow.
 
 ---
 
@@ -208,6 +220,10 @@ done
 
 > Tip: You can script the “hang detection” with `timeout` + exit codes to fully automate. But the manual/visual approach mirrors the learning purpose here.
 
+### Inspecting locally and automating with Python
+
+In a real CTF or audit workflow, you would also inspect the compiled binary with `strings` or `objdump -s -j .rodata` to see whether compile-time `-DPASSWD="..."` literals sit in the `.rodata` (read-only data) section. On OverTheWire, the running daemon binary's read permissions are restricted so you cannot simply dump `.rodata` from disk—which is why the provided `formulaone0.c` source only shows the fallback `"s3cret"` macro. When testing a local recompile (`gcc formulaone0.c -DPASSWD=\"test\" -o test_srv`), `objdump -s -j .rodata test_srv` confirms that the macro string is baked straight into the ELF binary, and a quick Python `socket` script using `sock.settimeout(0.3)` can probe each byte cleanly without spawning a new `nc` subprocess per guess (`socket.timeout` means the prefix matched; receiving `"WRONG PASSWORD"` means move to the next character).
+
 ---
 
 ### Result — The password we recovered
@@ -252,6 +268,16 @@ exit
 * `Connection timed out` → Check firewall/VPN; correct port is **2232** for SSH to FormulaOne.
 * `WRONG PASSWORD` over `nc` → Your next byte guess is wrong; try the next character.
 * Charset misses symbols? Expand `characters` to include punctuation if needed.
+
+---
+
+### Defensive takeaway: constant-time checks and anti-oracle design
+
+Fixing this vulnerability class requires eliminating both the partial-read state leak and the early-exit comparison:
+
+1. **Read the entire bounded input first:** Collect a fixed-length line (or bounded buffer with a newline terminator) before running any validation, so socket timing or closure never reflects how many prefix characters matched.
+2. **Compare in constant time:** Even in memory, variable-time `strcmp()` or byte-wise `break` loops leak length and prefix matches via CPU timing or control-flow side channels. Use a fixed-size comparison helper such as `CRYPTO_memcmp()` or `timingsafe_bcmp()` across the expected buffer length (checking both length equality and byte equality without branching per byte).
+3. **Keep secrets out of `.rodata` and throttle guesses:** Avoid passing passwords via `-DPASSWD=...` at compile time; load hashed credentials (e.g., Argon2id or bcrypt) from a root-owned configuration file with `0600` permissions, and enforce per-IP rate limiting or connection delays after failed attempts.
 
 ---
 

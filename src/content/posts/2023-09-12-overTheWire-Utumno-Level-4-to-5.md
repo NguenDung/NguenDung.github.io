@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "memory-corruption", "shellcode", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno5.html"
 comments: true
-readingTime: 2
+readingTime: 6
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 3 → 4**:
 ```bash
 ssh utumno4@utumno.labs.overthewire.org -p 2227
 # password: oogieleoga
-````
+```
 
 Then move to the game folder:
 
@@ -45,7 +45,39 @@ Goal: overflow the stack to **control EIP**, then **return into our shellcode** 
 
 ---
 
+## Under the Hood: 16-Bit Integer Truncation & Stack Frame Layout
+
+`/utumno/utumno4` demonstrates a classic **integer truncation bug (CWE-197)**: a length variable is checked at one bit width and later consumed at a wider bit width.
+
+Trace the data flow across the two size variables in `main`:
+
+1. **Unchecked 32-bit parse:** `atoi(argv[1])` returns a full 32-bit signed `int` in `EAX`, saved at `[ebp - 0x4]`. (Unlike `strtol`, `atoi` also performs no overflow detection on malformed numeric strings.)
+2. **Narrowing to 16 bits:** `mov [ebp - 0x6], ax` copies only the low 16 bits (`[15:0]`) into a `uint16_t` local variable, silently discarding bits `[31:16]`.
+3. **Unsigned 16-bit guard:** `cmp word [ebp - 0x6], 0x3f` followed by `jbe` ("jump if below or equal", an unsigned comparison) checks only whether `(size & 0xffff) <= 63`.
+4. **Full 32-bit `memcpy`:** If the guard passes, the program reloads the original 32-bit value from `[ebp - 0x4]` into `EDX` and passes it as `size_t n` to `memcpy`.
+
+```text
+  argv[1] = "65536"  -->  [ebp - 0x4] = 0x00010000 (32-bit int passed to memcpy)
+                                        ^^^^ ^^^^
+                                   upper 16  lower 16 (AX)
+                                   ignored   checked: 0x0000 <= 0x3f (PASS!)
+
+  Stack frame (allocated by sub esp, 0xff04):
+    [ EBP + 0x04 ]  saved EIP          <-- offset 65282 + 4 = 65286 bytes from dst
+    [ EBP + 0x00 ]  saved EBP          <-- 4 bytes
+    [ EBP - 0x02 ]  ...alignment...
+    [ EBP - 0x04 ]  32-bit size
+    [ EBP - 0x06 ]  16-bit truncated size
+    [ EBP - 0xff02 ] dst buffer        <-- 0xff02 = 65,282 bytes below EBP
+```
+
+That hex offset explains the exact empirical padding: `0xff02` equals `65,282` bytes in decimal, and adding the `4`-byte `saved EBP` gives `65,286` bytes from `dst` right up to `saved EIP`. Passing `65536` satisfies the `AX <= 63` check while copying 250 bytes past the end of `dst`.
+
+---
+
 ## Source Code (Disassembly Excerpt)
+
+As a companion static inspection step, running `nm -u /utumno/utumno4` (or `readelf -s /utumno/utumno4 | grep FUNC`) immediately highlights the imported libc calls (`atoi`, `memcpy`, `exit`), and `readelf -l /utumno/utumno4` confirms `GNU_STACK` lacks non-executable protection (`RWE`) on this 32-bit training binary. Note also that `sub esp, 0xff04` drops `ESP` by nearly 64 KB, which is why stack addresses inside `dst` appear around `0xfffed...` rather than `0xffffd...`, and why passing a 65,536-byte argument works comfortably within Linux's per-argument `MAX_ARG_STRLEN` limit (128 KB on 4 KB-page systems).
 
 ```asm
 0x0804844b <+0>:   push  ebp
@@ -182,7 +214,17 @@ PY
 * **No EIP control?** Adjust the offset near **65286** and confirm with a marker (`'BBBB'`).
 * **Shellcode not reached?** Pick a **return address inside your NOP sled** (`gdb x/300x $esp-300`) and ensure it’s in **little-endian**.
 * **Crashes before shellcode?** Add a few extra NOPs **after** the shellcode to absorb slight address jitter.
-* **Quoting issues in the shell?** Prefer Python heredocs or escape quotes carefully inside the subshell.
+* **Quoting issues in the shell?** Prefer Python heredocs or escape quotes carefully inside the subshell. Notice also that `argv[2]` is passed through `execve()` as a NUL-terminated C string, so the sled and shellcode still cannot contain `0x00` bytes even though `memcpy` itself copies raw bytes.
+
+---
+
+## Defensive Takeaway: Preventing Width-Mismatch Bugs
+
+Truncating a length integer between validation and use creates a classic time-of-check to time-of-use (TOCTOU) style mismatch in type width rather than time. Modern C engineering and OS hardening eliminate this class of bug at multiple layers:
+
+* **Validate the exact type passed to the sink:** Parse lengths with `strtoul()` (checking `errno` and end-pointer), store the result in `size_t`, and compare `if (len > sizeof(buf))` directly on that same `size_t` variable—never on a narrowed `short` or `uint16_t` copy.
+* **Compiler diagnostics & `FORTIFY_SOURCE`:** Compiling with `-Wall -Wextra -Wconversion` flags narrowing assignments like `uint16_t s = len;`, while `-D_FORTIFY_SOURCE=2` (with `-O2`) replaces `memcpy` into fixed-size stack arrays with `__memcpy_chk`, aborting at runtime if `n` exceeds `sizeof(buf)`.
+* **Stack canaries, NX, and ASLR:** Because `memcpy` overflows linearly across the stack frame, `-fstack-protector-strong` detects the corrupted canary before `ret` executes. Even without a canary, `NX` prevents executing instructions copied onto the stack, and `ASLR` prevents predicting fixed buffer addresses like `0xfffed660`.
 
 ---
 

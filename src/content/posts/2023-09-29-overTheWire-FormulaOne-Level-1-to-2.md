@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "pwn", "networking", "sockets", "buffer-overflow", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/formulaone/formulaone2.html"
 comments: true
-readingTime: 3
+readingTime: 6
 ---
 
 ## Login
@@ -19,7 +19,7 @@ Start as **formulaone1** on the FormulaOne host:
 
 ```bash
 ssh formulaone1@formulaone.labs.overthewire.org -p 2232
-````
+```
 
 > At the time of writing, the Level-1 password was:
 > **`WUJPXwIoiBhedmDZceQ5DAUMq0JeI0eU`**
@@ -43,8 +43,20 @@ Exploit Level-2’s program to **print the password for user `formulaone2`** (st
 
 ## A little bit of Theory
 
-* **Setuid bit (`s`)**: binaries like `/formulaone/formulaone2` run with the **owner’s** privileges (here, `formulaone2`). If the code has a **TOCTOU** flaw (Time-Of-Check vs Time-Of-Use), we may trick it into opening files we normally can’t.
-* **Random temp names**: Level-2 generates a path like `/tmp/tmp_abcd` where `abcd ∈ [a–z]^4` (i.e., **26⁴ = 456,976** possibilities). We can pre-create almost all of them as symlinks to the password file and then race the last remaining name.
+* **Setuid bit (`s`) and VFS path resolution**: binaries like `/formulaone/formulaone2` run with `EUID = formulaone2` while `RUID` stays `formulaone1`. Unlike Level 1, there is no `access()` call here—instead, `mytmpnam()` uses `stat(2)` to test whether a candidate `/tmp/tmp_xxxx` path exists, and `main()` passes that returned string straight to `fopen(path, "r")`.
+* **Why `stat(2)` vs `lstat(2)` enables exhaustion**: In Linux, `stat()` follows symlinks (`lstat()` inspects the link itself). If `/tmp/tmp_aaaa` is a symlink pointing to `/etc/formulaone_pass/formulaone2`, `stat()` follows the link, sees the existing password file, and returns `0`. Because `mytmpnam()` checks `if (stat(...) != 0)` ("unused name"), every valid symlink makes `mytmpnam()` **reject** that name and roll again.
+* **Random temp names and namespace exhaustion**: Level-2 seeds `rand()` with 32 bits from `/dev/urandom`, but restricts the suffix to `abcd ∈ [a–z]^4` (**26⁴ = 456,976** slots). By pre-creating 456,975 symlinks pointing to `/etc/formulaone_pass/formulaone2`, we exhaust the name space by pigeonhole principle and force the `while (1)` loop to pick the **single** remaining name (`tmp_zzzz`):
+
+```
+Pre-populated /tmp:  tmp_aaaa .. tmp_zzzy  ──► symlinks to password file (stat() == 0, skipped)
+Only free slot:      tmp_zzzz              ──► missing when stat() runs (stat() != 0, chosen!)
+                                                    │
+         Race window:  [stat(tmp_zzzz) == -1] ──────┼──────► [fopen(tmp_zzzz, "r")]
+                                                    ▲
+                                        swapper creates symlink tmp_zzzz -> target
+```
+
+As with other filesystem races, compiler memory protections (ASLR, NX, stack canaries, PIE, RELRO) do not stop this exploit because no memory boundary is violated.
 
 ---
 
@@ -107,6 +119,11 @@ char *mytmpnam(char *s) {
 ```
 
 `mytmpnam()` keeps rolling a random 4-letter suffix until it finds a name that **doesn’t exist**. That check gives us a **race window**.
+
+A couple of subtle C details in `formulaone2.c` explain what you see while racing it:
+- **Unchecked `fopen()` return value (`SIGSEGV`):** `main()` passes the result of `fopen(...)` straight into `fgets(buf, sizeof(buf), f)` without checking `if (!f)`. Whenever `unlink(SYM)` wins and `tmp_zzzz` is absent at `fopen()` time, `fopen()` returns `NULL`, and `fgets()` dereferences a null `FILE *` inside glibc—causing a segmentation fault on unsuccessful runs.
+- **No `O_EXCL` or `O_NOFOLLOW`:** Because `fopen(..., "r")` follows symlinks and `buf` is printed with `fwrite(buf, sizeof(buf), 1, stdout)`, hitting the race prints the password line (plus up to 256 bytes of whatever sits in `buf`).
+- **Companion inspection & resource check:** Before creating ~457k symlinks in `/tmp`, check free inodes with `df -i /tmp` so you do not exhaust the filesystem's inode table. You can also inspect the binary's imported symbols (`nm -D /formulaone/formulaone2` or `objdump -T /formulaone/formulaone2`) or trace a locally compiled non-SUID copy with `ltrace` to watch `stat()` looping before `fopen()` fires (remembering that `ltrace`/`strace` strip setuid privileges on the real binary).
 
 ---
 
@@ -213,6 +230,17 @@ ssh formulaone2@formulaone.labs.overthewire.org -p 2232
 * **Pre-create step too slow:** Re-implement the 26⁴ loop in C and run it once.
 * **Disk clutter in `/tmp`:** Clean up with `find /tmp -maxdepth 1 -name 'tmp_[a-z][a-z][a-z][a-z]' -type l -delete` after you’re done.
 * **Different password:** That’s normal—OTW rotates them.
+
+---
+
+## Hardening note: atomic creation with `mkstemp()` and `O_EXCL`
+
+Classic `tmpnam()` (and custom clones like `mytmpnam()`) has been considered unsafe for decades—to the point that linking against `tmpnam` in glibc emits a compile-time warning (`the use of 'tmpnam' is dangerous, better use 'mkstemp'`). Separating name selection (`stat`) from file opening (`fopen`) in user space always leaves a TOCTOU gap.
+
+Modern C and Linux eliminate this bug class at the VFS boundary:
+- **Use `mkstemp()` (or `open()` with `O_CREAT | O_EXCL`):** `mkstemp("/tmp/app_XXXXXX")` generates a name and opens it in a single atomic kernel syscall using `O_RDWR | O_CREAT | O_EXCL` and mode `0600`. In the Linux kernel, `O_EXCL` with `O_CREAT` fails with `EEXIST` if the directory entry already exists—including **any** symlink, dangling or valid—and returns the open file descriptor directly without releasing the path back to user space.
+- **Use `O_TMPFILE` for nameless scratch files:** On Linux, `open("/tmp", O_TMPFILE | O_RDWR, 0600)` creates an unlinked inode that never appears in `/tmp` at all, making symlink hijacking impossible.
+- **Isolate `/tmp` per service:** Systemd's `PrivateTmp=yes` mounts a private, per-service `/tmp` namespace, while `fs.protected_symlinks=1` restricts following symlinks inside shared sticky directories.
 
 ---
 

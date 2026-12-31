@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "shellcode", "ltrace-strace", "gdb", "xor"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno2.html"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 0 → 1**:
 ```bash
 ssh utumno1@utumno.labs.overthewire.org -p 2227
 # password: aathaeyiew
-````
+```
 
 Then go to the game folder:
 
@@ -41,13 +41,26 @@ Binary: **`/utumno/utumno1`**
 
 ---
 
-## Source Code
+## Source Code & Under-the-Hood Analysis
 
-No source is provided, but dynamic analysis clearly shows the workflow. We’ll use `ltrace` to see high-level libc calls and `gdb` to confirm control flow at the return site:
+No source is provided, so we combine `ltrace` (libc call sequence), `objdump -d -M intel /utumno/utumno1`, and `gdb` to map how the binary handles directory entries:
 
-* `opendir(<arg>)` and repeated `readdir(...)`
-* `strncmp("sh_", entry->d_name, 3)` to find candidate names
-* A later step uses data derived from the filename in a way that lets us control **execution flow** (EIP).
+```text
+  utumno1 <dir>
+     │
+     ├── opendir(<dir>) ──▶ repeated readdir() loop
+     ├── strncmp("sh_", entry->d_name, 3) == 0 ?
+     │         │
+     │         ▼  (match found!)
+     └── run(&entry->d_name[3])
+               └── pushes pointer to filename suffix onto stack & executes ret
+                   ──▶ CPU fetches instructions directly from heap dirent buffer!
+```
+
+* **POSIX filename constraints:** On Linux ext4/tmpfs filesystems, filenames can contain any raw byte **except** `0x00` (C string NUL terminator) and `0x2f` (`'/'`, path separator)! That single constraint is the entire puzzle of Utumno 1: you cannot embed `/bin/sh` literally inside the filename because `'/'` (`0x2f`) is illegal in a single directory entry name.
+* **Why the `./code` symlink trick is so clean:** Pushing `"code"` (`0x65646f63`) avoids both `0x00` and `0x2f` completely! Passing `"code"` directly to `execve()` resolves the file in the current working directory (`/tmp/ax/code`), which we point to `/bin/sh` via `ln -s /bin/sh /tmp/ax/code`.
+* **Why `run()` transfers execution into `d_name`:** Inspecting `disas run` in `gdb` shows it pushes the pointer to `entry->d_name + 3` (on the heap allocated by `opendir()`) and executes `ret`, turning the data bytes of the directory entry name into the instruction stream on a lab host with executable heap pages (`READ_IMPLIES_EXEC`).
+* **Companion static checks:** Use `readelf -l /utumno/utumno1 | grep GNU_STACK` to inspect page permissions, and `ndisasm -b32` on your assembled object to verify zero `0x00` and zero `0x2f` bytes before touching the filename on disk.
 
 ---
 
@@ -203,7 +216,16 @@ ln -sf /bin/sh code && /utumno/utumno1 `pwd` && whoami && cat /etc/utumno_pass/u
   * Verify you didn’t include bad bytes that get mangled.
   * Make sure `code` symlink exists and points to `/bin/sh`.
   * Consider NOP sled or alignment if your environment differs.
-* **Architecture mismatch on build tools?** Use 32-bit flags (`-m32`) and 32-bit NASM target (`-f elf32`). All exploitation here is **32-bit**.
+* **Architecture mismatch on build tools?** Use 32-bit flags (`-m32`) and 32-bit NASM target (`-f elf32`). All binaries here are **32-bit**.
+* **Watch out for `0x2f` (`'/'`) bytes:** If a customized instruction sequence contains byte `0x2f`, `touch` / `open()` will interpret it as a subdirectory separator and fail with `No such file or directory`. Always verify your extracted bytes contain neither `\x00` nor `\x2f`.
+
+---
+
+## Defensive Takeaway: Untrusted Filesystem Metadata & `W^X`
+
+Two classic security lessons stand out here:
+1. **Filesystem names are arbitrary untrusted byte strings:** On POSIX systems, filenames are not guaranteed to be ASCII or printable—they can hold nearly any non-NUL, non-slash byte sequence. Programs that parse directory listings should never pass `d_name` unsafely to shells, format strings, or low-level memory operations.
+2. **Hardware `NX` (`W^X`) breaks heap execution completely:** `opendir()` allocates its `DIR` / `dirent` buffer on the heap (`malloc`). On modern Linux distributions compiled with `-z noexecstack` and hardware NX enabled, attempting to execute bytes residing in heap memory immediately terminates the process with `SIGSEGV` regardless of what a filename contains.
 
 ---
 

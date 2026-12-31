@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "pwn", "shellcode", "reverse-engineering", "gdb", "xor", "suid"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth7.html"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
 ## Login
@@ -39,25 +39,36 @@ Your job: write **position-independent 32-bit shellcode** that prints `HelloKitt
 
 ## A little bit of Theory
 
-* **Shellcode** is tiny machine code—here x86 (32-bit)—that must be:
+Unlike classic buffer-overflow challenges where you hijack `EIP` yourself, `behemoth6` intentionally executes whatever raw machine bytes you hand to its helper binary (`behemoth6_reader`) via a function pointer, then reads the child process's `stdout` over a pipe opened with `popen()`.
 
-  * **Position-independent** (no absolute addresses).
-  * **Null-free** ideally (not strictly required here).
-* On **Linux x86**, system calls use `int 0x80`. For this level we need:
+```text
+  behemoth6 (SUID behemoth7)
+      │
+      ├── popen("/behemoth/behemoth6_reader", "r")
+      │        │
+      │        └── reads shellcode.txt into memory ─▶ casts buffer to void(*)() ─▶ runs your bytes
+      │                 │
+      │                 └── int 0x80 (sys_write fd=1) ──▶ "HelloKitty" (10 bytes, no '\n')
+      │
+      ├── fread(buf, 10, 1, pipe) ──▶ compares exact 10 bytes against "HelloKitty"
+      └── match == 0 ──▶ drops into /bin/sh as behemoth7!
+```
 
-  * `sys_write` → `eax=4`, `ebx=1` (stdout), `ecx=buf`, `edx=len`.
-  * `sys_exit`  → `eax=1`, `ebx=0`.
-* A common trick to get a data pointer without absolute addresses:
-
-  * `jmp short string` → `call code` → `pop ecx` (now `ecx` points to the string).
+* **Position-independent code (PIC):** Because `behemoth6_reader` reads your raw bytes into a heap/stack buffer whose exact address varies across runs and environments, your machine instructions cannot hardcode an absolute memory address for `"HelloKitty"`.
+* **The `jmp / call / pop` trick:** On 32-bit x86 (which lacks x86-64's `RIP`-relative addressing), jumping forward to a `call` instruction right before your string makes the CPU push the return address—which happens to be the exact runtime address of `"HelloKitty"`—onto the stack. The target label immediately executes `pop ecx`, handing `sys_write` a valid buffer pointer regardless of where the loader placed your code.
+* **Linux 32-bit `int 0x80` syscall ABI:**
+  * `sys_write` (`eax = 4`): `ebx = 1` (`stdout`), `ecx = ptr`, `edx = 10` (exact byte count).
+  * `sys_exit` (`eax = 1`): `ebx = 0` (clean exit status so `behemoth6_reader` doesn't segfault after returning from `write` and corrupt the pipe!).
+* **Why `xor reg, reg` + 8-bit `mov`:** Clearing `eax`, `ebx`, and `edx` with `xor` and loading small constants via `mov al, 4` / `mov dl, 10` keeps the payload compact and avoids embedded `0x00` null bytes (a good habit whenever bytes might pass through C string routines).
+* **Companion static checks:** Before testing against the live SUID binary, inspect your assembled bytes with `ndisasm -b32 shellcode.txt` or `objdump -D -b binary -m i386 shellcode.txt` to confirm there are zero unexpected opcodes or off-by-one relative jump offsets.
 
 **We’ll output exactly 10 bytes:** `HelloKitty`
 
 **Further reading:**
 
-* Linux x86 syscall table (int `0x80`)
-* Position-independent shellcode patterns (`jmp/call/pop`)
-* NASM & ndisasm basics for writing and inspecting raw shellcode
+* Linux x86 syscall table (`int 0x80` vs x86-64 `syscall`)
+* Position-independent x86 patterns (`jmp/call/pop` and `call $+5`)
+* NASM (`-f bin`) & `ndisasm` manuals for inspecting flat binary payloads
 
 ---
 
@@ -208,6 +219,16 @@ baquxouaf
   Use **flat binary** (`-f bin`) if assembling with NASM straight to the file. If you produce an ELF (`-f elf32`), that won’t work—`behemoth6_reader` expects raw bytes, not an executable.
 * **Accidentally wrote ASCII**
   Don’t `echo` hex strings. Either assemble with NASM to a **binary** or write bytes with Python opened in **binary** mode.
+* **Why `sys_exit` matters even after printing `HelloKitty`:** If your flat binary falls off the end into garbage bytes after `int 0x80` (`write`), `behemoth6_reader` crashes with `SIGSEGV` or `SIGILL`. Calling `sys_exit(0)` guarantees a clean pipe EOF so `behemoth6`'s `fread()` reads all 10 bytes deterministically.
+
+---
+
+## Defensive Takeaway: W^X and Executing Untrusted Data
+
+`behemoth6_reader` only works because this educational lab intentionally disables modern memory protections so a writable data buffer can be jumped to as executable instructions. On modern Linux systems, that entire primitive is blocked at both hardware and kernel levels:
+
+* **NX / DEP (`W^X` — Write XOR Execute):** Modern x86/ARM page tables mark stack and heap pages as non-executable (`NX` bit set in the PTE), so jumping into a `malloc()` or stack buffer read from disk raises an immediate hardware `SIGSEGV` instead of running instructions. Verify this on any ELF with `readelf -l <binary> | grep GNU_STACK` (`RW` vs `RWE`).
+* **Relative path & helper-process hygiene:** Notice that `behemoth6` also loads `shellcode.txt` from the attacker-controlled current working directory and executes a helper via `popen()`. Privileged programs should never trust `cwd`, should isolate untrusted plugins in a `seccomp-bpf` sandbox without `PROT_EXEC` mappings, and should validate strict allowlists before granting elevated transitions.
 
 ---
 

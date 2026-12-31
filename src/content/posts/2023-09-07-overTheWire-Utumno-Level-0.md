@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "linux", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno0.html"
 comments: true
-readingTime: 2
+readingTime: 4
 ---
 
 ## Login
@@ -21,7 +21,7 @@ readingTime: 2
 ```bash
 ssh utumno0@utumno.labs.overthewire.org -p 2227
 # password: utumno0
-````
+```
 
 ## Task
 
@@ -30,25 +30,22 @@ Your goal for this first level is simply to connect successfully to the remote m
 
 ## A little bit of Theory
 
-* **SSH (Secure Shell Protocol)** lets you connect securely to a remote Linux machine.
+Utumno is OverTheWire's step up from Narnia and Behemoth into **low-level Linux ELF internals and binary analysis**—where binaries are often execute-only (`--x`), stripped, or packed with subtle dynamic-linker and memory-layout quirks. Level 0 gets your remote shell workspace set up cleanly over SSH before diving into `/utumno/`.
 
-* The syntax is:
+```text
+  Local Terminal                             utumno.labs.overthewire.org:2227
+  ┌─────────────────────────┐                ┌──────────────────────────────┐
+  │ ssh utumno0@host -p2227 │══ TCP + TLS ══▶│ sshd (custom port 2227)      │
+  │  1. Verify host pubkey  │◀══ Ed25519 ════│  → ~/.ssh/known_hosts check  │
+  │  2. Password auth       │══ utumno0 ════▶│  → spawns login shell (uid)  │
+  └─────────────────────────┘                └──────────────────────────────┘
+```
 
-  ```bash
-  ssh <username>@<server> -p <port>
-  ```
-
-  Here:
-
-  * `utumno0` is the username.
-  * `utumno.labs.overthewire.org` is the host.
-  * `-p 2227` specifies the custom port (default SSH is 22).
-
-* On Windows: use **WSL**, **PowerShell**, or **PuTTY**.
-
-* On Linux/macOS: just open the built-in Terminal.
-
-* Once connected, you’ll land in the user’s **home directory**.
+* **SSH (Secure Shell Protocol):** Encrypts both authentication and interactive terminal I/O so credentials and command output aren't exposed in plaintext over the network.
+* **Custom ports (`-p 2227`):** OverTheWire hosts each wargame on a dedicated TCP port (`Bandit=2220`, `Behemoth=2221`, `Narnia=2226`, `Utumno=2227`) behind a shared lab infrastructure. Omitting `-p 2227` defaults to port `22`, which either times out or hits the wrong service.
+* **TOFU (Trust On First Use) & `known_hosts`:** On your first connection, OpenSSH prints the server's public key fingerprint and asks you to confirm `yes`. Saving it in `~/.ssh/known_hosts` lets SSH warn you loudly later if a man-in-the-middle server ever presents a different host key.
+* **Fast workflow tip (`~/.ssh/config`):** Since you'll reconnect repeatedly across Utumno levels (`utumno0` through `utumno8`), you can save a reusable alias or keep a writable scratch directory under `/tmp/` once logged in (note that `/tmp/` on OTW hosts is typically non-listable `1733`, so pick a unique subdirectory name like `/tmp/u0-notes`).
+* **Platform notes:** On Windows, **WSL**, **Windows Terminal + OpenSSH**, or **PowerShell** work natively without extra installs; on Linux and macOS, the built-in OpenSSH client is ready out of the box.
 
 **Further reading:**
 
@@ -109,11 +106,16 @@ Your goal for this first level is simply to connect successfully to the remote m
 
    *Why?* Cleanly closes the session.
 
-**Troubleshooting quick tips**
+**Troubleshooting & First-Look Lab Recon**
 
-* `ssh: connect to host ... port 2227: Connection timed out` → Check your internet/firewall; don’t forget `-p 2227`.
-* `Permission denied` → Double-check username (`utumno0`) and password (`utumno0`).
-* `Host key verification failed` → Remove old entry in `~/.ssh/known_hosts` then retry.
+* `ssh: connect to host ... port 2227: Connection timed out` → Check your internet/firewall (some campus Wi-Fi networks block outbound non-standard TCP ports); don’t forget `-p 2227`.
+* `Permission denied` → Double-check username (`utumno0`) and password (`utumno0`), and ensure no trailing whitespace was pasted.
+* `Host key verification failed` → OverTheWire occasionally refreshes lab containers; remove the stale key cleanly with `ssh-keygen -R "[utumno.labs.overthewire.org]:2227"` and reconnect.
+* **Quick orientation once inside:** Run `ls -la /utumno` and `id` to see the exact file permissions on `/utumno/utumno0`—you'll immediately notice why Utumno starts with execute-only binaries (`---x--x---`) that block static reading.
+
+## Hardening Note: SSH Access Hygiene
+
+In real production environments, interactive password authentication like `utumno0/utumno0` is only acceptable for disposable public training boxes. Production `sshd_config` deployments disable `PasswordAuthentication` and `PermitRootLogin`, require hardware-backed or Ed25519 SSH keys (or short-lived SSH certificates), and restrict login exposure behind a bastion or WireGuard VPN rather than relying on a non-standard port alone ("security through obscurity" only cuts down automated scan noise).
 
 ---
 

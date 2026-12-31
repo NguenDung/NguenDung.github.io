@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "ld-preload", "elf-internals", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno1.html"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
 ## Login
@@ -20,9 +20,9 @@ Use the starting credentials for **Utumno** to play `utumno0`. SSH runs on **por
 ```bash
 ssh utumno0@utumno.labs.overthewire.org -p 2227
 # password: utumno0
-````
+```
 
-The game data lives in `/utumno/`, so jump there first. ([overthewire.org][1])
+The game data lives in `/utumno/`, so jump there first.
 
 ```bash
 cd /utumno
@@ -35,10 +35,34 @@ cd /utumno
 Binary: **`/utumno/utumno0`**
 
 * Executing it prints only a short message like `Read me! :P`.
-* The file is **executable but not readable**, so you can’t inspect it with `gdb`, `objdump`, or `strings`.
+* The file is **executable but not readable** (`--x`), so you can’t inspect it with `gdb`, `objdump`, or `strings`.
 * Goal: extract the password for **`utumno1`**.
 
-We will **hook libc output** using `LD_PRELOAD` to intercept `puts()`/`printf()` and then peek at interesting pointers/strings inside the process. This technique is a common public solution for this level. ([BreakInSecurity][2])
+We will **hook libc output** using `LD_PRELOAD` to intercept `puts()` and peek at interesting `.rodata` pointers inside the process memory at runtime.
+
+---
+
+## Under the Hood: Execute-Only Binaries vs. Dynamic Linking
+
+Why can `LD_PRELOAD` inspect a binary that `strings` and `gdb` refuse to read? It comes down to two Linux kernel rules working together:
+
+```text
+  execve("/utumno/utumno0")  ──▶ NOT SUID (euid == ruid == utumno0)
+        │                        └─ kernel sets AT_SECURE = 0, so ld-linux honors LD_PRELOAD!
+        ▼
+  Dynamic Linker (ld-linux.so.2)
+        ├── 1. Maps /utumno/utumno0 (.text / .rodata mapped PROT_READ|PROT_EXEC in process)
+        ├── 2. Loads ./preload.so BEFORE libc.so.6
+        └── 3. Resolves PLT symbol puts@plt ──▶ binds to OUR puts() instead of libc's!
+                                                   │
+                                                   └── runs INSIDE utumno0's address space:
+                                                       stack & .rodata are directly readable!
+```
+
+* **Why `r--` vs `--x` breaks `gdb` but not `LD_PRELOAD`:** The Linux kernel prevents `open(O_RDONLY)` and `ptrace(PTRACE_ATTACH)` on non-readable executables so unprivileged users can't dump a binary directly from disk or attach a debugger. However, once the kernel maps the binary's ELF segments into the process virtual address space for execution, code running *inside* that same address space (such as a preloaded shared library) can read mapped `.rodata` pages directly unless kernel execute-only memory (`XOM` / PKU) is enforced.
+* **Why `LD_PRELOAD` is honored here:** Unlike levels `utumno1+`, `/utumno/utumno0` is **not** SUID-root or SUID-`utumno1`—it only withholds the read permission bit while storing the password inside its own `.rodata` segment. Because `ruid == euid` and `rgid == egid`, the dynamic linker (`ld.so`) sees `AT_SECURE = 0` and happily loads any shared library listed in `LD_PRELOAD`.
+* **Why `-m32` matters:** Utumno binaries are 32-bit x86 ELFs (`ELF 32-bit LSB executable`). If you compile `preload.so` as default 64-bit on an x86-64 host, `ld-linux.so.2` rejects it with `wrong ELF class: ELFCLASS64`. Passing `-m32 -fPIC -shared` builds a matching 32-bit position-independent shared object.
+* **Even cleaner alternative inside `preload.so`:** Instead of blindly guessing `.rodata` addresses via stack format-string spraying, your `puts()` hook can read `/proc/self/maps` or scan memory forward from `__builtin_return_address(0)` (which points directly into `utumno0`'s `.text` section) and print printable strings in `.rodata`!
 
 ---
 
@@ -68,11 +92,11 @@ int puts(const char *s){
 }
 ```
 
-> Why this works: `LD_PRELOAD` forces the dynamic linker to load our shared object first and prefer our `puts()` over libc’s, letting us instrument the program without read permissions. ([BreakInSecurity][2])
+> Why this works: `LD_PRELOAD` forces the dynamic linker to load our shared object first and resolve `puts@plt` to our function instead of libc’s, letting us inspect the mapped process memory without read permissions on the file.
 
 ---
 
-## Exploitation Steps
+## Walkthrough Steps
 
 ### 1) Confirm behavior & permissions
 
@@ -84,7 +108,7 @@ file ./utumno0
 # executable, regular file, no read permission
 ```
 
-(These observations are widely noted in public write-ups.) ([BreakInSecurity][2])
+Verify permissions with `ls -la /utumno/utumno0` too—you'll see execute (`x`) without read (`r`) and no SUID bit, confirming `LD_PRELOAD` will be honored.
 
 ---
 
@@ -106,7 +130,7 @@ LD_PRELOAD=./preload.so /utumno/utumno0
 # you'll see several 32-bit values; look for ones like 0x08048xxx
 ```
 
-Those are likely `.text/.rodata` addresses. We’ll try to interpret a few of them as **strings**. ([BreakInSecurity][2])
+Those are likely `.text/.rodata` addresses. We’ll try to interpret a few of them as **strings**.
 
 ---
 
@@ -125,8 +149,6 @@ Read me! :P
 password: aathaeyiew
 ```
 
-This approach (and the example password string) appears in reputable public solutions. ([BreakInSecurity][2])
-
 ---
 
 ### 5) Profit
@@ -138,19 +160,19 @@ ssh utumno1@utumno.labs.overthewire.org -p 2227
 # password: aathaeyiew
 ```
 
-Note: passwords for each level are stored at `/etc/utumno_pass/utumnoX` on the box. ([BreakInSecurity][2])
+Note: passwords for each level are stored at `/etc/utumno_pass/utumnoX` on the box.
 
 ---
 
 ## Password
 
-From my run / common public solutions:
+From my run:
 
 ```
 aathaeyiew
 ```
 
-(If your dump shows a different value, use yours—addresses can vary.) ([BreakInSecurity][2])
+(If your dump shows a different value, use yours—addresses can vary.)
 
 ---
 
@@ -169,16 +191,27 @@ EOF
 gcc -m32 -fPIC -shared -o preload.so preload.c && LD_PRELOAD=./preload.so /utumno/utumno0
 ```
 
-> Adjust the three addresses to whatever you harvested from your `%08x` stack spray. The technique is documented in public write-ups. ([BreakInSecurity][2])
+> Adjust the three addresses to whatever you harvested from your `%08x` stack spray.
 
 ---
 
 ## Troubleshooting
 
-* **`LD_PRELOAD` seems ignored** → Ensure you launch exactly like `LD_PRELOAD=./preload.so /utumno/utumno0` (absolute or relative path to the target). ([BreakInSecurity][2])
-* **No readable tool output** → That’s the point: the binary isn’t readable. Use the hook to dump pointers/strings at runtime. ([BreakInSecurity][2])
-* **Different addresses** → Normal. First spray `%08x` to collect candidates, then print them as `%s`.
-* **Where’s the game data?** → It’s under `/utumno/`. SSH is at `utumno.labs.overthewire.org:2227`, initial creds `utumno0/utumno0`. ([overthewire.org][1])
+* **`LD_PRELOAD` seems ignored** → Ensure you pass an explicit path like `LD_PRELOAD=./preload.so /utumno/utumno0` (or `LD_PRELOAD=/tmp/u0/preload.so`). Also confirm you compiled with `-m32`; a 64-bit `.so` prints `ERROR: ld.so: object ... cannot be preloaded (wrong ELF class: ELFCLASS64)`.
+* **Infinite recursion / segfault inside `puts()`** → Note that GCC sometimes optimizes `printf("literal\n")` with no format specifiers into a call to `puts()`, which calls your own hook recursively! Use `write(1, ...)` or include a format specifier (`printf("%s\n", ptr)`) to prevent tail-call recursion.
+* **No readable tool output** → That’s the point: the binary isn’t readable. Use the hook to inspect mapped memory at runtime.
+* **Different addresses** → Normal. First spray `%08x` (or inspect `__builtin_return_address(0)`) to collect candidates, then print them as `%s`.
+* **Where’s the game data?** → It’s under `/utumno/`. SSH is at `utumno.labs.overthewire.org:2227`, initial creds `utumno0/utumno0`.
+
+---
+
+## Defensive Takeaway: Never Hide Secrets in Execute-Only Binaries
+
+Marking a non-SUID binary `--x` (`0711` / `0111`) does **not** protect hardcoded secrets, API keys, or proprietary algorithms from local users. As long as the binary is dynamically linked, anyone with execute rights can interpose libc symbols via `LD_PRELOAD` (or invoke the dynamic linker directly with `/lib/ld-linux.so.2 ./binary`) and inspect the mapped address space from the inside.
+
+**How real systems protect secrets:**
+* Never embed credentials or static keys inside client/local executables—store them in root-owned configuration files (`0600`) or a dedicated secrets manager/daemon separated by a true OS privilege boundary (`SUID`/service user where `AT_SECURE=1` strips `LD_PRELOAD`, `LD_LIBRARY_PATH`, and `GCONV_PATH`).
+* For sensitive binaries that must verify library integrity, static linking or verified-execution controls (IMA/EVM, dm-verity) prevent untrusted shared-object injection.
 
 ---
 

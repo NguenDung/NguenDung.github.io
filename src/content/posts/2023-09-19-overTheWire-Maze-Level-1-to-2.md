@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "shellcode", "gdb", "suid", "ssh"]
 officialUrl: "https://overthewire.org/wargames/maze/maze2.html"
 comments: true
-readingTime: 2
+readingTime: 4
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from Level 1:
 ```bash
 ssh maze1@maze.labs.overthewire.org -p 2225
 # password: fooghihahr
-````
+```
 
 Binary to exploit:
 
@@ -47,13 +47,21 @@ Eight bytes isn’t enough for a full `/bin/sh` shellcode. So we’ll put the **
 
 ## A little bit of Theory
 
-* Environment variables live at **stable, high memory** addresses in this wargame.
-* The binary’s stack is **executable**, so a tiny stub can `jmp` to our ENV.
-* Plan:
+When a program restricts an input buffer to only **8 bytes** (`strncpy(buf, argv[1], 8)`), you cannot fit a full syscall sequence directly inside `buf`. Instead, this exercise illustrates **two-stage control transfer** across process memory regions:
 
-  1. Put a **NOP sled + execve("/bin/sh")** shellcode in `SC`.
-  2. Find/assume the address of `SC`.
-  3. Pass a **7-byte stub** in argv: `mov eax, <addr>; jmp eax`.
+```text
+  Stage 1: buf[8] on stack           Stage 2: envp string near top of stack
+  ┌──────────────────────────┐       ┌────────────────────┬──────────────────┐
+  │ b8 0c df ff ff  (5 B)    │       │ 0x90 × 100 padding │ main routine     │
+  │ ff e0           (2 B)    │──────▶│ (landing cushion)  │ in env var SC    │
+  └──────────────────────────┘       └────────────────────┴──────────────────┘
+   7 bytes total (<= 8 bytes!)
+```
+
+* **Why 7 bytes fit with 1 byte to spare:** In 32-bit x86 machine code, `mov eax, imm32` encodes as `b8` followed by a 4-byte little-endian immediate (`5 bytes`), and `jmp eax` encodes as `ff e0` (`2 bytes`), totaling exactly **7 bytes**.
+* **Where environment strings live in Linux process memory:** On `execve()`, the Linux kernel copies `argv` and `envp` strings near the top of the user-space stack (right below the `auxv` vector). Because `envp` holds arbitrary user-defined key/value strings up to several kilobytes, it provides ample contiguous space when a stack buffer is tiny.
+* **Why `objdump` / `ndisasm` helps verify alignment:** Checking `ndisasm -b32` on the 7-byte stub confirms there are zero embedded `0x00` bytes (which would cause `strncpy` to pad early or `argv` to truncate).
+* **Defensive takeaway (`W^X` and ASLR):** Casting a writable data array to a function pointer `((void(*)(void))buf)()` violates strict Write-XOR-Execute (`W^X`). On modern Linux builds compiled with `-z noexecstack` and kernel ASLR enabled, both the stack buffer and environment pages are marked non-executable (`RW` without `X`), and environment addresses shift randomly on every launch—blocking both stages completely.
 
 ---
 

@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "web", "http", "recon"]
 officialUrl: "https://overthewire.org/wargames/natas/natas2.html"
 comments: true
-readingTime: 2
+readingTime: 3
 ---
 
 ## Login
@@ -22,21 +22,31 @@ Credentials: **natas2:TguMNxKo1DSa1tujBLuZJnDUlCcUAPlI**
 
 > 💡 Tip: you could also log in with `curl -u natas2:<password> <URL>`, but browser navigation is easier here.
 
-## Task
+## Recon Lead
 
-The page looks almost empty, but the HTML source reveals an **image reference**:
+Visually, the page claims there is nothing on it. Open the HTML source (`Ctrl+U` / `⌥+⌘+U`), though, and one line stands out:
 
 ```html
 <img src="files/pixel.png">
-````
+```
 
-If there’s an image under `/files/`, maybe there are more files there. Let’s check the directory.
+A 1×1 transparent PNG is invisible to your eyes, yet the browser still fires a background `GET /files/pixel.png` request on load—revealing a `/files/` subdirectory on the server. Watching the DevTools **Network** tab (filtered by `Img`) shows that subresource fetch immediately, and whenever markup points to an asset folder, always check whether the parent directory itself is browsable.
 
-## A little bit of Theory
+## How Directory Listing Leaks Files
 
-* **Relative URLs** like `files/pixel.png` point to a subdirectory of the site. Removing the filename often exposes a folder path.
-* Some servers allow **directory listing**, which lets you browse everything inside.
-* Plain text files (like `users.txt`) can be opened directly in the browser.
+Relative URLs like `files/pixel.png` resolve against the current path (`/files/pixel.png`). Stripping the filename leaves `/files/`.
+
+When Apache receives a request for a directory, `mod_dir` checks for a `DirectoryIndex` file (`index.html`, `index.php`). If you omit the trailing slash (`/files`), Apache normally issues a `301 Moved Permanently` redirect to `/files/`, and then decides what to serve:
+
+```text
+GET /files/
+  ├── index.html or index.php exists? ──> Serve index file
+  └── No index file found:
+        ├── Options -Indexes ──> 403 Forbidden
+        └── Options +Indexes ──> mod_autoindex renders HTML file listing
+```
+
+Here, Apache has `Options +Indexes` enabled and no `index.html` inside `/files/`. Instead of returning `403 Forbidden`, `mod_autoindex` dynamically generates an HTML page listing every file in that directory. Because `users.txt` sits inside the webroot without any `.htaccess` rule blocking `.txt` files, Apache serves it straight out as `text/plain`.
 
 **Further reading:**
 
@@ -45,42 +55,51 @@ If there’s an image under `/files/`, maybe there are more files there. Let’s
 
 ## Solution
 
-1. **Open the page source** (Ctrl+U / ⌥+⌘+U) and notice `files/pixel.png`.
+1. **Open the page source** (`Ctrl+U` / `⌥+⌘+U`)—or watch the DevTools **Network** tab—and spot `files/pixel.png`.
+2. **Remove the filename** and visit <http://natas2.natas.labs.overthewire.org/files/>.
 
-2. **Remove the filename** and visit: [http://natas2.natas.labs.overthewire.org/files/](http://natas2.natas.labs.overthewire.org/files/)
+   Apache returns an `Index of /files` listing showing both `pixel.png` and `users.txt`:
 
-   You’ll see a directory listing with `pixel.png` and `users.txt`
-
-    ![index](/assets/images/natas/level-1-to-2/user.jpg)
-
+   ![index](/assets/images/natas/level-1-to-2/user.jpg)
 
 3. **Click `users.txt`** and read its contents:
 
    ![users.txt](/assets/images/natas/level-1-to-2/succes.jpg)
 
-   Inside, one of the lines reveals the password for **natas3**.
+   One of the lines holds the credentials for **natas3**.
 
-4. **Use that password** to log in to Level 3:
-
-   * URL: [http://natas3.natas.labs.overthewire.org](http://natas3.natas.labs.overthewire.org)
+4. **Log in to Level 3** with the password you just found:
+   * URL: <http://natas3.natas.labs.overthewire.org>
    * Username: `natas3`
    * Password: *(the one you just found)*
 
+### Quick Terminal Check & Troubleshooting
+
+From the terminal, you can fetch `users.txt` directly and filter for the target user in one command:
+
+```bash
+curl -s -u natas2:TguMNxKo1DSa1tujBLuZJnDUlCcUAPlI http://natas2.natas.labs.overthewire.org/files/users.txt | grep natas3
+```
+
+* **Getting `403` or `404`?** Confirm you authenticated as `natas2` and include the trailing slash on `/files/` (or pass `-L` to `curl` if you omit it so redirects are followed).
+* **Missed the clue visually?** Spacer or tracking pixels won't show on screen—always scan **View Source** and the DevTools **Network** tab for asset paths (`/static/`, `/uploads/`, `/files/`).
+* **Login failing?** Copy only the password after `natas3:`, not the username prefix.
+
 ## Password
 
-```
+```text
 3gqisGdR0pjm6tpkDKdIWO2hSvchLeYH
 ```
 
-**Troubleshooting**
+## Real-World Takeaway
 
-* Getting `403/404`? → Ensure the path ends with `/files/`.
-* Can’t see the listing? → Some browsers render differently; try Chrome/Firefox.
-* Password not obvious? → Look for the line beginning with `natas3:`.
+Open directory listings (`Index of /uploads`, `/backups`, `/logs`) paired with stray text dumps, SQL backups, or `.env` files inside the public webroot are still a staple finding in web assessments. Even when zero pages link to `users.txt`, leaving directory indexing enabled lets anyone enumerate the folder in a single HTTP request.
+
+**Hardening:** Disable directory listing server-wide (`Options -Indexes` in Apache or `autoindex off;` in Nginx), store non-public files outside `DocumentRoot`, and explicitly deny direct HTTP access to sensitive extensions (`.txt`, `.bak`, `.sql`, `.env`) if they share storage with static assets.
 
 ---
 
-**Nice! 🎉** You followed a hidden relative path, explored a directory, and grabbed the password for **natas3**.
+**Nice! 🎉** You followed a hidden relative path, explored an open directory, and grabbed the password for **natas3**.
 
 ---
 

@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "permissions", "git", "networking", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit29.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -24,30 +24,50 @@ ssh bandit28@bandit.labs.overthewire.org -p 2220
 
 > Why? Each Bandit level is a separate UNIX user. To solve 28 → 29, you must be the `bandit28` user.
 
-## Task
+## The Objective
 
 ![Task placeholder](/assets/images/bandit/level-28-to-29/task.jpg)
 
-There is a **git repository** at:
+There is another **git repository** waiting at:
 
 ```
 ssh://bandit28-git@localhost:2220/home/bandit28-git/repo
 ```
 
 The password for **bandit28-git** is the same as for **bandit28**.
-Clone the repo and find the password for **bandit29**.
+Clone the repo, hunt through the revisions, and recover the password for **bandit29**.
 
-## A little bit of Theory
+## Theory: Reading Redaction Diffs
 
-* Git keeps full **history**; removing a secret in a later commit doesn’t erase it from older commits.
-* `git log` shows commit history; `git show <commit>` displays the changes/content for that commit.
-* Look for a commit message like **“fix info leak”**—that’s a classic hint the password was present before.
+In Level 27 → 28, we looked at how Git stores snapshots as blobs and trees inside `.git/objects/`. This level shows the exact same underlying storage from an **incident-forensics angle**: someone accidentally committed a live password to `README.md`, realized their mistake, and pushed a follow-up commit to "fix" it by replacing the secret with `xxxxxxxxxx`.
+
+When you inspect that fix commit with `git show <hash>`, Git takes two trees—the parent commit’s tree (`a/README.md`) and the new commit’s tree (`b/README.md`)—and runs a unified diff between them on the fly:
+
+```text
+  Parent Commit Tree                "fix info leak" Commit Tree
+  ┌─────────────────────────┐       ┌─────────────────────────┐
+  │ password: <REAL_SECRET> │  ───► │ password: xxxxxxxxxx    │
+  └─────────────────────────┘       └─────────────────────────┘
+                     │                         │
+                     └──────── git show ───────┘
+                                  │
+                                  ▼
+                      @@ -x,y +x,y @@
+                      -password: <REAL_SECRET>   <-- deleted line!
+                      +password: xxxxxxxxxx      <-- redacted replacement
+```
+
+Two practical lessons fall straight out of this:
+
+* **Snapshots first, diffs on demand:** Internally, Git stores full file snapshots in each commit’s tree (later delta-compressed inside `.git/objects/pack/*.pack` for disk efficiency), not a chain of forward diffs. When you run `git show <hash>`, Git compares the commit’s snapshot against its parent’s snapshot and prints unified diff headers (`--- a/README.md`, `+++ b/README.md`, `@@ ... @@`) highlighting removed lines with `-` and added lines with `+`.
+* **Why `git blame` isn’t enough:** If you ran `git blame README.md`, the `xxxxxxxxxx` line would only point to the *redaction* commit. You have to read the diff (`git show` or `git log -p README.md`) to see the `-` line that was removed.
+* **Commit messages are breadcrumbs:** Developers love writing honest messages like `"fix info leak"`, `"remove hardcoded key"`, or `"oops"`. To anyone auditing a repo, those messages act like giant neon arrows pointing directly at the exact commit where the secret was stripped out.
 
 **Further reading:**
 
 * <a href="https://git-scm.com/docs/git-log" target="_blank" rel="noopener">`git log` manual</a> · <a href="https://git-scm.com/docs/git-show" target="_blank" rel="noopener">`git show` manual</a>
 
-## Solution
+## Investigation & Recovery
 
 1. **Clone the repository to a writable temp folder**
 
@@ -58,18 +78,18 @@ Clone the repo and find the password for **bandit29**.
    cd repo-*
    ```
 
-   *Why?* `/tmp` is writable for us, and the remote user `bandit28-git` authenticates with your **bandit28** password.
+   *Why?* `/home/bandit28` isn’t writable, so `mktemp -d` gives us a safe, clean directory under `/tmp` with restrictive permissions. The remote user `bandit28-git` over port `2220` authenticates using your **bandit28** password.
 
    ![git clone placeholder](/assets/images/bandit/level-28-to-29/git-clone.jpg)
 
-2. **Open the README to see what’s currently shown**
+2. **Open the `README.md` to see what’s currently shown**
 
    ```bash
    ls -la
    cat README.md
    ```
 
-   *Why?* The README usually **mentions** credentials but hides the password (often as `xxxxxxxxxx`). That’s your hint to check history.
+   *Why?* Checking the working tree at `HEAD` confirms the layout of the project. Here `README.md` mentions credentials for `bandit29`, except the actual password field has been masked out as `xxxxxxxxxx`—a textbook sign that the real value existed in an earlier revision.
 
    ![readme placeholder](/assets/images/bandit/level-28-to-29/readme.jpg)
 
@@ -79,8 +99,8 @@ Clone the repo and find the password for **bandit29**.
    git log --oneline --decorate
    ```
 
-   *Why?* You’ll typically see something like:
-   `fix info leak`, `add missing data`, `initial commit`. The “fix info leak” commit suggests a secret was removed.
+   *Why?* In one glance, the commit log tells the whole story—you’ll typically see entries like:
+   `fix info leak`, `add missing data`, `initial commit`. The `"fix info leak"` commit is our prime target because a patch that *fixes* a leak must touch the leaked string.
 
    ![git log placeholder](/assets/images/bandit/level-28-to-29/git-log.jpg)
 
@@ -91,9 +111,23 @@ Clone the repo and find the password for **bandit29**.
    git show <hash>
    ```
 
-   *Why?* The diff reveals that the README used to contain the **actual password** before it was redacted to `xxxxxxxxxx`.
+   *Why?* Looking at the unified diff for `"fix info leak"` shows the red line (`-`) that was deleted and the green line (`+`) `xxxxxxxxxx` that replaced it. That deleted `-` line holds the real **bandit29** password.
 
    ![git show placeholder](/assets/images/bandit/level-28-to-29/git-show.jpg)
+
+### One-Liner Alternatives
+
+You don’t even have to copy-paste commit hashes manually if you target the file, search diffs directly, or inspect the parent revision:
+
+* **Full patch history for one file:**
+  ```bash
+  git log -p README.md
+  ```
+  Streams every diff that ever touched `README.md`, making redactions stick out immediately.
+* **Regex search across every diff (`-G`):**
+  Running `git log -G 'bandit29|password' -p` filters history down to only commits whose *added or deleted lines* match the pattern—super handy when a real-world repo has hundreds of commits and vague or misleading commit messages.
+* **Check out or diff the parent revision directly:**
+  If `fix info leak` is `HEAD`, `git show HEAD~1:README.md` (or `git diff HEAD~1 HEAD`) prints the pre-redaction file or diff without changing your working tree or touching `HEAD`. Similarly, `git show <hash>^:README.md` pulls the exact pre-fix version of `README.md` for any arbitrary commit `<hash>`.
 
 ---
 
@@ -109,10 +143,24 @@ Clone the repo and find the password for **bandit29**.
 
 **Troubleshooting**
 
-* **Permission denied (publickey)** → You’ll be prompted for **bandit28**’s password when cloning as `bandit28-git@localhost` on port **2220**.
-* **“not a git repository”** → `cd` into the cloned directory (e.g., `cd repo-*`) before running `git log` / `git show`.
-* **Commit not found** → Use `git log --oneline` to copy the exact hash of the “fix info leak” commit.
-* **Nothing in README** → That’s expected in the latest commit; the secret lives in the **older** revision’s diff.
+* **Permission denied (publickey) or connection refused?** → Make sure the URL specifies `bandit28-git@localhost` on port **`2220`** (`ssh://bandit28-git@localhost:2220/home/bandit28-git/repo`) and enter **bandit28**’s password when prompted.
+* **“not a git repository”** → Confirm you `cd`’d into the cloned folder (`cd repo-*`) before running `git log` or `git show`.
+* **Commit not found / `ambiguous argument`?** → Copy the exact 7-character hash (or full 40-char SHA) printed by `git log --oneline` for `"fix info leak"`, without any trailing punctuation.
+* **Nothing in `README.md` except `xxxxxxxxxx`?** → That’s expected in `HEAD`; the real secret lives in the `-` lines of the older revision’s diff.
+
+---
+
+## Hardening note: Secrets, Commit Messages, and Rotation
+
+In real-world bug bounty and incident-response triage, `"fix info leak"` and `"remove secret"` commits are some of the fastest ways attackers find valid cloud keys. Automated scanners watch public Git feeds specifically for commit messages containing words like `secret`, `token`, `leak`, `oops`, and `redact`, then pull the diff to grab the `-` lines seconds after the developer thinks they fixed the problem.
+
+Even rewriting history with `git filter-repo` isn’t enough on its own if:
+
+* **Forks, mirrors, or CI runners** already fetched the old commit hash.
+* **Pull request refs** (`refs/pull/*/head`) on GitHub/GitLab keep orphaned commits reachable even after a branch force-push.
+* **Local reflogs or clones** still hold the unpruned packfile.
+
+Bottom line: **rotate the credential immediately** the moment it’s committed to a shared remote, scrub history *second*, and wire up secret scanning before commits leave a developer’s laptop.
 
 ---
 

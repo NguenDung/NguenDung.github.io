@@ -10,7 +10,7 @@ difficulty: "Beginner"
 tags: ["overthewire", "linux", "bash-cli", "git", "networking", "priv-esc", "ssh"]
 officialUrl: "https://overthewire.org/wargames/bandit/bandit32.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -36,14 +36,35 @@ Clone the repo, follow the instructions inside, and obtain the password for **ba
 
 ## A little bit of Theory
 
-* Repos can include **server-side hooks** that validate pushes and even print messages (like the next password) on successful validation.
-* A `.gitignore` can **exclude** files from commits; you can still stage them with `git add -f`.
-* Exact **content and filename** matter when a hook checks your push.
+Unlike the previous three Git levels, you are not hunting for an existing secret in the repo—you have to **push** a valid commit back to the server and trigger a **server-side Git hook**.
+
+Two Git mechanisms collide here:
+
+1. **`.gitignore` is only an untracked-file filter, not a lock.** Putting `*.txt` in `.gitignore` stops `git status` and `git add .` from picking up `.txt` files automatically, but passing `-f` (`--force`) to `git add` tells Git to stage the file anyway.
+2. **Server-side `pre-receive` hooks.** When you `git push`, your client sends a packfile over SSH to `git-receive-pack` on the server. Git places your incoming objects into a temporary quarantine area and executes `hooks/pre-receive` *before* moving `refs/heads/master`:
+
+```text
+git push origin master
+   │
+   ▼  SSH -> git-receive-pack (bandit31-git)
+┌────────────────────────────────────────────────┐
+│ 1. Receive packfile into quarantine objects    │
+│ 2. Run hooks/pre-receive (stdin: old new ref)  │
+│    ├─ Checks branch == master                  │
+│    ├─ Checks key.txt == "May I come in?\n"     │
+│    ├─ Prints password via remote: stderr/out   │
+│    └─ Exits non-zero to keep master untouched! │
+└────────────────────────────────────────────────┘
+```
+
+That non-zero exit at the end is clever multi-user design: the hook validates your commit, prints the **bandit32** password back over the `remote:` channel, and then **declines the push** so `master` stays clean for the next player.
+
+In modern Git servers, incoming packfiles stay inside a temporary quarantine directory (`GIT_QUARANTINE_PATH`) while `pre-receive` runs. Because the hook receives `<old-oid> <new-oid> <refname>` on standard input before any branch pointer moves, the server script can inspect the exact tree you tried to push via `git ls-tree "$new_oid"` and `git cat-file -p "$new_oid:key.txt"` without ever letting unvalidated objects permanently pollute `master`. If the hook exits with status `0`, Git promotes the objects and updates the ref; if it exits non-zero, Git drops the quarantine directory and discards the ref update. Notice also that `.gitignore` rules are only evaluated client-side when staging untracked files—the server's `pre-receive` hook never blocks a commit just because `.gitignore` matches its filename.
 
 **Further reading:**
 
-* <a href="https://git-scm.com/docs/gitignore" target="_blank" rel="noopener">`.gitignore` manual</a> 
-* <a href="https://git-scm.com/docs/git-add" target="_blank" rel="noopener">`git add` manual</a> 
+* <a href="https://git-scm.com/docs/gitignore" target="_blank" rel="noopener">`.gitignore` manual</a>
+* <a href="https://git-scm.com/docs/git-add" target="_blank" rel="noopener">`git add` manual</a>
 * <a href="https://git-scm.com/docs/git-push" target="_blank" rel="noopener">`git push` manual</a>
 
 ## Solution
@@ -59,7 +80,7 @@ Clone the repo, follow the instructions inside, and obtain the password for **ba
    cat README.md
    ```
 
-   *Why?* `/tmp` is writable, and the `README.md` contains the exact instructions: **create `key.txt` with content `May I come in?` on branch `master`.**
+   *Why?* `/tmp` is writable, and `README.md` gives the exact specification: **create `key.txt` with content `May I come in?` and push it to branch `master`.** Notice `ls -la` also reveals a `.gitignore` file containing `*.txt`.
 
    ![clone placeholder](/assets/images/bandit/level-31-to-32/clone.jpg)
 
@@ -69,7 +90,7 @@ Clone the repo, follow the instructions inside, and obtain the password for **ba
    printf 'May I come in?\n' > key.txt
    ```
 
-   *Why?* `printf` avoids stray quotes; the hook often checks the **exact** string.
+   *Why?* `printf` guarantees exact bytes—no accidental leading spaces, wrong quotes, or missing trailing newline. Server-side validation scripts typically compare file contents strictly.
 
 3. **Stage the file (force add if it’s ignored)**
 
@@ -78,9 +99,9 @@ Clone the repo, follow the instructions inside, and obtain the password for **ba
    git commit -m "Add key.txt as requested"
    ```
 
-   *Why?* The repo may ignore `key.txt` via `.gitignore`. `-f` overrides that.
+   *Why?* Because `.gitignore` matches `*.txt`, plain `git add key.txt` refuses to stage it and prints an ignore warning. Passing `-f` overrides `.gitignore` and writes `key.txt` into the Git index (`.git/index`), after which `git commit` snapshots it into a new commit on `master`.
 
-    ![git add](/assets/images/bandit/level-31-to-32/gitadd.jpg)
+   ![git add](/assets/images/bandit/level-31-to-32/gitadd.jpg)
 
 4. **Push to `master` and read the hook output**
 
@@ -88,11 +109,26 @@ Clone the repo, follow the instructions inside, and obtain the password for **ba
    git push origin master
    ```
 
-   *Why?* The server’s **pre-receive hook** validates the filename/content and prints the **bandit32** password. Sometimes the push is rejected after validation (you’ll still see the password in the output); that’s fine.
+   *Why?* Pushing invokes the remote `pre-receive` hook. When it verifies `key.txt` on `master`, it streams lines prefixed with `remote:` containing the **bandit32** password. Even though Git prints `[remote rejected] master -> master (pre-receive hook declined)` right after, the validation succeeded and you already have the password.
 
    ![push placeholder](/assets/images/bandit/level-31-to-32/push.jpg)
 
----
+### Alternative: inspecting ignore rules & byte-exactness first
+
+Before forcing anything into the index, you can check *which* ignore pattern is blocking a file and verify the exact bytes you wrote:
+
+```bash
+git check-ignore -v key.txt
+od -c key.txt
+```
+
+`git check-ignore -v` prints the exact file and line number (`.gitignore:1:*.txt`) responsible for ignoring `key.txt`, and `od -c` shows every character including `\n` (helpful if you suspect stray `\r\n` endings from a Windows editor or extra whitespace). You can also inspect the staged blob hash directly with `git ls-files --stage` to confirm `key.txt` is actually recorded in `.git/index` before committing, and `git log -1 --stat` right after committing to verify `key.txt` is included in the commit tree.
+
+Also, if you ever hit a stripped container where `git commit` complains about a missing `user.name` or `user.email`, pass them inline for that single commit without writing a global `~/.gitconfig`:
+
+```bash
+git -c user.name="bandit31" -c user.email="bandit31@localhost" commit -m "Add key.txt"
+```
 
 ## Password
 
@@ -104,12 +140,21 @@ Clone the repo, follow the instructions inside, and obtain the password for **ba
 
 ---
 
-**Troubleshooting**
+## Common push failures
 
-* **“key.txt is ignored”** → Use `git add -f key.txt`.
-* **Hook says “Wrong!”** → Ensure the file is named **exactly** `key.txt`, content is **exactly** `May I come in?` (same capitalization and `?`), and you pushed to **`master`**.
-* **Push rejected after printing the password** → Normal. You already saw the password in the remote output.
-* **Auth prompt** → Use your **bandit31** password when asked for `bandit31-git@localhost`’s password.
+* **"The following paths are ignored by one of your .gitignore files: key.txt"** → Expected because of `*.txt` in `.gitignore`. Stage it with `git add -f key.txt`.
+* **Hook says "Wrong!" or rejects without a password** → Verify three things: the filename is lowercase `key.txt`, the content is **exactly** `May I come in?` (capital `M`, capital `I`, question mark, UNIX LF newline), and you committed and pushed to `master`, not another branch.
+* **`[remote rejected] ... (pre-receive hook declined)`** → Normal! Check the `remote:` lines immediately above the rejection summary; the password is printed there.
+* **Auth prompt** → Enter your **bandit31** password when SSH asks for `bandit31-git@localhost` on port `2220`.
+
+---
+
+## Real-world takeaway
+
+Two separate security myths show up in this single level:
+
+1. **`.gitignore` is not a secret boundary.** Developers frequently assume adding `.env` or `*.pem` to `.gitignore` prevents accidental commits, but `.gitignore` is purely advisory—`git add -f` bypasses it, and any file tracked *before* `.gitignore` was updated stays tracked indefinitely. Real protection requires keeping secrets out of the repo directory altogether and enforcing server-side push scanning.
+2. **Git hooks execute code inside the server's trust boundary.** A `pre-receive` hook runs with the privileges of the Git service account (`bandit31-git` or `git`). Historically, naive hooks that interpolate untrusted branch names, commit messages, or pushed filenames into unquoted shell commands (`eval`, `sh -c`, unquoted `$ref`) have turned simple `git push` permissions into full server-side remote code execution—and verbose hook `stderr` output leaks server internals straight back to the client over `remote:`.
 
 ---
 

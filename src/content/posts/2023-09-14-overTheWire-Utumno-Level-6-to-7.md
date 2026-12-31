@@ -10,7 +10,7 @@ difficulty: "Advanced"
 tags: ["overthewire", "reverse-engineering", "pwn", "memory-corruption", "got-overwrite", "gdb", "ssh"]
 officialUrl: "https://overthewire.org/wargames/utumno/utumno7.html"
 comments: true
-readingTime: 3
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Use the password from **Level 5 → 6**:
 ```bash
 ssh utumno6@utumno.labs.overthewire.org -p 2227
 # password: eiluquieth
-````
+```
 
 Then move to the game folder:
 
@@ -47,6 +47,25 @@ Description: <desc>
 ```
 
 **Goal:** Abuse indexing with **`index = -1`** so the program treats the **second argument as a pointer**, then make that pointer reference our **third argument**, which we fill with an address into an **env-based NOP sled + shellcode**. Return lands in the sled → gets a shell.
+
+---
+
+## Under the Hood: Signed vs. Unsigned Array Bounds
+
+The root cause in `utumno6` is a classic **missing lower-bound check on a signed comparison**:
+
+```text
+  Stack layout inside main():
+    [ ebp - 0x34 ]  char *ptr       ◀── table[-1] writes RIGHT HERE!
+    [ ebp - 0x30 ]  uint table[10]  (indices 0 .. 9)
+    [ ebp - 0x04 ]  saved frame bookkeeping
+    [ ebp + 0x00 ]  saved EBP
+    [ ebp + 0x04 ]  saved EIP
+```
+
+* **`jle` vs `jbe` in x86 assembly:** `strtoul()` parses `"-1"` as `0xffffffff`. When the compiled check executes `cmp idx, 0xA; jle within`, the signed jump (`jle`, jump if less-or-equal in two's complement) treats `0xffffffff` as `-1 <= 10` and lets it pass straight through! Had the compiler checked an unsigned type (`size_t`), it would have emitted `jbe` (jump if below-or-equal unsigned), immediately rejecting `0xffffffff > 10`.
+* **Pointer redirection via negative indexing:** Because the heap pointer `ptr = malloc(0x20)` sits immediately below `table[0]` at `[ebp - 0x34]`, writing to `table[-1]` overwrites `ptr` with `argv[2]`, turning the subsequent `strcpy(ptr, argv[3])` into a controlled write to whichever address `argv[2]` holds.
+* **Defensive engineering note:** Always declare array indices as unsigned `size_t` (or validate both `idx >= 0 && idx < ARRAY_LEN`), enable `-Wsign-compare` / `-Werror` in CI, and compile with Full RELRO, stack canaries, NX, and ASLR so an out-of-bounds write cannot easily redirect control flow.
 
 ---
 

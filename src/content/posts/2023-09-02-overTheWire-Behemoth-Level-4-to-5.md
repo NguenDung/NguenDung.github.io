@@ -10,7 +10,7 @@ difficulty: "Intermediate"
 tags: ["overthewire", "pwn", "race-condition", "suid", "ltrace-strace", "ssh"]
 officialUrl: "https://overthewire.org/wargames/behemoth/behemoth5.html"
 comments: true
-readingTime: 2
+readingTime: 5
 ---
 
 ## Login
@@ -20,7 +20,7 @@ Log in as **behemoth4** using the password you obtained from Level 3 → 4.
 ```bash
 ssh behemoth4@behemoth.labs.overthewire.org -p 2221
 # password: ietheishei
-````
+```
 
 ---
 
@@ -34,13 +34,38 @@ We can exploit this with a **race condition**: pause the program, replace `/tmp/
 
 ## A little bit of Theory
 
-* **PID**: every process on Linux has a unique process ID. `$!` expands to the PID of the last background job.
-* **Race condition**: a flaw where program behavior depends on exact timing. If attacker can pause or delay, they can swap resources at the right moment.
-* **Symlink attack**: creating a symbolic link `/tmp/<pid>` → `/etc/behemoth_pass/behemoth5`. When program re-opens `/tmp/<pid>`, it actually opens the password file.
-* **Signals**:
+This level demonstrates a **TOCTOU (Time-of-Check to Time-of-Use)** race condition (CWE-362 / CWE-377) on a shared directory. Rather than holding an open file descriptor or using an unpredictable random filename, `/behemoth/behemoth4` constructs a deterministic path from its **PID** (`/tmp/<pid>`), creates and closes it, and then reopens the same pathname from `/tmp`.
 
-  * `kill -STOP <pid>` pauses a process (like Ctrl+Z).
-  * `kill -CONT <pid>` resumes it.
+Because `/tmp` is world-writable and the Linux VFS resolves pathnames from scratch on every `open()` syscall, swapping `/tmp/<pid>` between `close()` and the second `open()` redirects which underlying inode the SUID binary reads:
+
+```text
+behemoth4 (euid=behemoth5)              Caller shell (behemoth4)
+──────────────────────────              ────────────────────────
+1. open("/tmp/<pid>", O_CREAT|O_WRONLY)
+2. close(fd)
+3. [delay / sleep window]  ◄──────────  kill -STOP $PID
+                                        replace /tmp/<pid> with
+                                        symlink -> /etc/behemoth_pass/behemoth5
+                           ◄──────────  kill -CONT $PID
+4. open("/tmp/<pid>", O_RDONLY)
+   └─► VFS resolves symlink using euid=behemoth5, prints contents
+```
+
+Key OS primitives involved:
+
+* **Process IDs and background jobs (`$!`):** Running a program with `&` starts it asynchronously, and bash stores the child's PID in `$!`—matching the filename `/behemoth/behemoth4` generates via `getpid()`.
+* **POSIX job-control signals (`SIGSTOP` / `SIGCONT`):** Under Linux signal permissions (`kill(2)`), a caller can signal a child process whose real or saved user ID matches the caller's real or effective UID. Because your shell spawned `/behemoth/behemoth4`, its `ruid` is `behemoth4`, so `kill -STOP $PID` freezes execution in kernel space and widens the race window until `kill -CONT $PID` resumes it.
+* **VFS symlink traversal:** Calling `open()` without `O_NOFOLLOW` causes the kernel to follow symbolic links transparently using the process's **effective UID (`behemoth5`)**.
+
+### Static clues before tracing (`strings` & `objdump`)
+
+Before running `strace`, `strings /behemoth/behemoth4` reveals the `/tmp/%d` path template, and `objdump -d -M intel /behemoth/behemoth4` (or `nm -u`) shows calls to `getpid`, `fopen`/`open`, `sleep`, and `putchar`/`puts`, confirming the order of operations and the built-in delay between closing and reopening the file. Note also the difference between dynamic tracers on SUID binaries: `strace` traces kernel syscalls (`open`, `close`, `nanosleep`, `read`) cleanly under your normal user privileges (dropping SUID elevation on `execve`), whereas `ltrace` tracks userspace library calls and likewise cannot elevate SUID privileges without root.
+
+
+
+
+
+
 
 ---
 
@@ -142,10 +167,21 @@ aizeeshing
 
 ## Troubleshooting
 
-* **Process ends too fast** → Make sure to pause quickly (`kill -STOP`) or run it in background immediately.
-* **Wrong symlink** → Verify `$PID` matches filename in `/tmp`.
-* **Permission denied** → Only symlink inside `/tmp` is allowed.
-* **Didn’t print password** → Retry; race exploits are timing-sensitive.
+* **Process ends too fast** → Pause immediately (`kill -STOP $PID` right after `&`, or chain `/behemoth/behemoth4 & PID=$!; kill -STOP $PID`). If the binary already exited before `kill -STOP` ran, `$PID` is no longer active.
+* **`ln: failed to create symbolic link`: File exists** → If the binary created `/tmp/$PID` before pausing, remove the regular file (`rm -f /tmp/$PID`) or use `ln -sf /etc/behemoth_pass/behemoth5 /tmp/$PID` (check `ls -la /tmp/$PID` to confirm ownership under `/tmp`'s sticky bit `1777`).
+* **Wrong symlink** → Verify `$PID` matches the filename in `/tmp` and that `/tmp/$PID` resolves to `/etc/behemoth_pass/behemoth5`.
+* **Permission denied** → Only create the symlink inside `/tmp`, and remember that running under `strace` drops SUID elevation on `execve`.
+* **Didn’t print password** → Retry; race conditions are timing-sensitive, and if `kill -STOP` arrives *after* the second `open()` failed, nothing will print after `kill -CONT`.
+
+---
+
+## Hardening note: Eliminating TOCTOU and `/tmp` symlink hazards
+
+Temporary-file races are prevented at both the **application** and **kernel** layers on modern Linux distributions:
+
+1. **Never reopen a temporary file by pathname in a shared directory:** Use `mkstemp()` (which sets `O_CREAT | O_EXCL` with randomized characters instead of a predictable PID) or Linux's `O_TMPFILE` flag (which creates an anonymous unlinked inode). Better still, keep the original file descriptor open and rewind it with `lseek(fd, 0, SEEK_SET)` instead of closing and reopening by path.
+2. **Guard `open()` with `O_NOFOLLOW` and `fstat()`:** `O_NOFOLLOW` causes `open()` to fail with `ELOOP` if the target is a symbolic link, and `fstat(fd, &st)` verifies that the opened descriptor refers to a regular file owned by the expected UID.
+3. **Kernel `sysctl` protections (`fs.protected_symlinks=1`):** Modern Linux kernels enable `fs.protected_symlinks=1` and `fs.protected_regular` by default. Inside world-writable sticky directories like `/tmp` (`1777`), `fs.protected_symlinks=1` refuses to follow a symlink unless the symlink's owner matches the follower's `fsuid` or the directory owner—blocking cross-user `/tmp` symlink tricks even in legacy code.
 
 ---
 
