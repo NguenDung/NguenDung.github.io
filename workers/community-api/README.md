@@ -25,6 +25,9 @@ npx wrangler d1 create suiikawaii-community
 npm run db:init:remote
 
 # 3. Set your secrets (never commit personal emails or API keys into wrangler.jsonc!)
+# Interactive Windows PowerShell helper (reads secrets masked in memory -> wrangler secret bulk):
+.\setup-secrets.ps1
+# Or set individually:
 npx wrangler secret put ADMIN_SECRET
 npx wrangler secret put RESEND_API_KEY
 npx wrangler secret put OWNER_EMAIL
