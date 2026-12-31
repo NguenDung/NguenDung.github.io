@@ -578,15 +578,33 @@
       return { myReaction: next, likes: total, reactions: counts };
     },
 
+    async verifyAdminKey(candidateKey) {
+      const base = getApiBase();
+      if (!base) return { ok: true };
+      const res = await fetch(`${base}/api/admin/verify`, {
+        method: 'GET',
+        headers: { 'X-Admin-Key': candidateKey },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Invalid Author key');
+      return data;
+    },
+
     async deleteComment(commentId) {
       const base = getApiBase();
       const adminKey = getAdminKey();
+      const clientId = getClientId();
       if (base) {
+        const headers = { 'X-Client-Id': clientId };
+        if (adminKey) headers['X-Admin-Key'] = adminKey;
         const res = await fetch(`${base}/api/comments/${encodeURIComponent(commentId)}`, {
           method: 'DELETE',
-          headers: { 'X-Admin-Key': adminKey },
+          headers,
         });
-        if (!res.ok) throw new Error('Unauthorized or delete failed');
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Unauthorized or delete failed');
+        }
         return true;
       }
       const db = loadLocalDb();
@@ -1435,7 +1453,7 @@
       });
     });
 
-    adminBtn?.addEventListener('click', () => {
+    adminBtn?.addEventListener('click', async () => {
       if (getAdminKey()) {
         setAdminKey('');
         editingIdentity = !(nameIn?.value || '').trim();
@@ -1443,13 +1461,24 @@
         renderThread();
         return;
       }
-      const key = prompt('Enter Author Admin Key (or any passphrase in local preview mode):');
+      const key = prompt(
+        api.isRemote()
+          ? 'Enter Author Admin Key (ADMIN_SECRET):'
+          : 'Enter Author Admin Key (any passphrase in local preview):'
+      );
       if (key && key.trim()) {
-        setAdminKey(key.trim());
-        editingIdentity = false;
-        syncIdentityUI();
-        renderThread();
-        window.suiseiSfx?.play('pop');
+        const cleaned = key.trim();
+        try {
+          await api.verifyAdminKey(cleaned);
+          setAdminKey(cleaned);
+          editingIdentity = false;
+          syncIdentityUI();
+          renderThread();
+          window.suiseiSfx?.play('pop');
+        } catch (err) {
+          window.suiseiSfx?.play('unpop');
+          alert(err?.message || 'Invalid Author key');
+        }
       }
     });
 
@@ -1489,7 +1518,7 @@
       const threadRootId = rootParentId || c.id;
       const hue = avatarHue(c.authorName || 'S');
       const initials = (c.authorName || '?').trim().slice(0, 2).toUpperCase();
-      const canDelete = Boolean(getAdminKey()) || (!api.isRemote() && c.clientId === getClientId());
+      const canDelete = Boolean(getAdminKey()) || Boolean(c.isMine) || (!api.isRemote() && c.clientId === getClientId());
       const avaHtml = c.isAdmin
         ? `<img class="cmt-ava-img" src="/assets/ringo.gif" alt="SuiiKawaii" />`
         : `<span class="cmt-ava" style="--ava-h:${hue};">${esc(initials)}</span>`;

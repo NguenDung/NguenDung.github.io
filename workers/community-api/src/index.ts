@@ -47,7 +47,7 @@ function corsHeaders(req: Request): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Key',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Key, X-Client-Id',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -302,6 +302,19 @@ export default {
         return json(req, { ok: true, service: 'suiikawaii-community-api' });
       }
 
+      // 1a. GET /api/admin/verify (Rate-limited server-side Author key check)
+      if (req.method === 'GET' && pathname === '/api/admin/verify') {
+        if (!env.ADMIN_SECRET) {
+          return json(req, { error: 'ADMIN_SECRET is not configured on the Worker yet.' }, 503);
+        }
+        if (!isAdminRequest(req, env)) {
+          const limited = await enforceRateLimit(env, req, ctx, 'admin-fail', 5, 900);
+          if (limited) return limited;
+          return json(req, { error: 'Invalid Author key' }, 401);
+        }
+        return json(req, { ok: true, owner: env.OWNER_NAME || 'SuiiKawaii' });
+      }
+
       // 1b. GET /api/gifs/search?q=... (Hardened, rate-limited & bounded Tenor GIF proxy)
       if (req.method === 'GET' && pathname === '/api/gifs/search') {
         const limited = await enforceRateLimit(env, req, ctx, 'gifs', 40, 300);
@@ -353,7 +366,7 @@ export default {
                 .first<{ reaction_key: string }>()
             : Promise.resolve(null),
           env.DB.prepare(
-            'SELECT id, post_slug, post_title, parent_id, reply_to_name, author_name, is_admin, body, media_url, media_kind, likes, created_at FROM comments WHERE post_slug = ? ORDER BY created_at ASC LIMIT 250'
+            'SELECT id, post_slug, post_title, parent_id, reply_to_name, author_name, client_id, is_admin, body, media_url, media_kind, likes, created_at FROM comments WHERE post_slug = ? ORDER BY created_at ASC LIMIT 250'
           )
             .bind(slug)
             .all<Record<string, unknown>>(),
@@ -393,6 +406,7 @@ export default {
             replyToName: c.reply_to_name || '',
             authorName: c.author_name,
             isAdmin: Boolean(c.is_admin),
+            isMine: Boolean(clientId && c.client_id && String(c.client_id) === clientId),
             body: c.body || '',
             mediaUrl: c.media_url || '',
             mediaKind: c.media_kind || '',
@@ -629,6 +643,7 @@ export default {
               replyToName,
               authorName,
               isAdmin: admin,
+              isMine: true,
               body: text,
               mediaUrl: media.url,
               mediaKind: media.kind,
@@ -726,16 +741,27 @@ export default {
         return json(req, { myReaction, likes: Number(updated?.likes || 0), reactions });
       }
 
-      // 6. DELETE /api/comments/:id (Admin Moderation w/ brute-force rate limit)
+      // 6. DELETE /api/comments/:id (Admin Moderation OR Verified Self-Delete via secret client_id)
       const delMatch = pathname.match(/^\/api\/comments\/([^/]+)$/);
       if (req.method === 'DELETE' && delMatch) {
-        if (!isAdminRequest(req, env)) {
-          const limited = await enforceRateLimit(env, req, ctx, 'admin-fail', 5, 900);
-          if (limited) return limited;
-          return json(req, { error: 'Unauthorized' }, 401);
-        }
         const commentId = decodeURIComponent(delMatch[1]);
         if (!isValidId(commentId)) return json(req, { error: 'Invalid commentId' }, 400);
+
+        const admin = isAdminRequest(req, env);
+        if (!admin) {
+          const headerClientId = cleanStr(req.headers.get('X-Client-Id'), 64);
+          const target = await env.DB.prepare('SELECT client_id, is_admin FROM comments WHERE id = ?')
+            .bind(commentId)
+            .first<{ client_id: string; is_admin: number }>();
+          const isOwnerSelf =
+            Boolean(target && !target.is_admin && headerClientId.length >= 16) &&
+            timingSafeMatch(headerClientId, String(target?.client_id || ''));
+          if (!isOwnerSelf) {
+            const limited = await enforceRateLimit(env, req, ctx, 'admin-fail', 5, 900);
+            if (limited) return limited;
+            return json(req, { error: 'Unauthorized' }, 401);
+          }
+        }
         await env.DB.prepare('DELETE FROM comments WHERE id = ? OR parent_id = ?').bind(commentId, commentId).run();
         return json(req, { ok: true });
       }
