@@ -20,9 +20,24 @@ export async function getStaticPaths() {
       if (idx >= 0 && idx < seriesItems.length - 1) next = seriesItems[idx + 1];
     }
 
+    const tagSet = new Set(post.data.tags);
+    const related = posts
+      .filter((p) => p.data.slug !== post.data.slug && !p.data.pinned && !p.data.isSeriesIndex)
+      .map((p) => {
+        let score = 0;
+        if (post.data.series && p.data.series === post.data.series) score += 3;
+        if (p.data.category === post.data.category) score += 2;
+        for (const t of p.data.tags) if (tagSet.has(t)) score += 2;
+        return { p, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || b.p.data.pubDate.getTime() - a.p.data.pubDate.getTime())
+      .slice(0, 3)
+      .map((x) => x.p);
+
     return {
       params: { slug: post.data.slug },
-      props: { post, prev, next },
+      props: { post, prev, next, related },
     };
   });
 }
@@ -31,9 +46,10 @@ interface Props {
   post: PostEntry;
   prev?: PostEntry;
   next?: PostEntry;
+  related: PostEntry[];
 }
 
-const { post, prev, next } = Astro.props;
+const { post, prev, next, related } = Astro.props;
 const { Content, headings } = await render(post);
 const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 const showToc = tocHeadings.length >= 4;
@@ -69,6 +85,23 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
         {post.data.pinned && <span class="pin-badge">📌 Pinned · 2050</span>}
         <span>Published {formatDate(post.data.pubDate)}</span>
         <span class="reading-time">{post.data.readingTime} min read</span>
+        <div class="post-utility-pills">
+          {!post.data.pinned && !post.data.isSeriesIndex && (
+            <button
+              type="button"
+              class="post-solve-btn"
+              id="post-solve-btn"
+              data-solve-slug={post.data.slug}
+              aria-pressed="false"
+              title="Mark this write-up / challenge as solved in your personal tracker"
+            >
+              ○ Mark Solved
+            </button>
+          )}
+          <button type="button" class="post-tool-btn" id="post-toolbox-btn" title="Open CTF Swiss-Army Toolbox (Alt+T)">🧰</button>
+          <button type="button" class="post-tool-btn" id="prose-font-dec" aria-label="Decrease font size" title="Smaller text">A-</button>
+          <button type="button" class="post-tool-btn" id="prose-font-inc" aria-label="Increase font size" title="Larger text">A+</button>
+        </div>
         {post.data.tags.map((tag) => (
           <a class="tag" href={`/tag/${tag}/`}>{tag}</a>
         ))}
@@ -114,6 +147,24 @@ const fullUrl = new URL(`/posts/${post.data.slug}/`, Astro.site ?? SITE.url).hre
         officialUrl={post.data.officialUrl}
         position="bottom"
       />
+    )}
+
+    {related.length > 0 && (
+      <section class="related-posts-block" aria-label="Related write-ups">
+        <div class="related-head">
+          <h3>✦ Related Write-ups</h3>
+          <span class="related-hint">Same technique &amp; tags</span>
+        </div>
+        <div class="related-grid">
+          {related.map((r) => (
+            <a class="related-card holo-card" href={`/posts/${r.data.slug}/`}>
+              <span class="rc-cat">{r.data.category} · {r.data.difficulty}</span>
+              <strong class="rc-title">{r.data.title}</strong>
+              <span class="rc-meta">{formatDate(r.data.pubDate)} · {r.data.readingTime} min</span>
+            </a>
+          ))}
+        </div>
+      </section>
     )}
 
     <ShareBar title={post.data.title} url={fullUrl} slug={post.data.slug} />

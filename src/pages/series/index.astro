@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import StatsShowcase from '../../components/StatsShowcase.astro';
 import { getPublishedPosts, getSeriesStats } from '../../lib/posts';
 
 const allPosts = await getPublishedPosts();
@@ -18,8 +19,10 @@ const grouped = platforms.map((platform) => ({
   description="OverTheWire wargames and picoCTF challenge write-ups grouped by platform."
 >
   <header class="post-header">
-    <h1 class="post-title">Series</h1>
+    <h1 class="post-title">Series &amp; Tracks</h1>
   </header>
+
+  <StatsShowcase posts={allPosts} />
 
   {grouped.map((g) => (
     <section class="section-block">
@@ -42,6 +45,10 @@ const grouped = platforms.map((platform) => ({
             </div>
             <span class="playbook-item-title">{s.platform === s.name ? s.name : `${s.platform} — ${s.name}`}</span>
             <p class="playbook-item-desc">{s.tagline}</p>
+            <div class="track-prog" data-track-slugs={s.levelSlugs.join(',')}>
+              <div class="tp-bar"><span class="tp-fill" style={`background:${s.accent};`}></span></div>
+              <span class="tp-label">0/{s.levelCount} solved</span>
+            </div>
             <span class="playbook-item-meta">{s.levelCount} {s.platform === 'picoCTF' ? 'challenges' : s.platform === 'CTF Labs' ? 'labs' : 'levels'} →</span>
           </a>
         ))}

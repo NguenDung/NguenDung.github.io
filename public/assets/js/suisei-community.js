@@ -1461,11 +1461,18 @@
         renderThread();
         return;
       }
-      const key = prompt(
-        api.isRemote()
-          ? 'Enter Author Admin Key (ADMIN_SECRET):'
-          : 'Enter Author Admin Key (any passphrase in local preview):'
-      );
+      if (typeof window.openAuthorAuthModal === 'function') {
+        const verifiedKey = await window.openAuthorAuthModal((k) => api.verifyAdminKey(k));
+        if (verifiedKey) {
+          setAdminKey(verifiedKey);
+          editingIdentity = false;
+          syncIdentityUI();
+          renderThread();
+          window.suiseiSfx?.play('celebrate');
+        }
+        return;
+      }
+      const key = prompt('Enter Author Admin Key:');
       if (key && key.trim()) {
         const cleaned = key.trim();
         try {

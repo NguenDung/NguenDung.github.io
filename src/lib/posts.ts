@@ -41,12 +41,14 @@ export function getSeriesStats(posts: PostEntry[]) {
     .sort((a, b) => a.order - b.order)
     .map((meta) => {
       const items = getSeriesPosts(posts, meta.id);
-      const levelCount = items.filter((p) => !p.data.isSeriesIndex).length;
-      const firstPost = items.find((p) => !p.data.isSeriesIndex) ?? items[0];
+      const levelPosts = items.filter((p) => !p.data.isSeriesIndex);
+      const levelCount = levelPosts.length;
+      const firstPost = levelPosts[0] ?? items[0];
       return {
         ...meta,
         totalCount: items.length,
         levelCount,
+        levelSlugs: levelPosts.map((p) => p.data.slug),
         firstSlug: firstPost?.data.slug,
       };
     })

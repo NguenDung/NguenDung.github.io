@@ -17,6 +17,16 @@ const totalTracks = getSuiseiMusic().playlists.reduce((sum, p) => sum + p.tracks
 // Days since Hoshimachi Suisei's debut (2018-03-22)
 const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
 
+function safeJsonForHtml(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/&/g, '\\u0026')
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+const homeBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES });
+
 function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: string } {
   const hay = `${slug} ${tags.join(' ')}`.toLowerCase();
   if (hay.includes('mcp') && hay.includes('reverse')) return { label: 'AI + GHIDRA RE', tone: 'violet' };
@@ -289,6 +299,10 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
             <span class="st-cat">{s.name.toLowerCase().includes(s.platform.toLowerCase()) || s.platform === 'CTF Labs' ? s.category : `${s.platform} · ${s.category}`}</span>
             <span class:list={['st-diff', `diff-${s.difficulty.toLowerCase()}`]}>{s.difficulty}</span>
           </div>
+          <div class="track-prog is-mini" data-track-slugs={s.levelSlugs.join(',')}>
+            <div class="tp-bar"><span class="tp-fill" style={`background:${s.accent};`}></span></div>
+            <span class="tp-label">0/{s.levelCount} solved</span>
+          </div>
         </a>
       ))}
     </div>
@@ -482,8 +496,16 @@ function getPlaybookBadge(slug: string, tags: string[]): { label: string; tone: 
     </div>
   </section>
 
-  <script is:inline define:vars={{ SUISEI_OUTFITS, STELLAR_FORTUNES }}>
+  <script type="application/json" id="home-boot-data" set:html={homeBootJson}></script>
+  <script is:inline>
     (() => {
+      let homeBoot = { SUISEI_OUTFITS: [], STELLAR_FORTUNES: [] };
+      try {
+        homeBoot = JSON.parse(document.getElementById('home-boot-data')?.textContent || '{}');
+      } catch {}
+      const SUISEI_OUTFITS = homeBoot.SUISEI_OUTFITS || [];
+      const STELLAR_FORTUNES = homeBoot.STELLAR_FORTUNES || [];
+
       const SUISEI_QUOTES = [
         'Sui-chan wa~ kyou mo kawaii!! ☄️',
         'Otsumachi!! Keep hacking & stay stellar! 💙',

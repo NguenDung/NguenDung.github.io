@@ -1,6 +1,6 @@
 ---
 title: "CTF Field Labs — Complete Tooling & Forensics Index"
-description: "Complete master index of all 19 CTF Field Labs & tooling guides — organized cleanly with difficulty badges, categories, and direct walkthrough links."
+description: "Complete master index of all 19 CTF Field Labs walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
 pubDate: "2026-07-28"
 slug: "ctf-labs-complete-index"
 category: "Linux"
@@ -8,13 +8,13 @@ series: "ctf-labs"
 seriesOrder: -1
 isSeriesIndex: true
 difficulty: "Intermediate"
-tags: ["ctf-labs", "ctf", "forensics", "reverse-engineering", "crypto", "linux", "wireshark"]
+tags: ["ctf-labs","ctf","forensics","reverse-engineering","crypto","linux","wireshark"]
 officialUrl: "https://ctftime.org/"
 comments: true
-readingTime: 4
+readingTime: 3
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **19** CTF Field Labs & tooling guides. Every post below is linked directly and grouped cleanly for fast study and review.
+Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date directory for all **19** CTF Field Labs write-ups. Every entry below is linked directly and grouped cleanly for fast study and review.
 
 ![Suisei Hub](/assets/images/picoctf/suisei-1.gif)
 
@@ -22,7 +22,7 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 
 - **Total entries indexed:** **19** write-ups
 - **Track archive page:** [Browse in Series View](/series/ctf-labs/)
-- **Updated:** Synced across the full 400-post 2023–2026 blog archive
+- **Updated:** Synced across the full **500-post** 2023–2026 blog archive
 
 ## Forensics (4)
 
@@ -79,4 +79,4 @@ Hello again — **SuiiKawaii** here! 👋✨ Welcome to the complete, up-to-date
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wink.gif)
+![Otsumachi](/assets/wah.gif)

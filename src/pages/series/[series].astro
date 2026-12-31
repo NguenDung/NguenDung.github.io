@@ -37,17 +37,33 @@ const levels = items.filter((p) => !p.data.isSeriesIndex);
       {indexPost && <a href={`/posts/${indexPost.data.slug}/`}>Series Overview →</a>}
       <a href={meta.officialUrl} target="_blank" rel="noopener noreferrer">Official {meta.name} ↗</a>
     </div>
+    <div class="track-prog is-hero-prog" data-track-slugs={levels.map((p) => p.data.slug).join(',')}>
+      <div class="tp-bar"><span class="tp-fill" style={`background:${meta.accent};`}></span></div>
+      <span class="tp-label">0/{levels.length} solved</span>
+    </div>
   </header>
 
   <div class="post-links">
     {levels.map((post, i) => (
       <div class="post-link-wrapper">
-        <a class="post-link" href={`/posts/${post.data.slug}/`}>
-          <span style="font-family:var(--font-mono);color:var(--text-dim);margin-right:0.45rem;">
-            {String(i + 1).padStart(2, '0')}.
-          </span>
-          {post.data.title}
-        </a>
+        <div class="series-row-main">
+          <button
+            type="button"
+            class="row-solve-btn"
+            data-row-solve={post.data.slug}
+            aria-label={`Mark ${post.data.title} solved`}
+            aria-pressed="false"
+            title="Toggle solved"
+          >
+            ○
+          </button>
+          <a class="post-link" href={`/posts/${post.data.slug}/`}>
+            <span style="font-family:var(--font-mono);color:var(--text-dim);margin-right:0.45rem;">
+              {String(i + 1).padStart(2, '0')}.
+            </span>
+            {post.data.title}
+          </a>
+        </div>
         <div class="post-meta">
           <span>{formatDate(post.data.pubDate)}</span>
           <span>· {post.data.readingTime} min read</span>

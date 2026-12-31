@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { getInitialFeeds, getSuiseiMusic, formatVnTime } from '../lib/feeds';
+import { getPublishedPosts } from '../lib/posts';
 import {
   SUISEI_OUTFITS,
   VINYL_ALBUMS,
@@ -11,11 +12,25 @@ import {
   SUISEI_SOUNDBOARD,
 } from '../data/suisei';
 
+function safeJsonForHtml(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/&/g, '\\u0026')
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 const feeds = getInitialFeeds();
 const merchItems = feeds.merch;
 const newsItems = feeds.news;
 const totalTracks = getSuiseiMusic().playlists.reduce((sum, p) => sum + p.tracks.length, 0);
 const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00').getTime()) / 86400000);
+const questPool = (await getPublishedPosts())
+  .filter((p) => !p.data.pinned && !p.data.isSeriesIndex)
+  .slice(0, 80)
+  .map((p) => ({ title: p.data.title, slug: p.data.slug, category: p.data.category, difficulty: p.data.difficulty }));
+const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, questPool });
 ---
 
 <BaseLayout
@@ -231,6 +246,13 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
         <h3 class="omikuji-title" id="omikuji-title">{STELLAR_FORTUNES[0].title}</h3>
         <blockquote class="omikuji-lyric" id="omikuji-lyric">{STELLAR_FORTUNES[0].lyric}</blockquote>
         <div class="omikuji-buff" id="omikuji-buff">🚩 {STELLAR_FORTUNES[0].ctfBuff}</div>
+        {questPool[0] && (
+          <a class="omikuji-quest-link" id="omikuji-quest-link" href={`/posts/${questPool[0].slug}/`}>
+            <span class="oq-tag">Today’s CTF Quest</span>
+            <span class="oq-title" id="omikuji-quest-title">{questPool[0].title}</span>
+            <span class="oq-go" aria-hidden="true">→</span>
+          </a>
+        )}
       </div>
       <div class="omikuji-actions">
         <button type="button" class="omikuji-draw-btn" id="omikuji-draw-btn">
@@ -247,6 +269,16 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
         </button>
       </div>
     </div>
+  </section>
+
+  <!-- 6B. Hoshiyomi Achievement Trophy Case -->
+  <section class="section-block animate-in" style="--delay: 118ms;">
+    <div class="section-header">
+      <h2>Trophy Case</h2>
+      <span class="section-hint" id="hoshiyomi-badge-count">0 / 8 unlocked</span>
+    </div>
+    <div class="ach-grid" id="hoshiyomi-badge-grid"></div>
+    <p class="ach-secret-hint">✦ Hint: Try typing the classic Konami Code anywhere on the site for a secret comet shower!</p>
   </section>
 
   <!-- 7. Live Official Suisei Merch (Expanded with Price & Availability) -->
@@ -305,12 +337,21 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
     </div>
   </section>
 
-  <script is:inline define:vars={{ SUISEI_OUTFITS, STELLAR_FORTUNES }}>
+  <script type="application/json" id="shrine-boot-data" set:html={shrineBootJson}></script>
+  <script is:inline>
     (() => {
       function initShrinePage() {
         const grid = document.getElementById('shrine-wardrobe-grid');
         if (!grid || grid.dataset.bound) return;
         grid.dataset.bound = '1';
+
+        let boot = { SUISEI_OUTFITS: [], STELLAR_FORTUNES: [], questPool: [] };
+        try {
+          boot = JSON.parse(document.getElementById('shrine-boot-data')?.textContent || '{}');
+        } catch {}
+        const SUISEI_OUTFITS = boot.SUISEI_OUTFITS || [];
+        const STELLAR_FORTUNES = boot.STELLAR_FORTUNES || [];
+        const questPool = boot.questPool || [];
 
         const img = document.getElementById('shrine-outfit-img');
         const nameEl = document.getElementById('shrine-outfit-name');
@@ -364,12 +405,13 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
             document.querySelectorAll('.vinyl-card').forEach((c) => c.classList.remove('spinning'));
             card.classList.add('spinning');
             if (vid) window.suiseiDeck?.playById?.(vid, title);
+            window.suiseiAchievements?.unlock('music-lover');
             window.burstSparklesAt?.(e.clientX, e.clientY, 22);
             window.suiseiSfx?.play('tab');
           });
         });
 
-        // Omikuji Fortune Gacha
+        // Omikuji Fortune Gacha + Daily CTF Quest
         let lastIdx = 0;
         const drawBtn = document.getElementById('omikuji-draw-btn');
         const playBtn = document.getElementById('omikuji-play-btn');
@@ -377,9 +419,12 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
         const titleEl = document.getElementById('omikuji-title');
         const lyricEl = document.getElementById('omikuji-lyric');
         const buffEl = document.getElementById('omikuji-buff');
+        const questLink = document.getElementById('omikuji-quest-link');
+        const questTitle = document.getElementById('omikuji-quest-title');
         const panel = document.getElementById('shrine-omikuji');
 
         drawBtn?.addEventListener('click', (e) => {
+          if (!STELLAR_FORTUNES.length) return;
           let next = Math.floor(Math.random() * STELLAR_FORTUNES.length);
           if (next === lastIdx) next = (next + 1) % STELLAR_FORTUNES.length;
           lastIdx = next;
@@ -396,6 +441,12 @@ const debutDays = Math.floor((Date.now() - new Date('2018-03-22T00:00:00+09:00')
             playBtn.setAttribute('data-song', f.song);
             playBtn.textContent = `▶ Play “${f.song}”`;
           }
+          if (questPool.length && questLink && questTitle) {
+            const q = questPool[Math.floor(Math.random() * questPool.length)];
+            questLink.setAttribute('href', `/posts/${q.slug}/`);
+            questTitle.textContent = `[${q.category}] ${q.title}`;
+          }
+          window.suiseiAchievements?.unlock('fortune-seeker');
           panel?.classList.remove('drawn');
           void panel?.offsetWidth;
           panel?.classList.add('drawn');

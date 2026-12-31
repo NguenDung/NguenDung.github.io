@@ -2,6 +2,7 @@
 import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
 import RightSidebar from '../components/RightSidebar.astro';
+import CtfToolboxModal from '../components/CtfToolboxModal.astro';
 import { SITE } from '../data/site';
 
 interface Props {
@@ -178,6 +179,16 @@ function isActive(href: string) {
 
             <button
               type="button"
+              class="hdr-btn hdr-icon"
+              id="open-ctf-toolbox"
+              aria-label="Open CTF Swiss-Army Toolbox (Alt+T)"
+              title="CTF Toolbox — Base64, JWT, Hash, XOR (Alt+T)"
+            >
+              🧰
+            </button>
+
+            <button
+              type="button"
               class="hdr-btn hdr-icon is-active"
               id="fx-toggle"
               aria-label="Toggle Star Trail & Click SFX"
@@ -210,6 +221,8 @@ function isActive(href: string) {
             <span class="foot-sep">·</span>
             <button type="button" class="foot-shimeji-btn" id="open-email-footer" title="Email Updates">✉ Email</button>
             <span class="foot-sep">·</span>
+            <button type="button" class="foot-shimeji-btn" id="open-ctf-toolbox-footer" title="In-Browser CTF Toolbox (Alt+T)">🧰 Toolbox</button>
+            <span class="foot-sep">·</span>
             <button type="button" class="foot-shimeji-btn" id="toggle-shimeji-btn" title="Toggle mini Suisei Shimeji">☄️ Shimeji</button>
           </div>
         </footer>
@@ -217,6 +230,38 @@ function isActive(href: string) {
 
       <!-- Persisted across ALL pages so music NEVER stops when reading write-ups! -->
       <RightSidebar />
+    </div>
+
+    <CtfToolboxModal />
+
+    <!-- Password-Manager-Friendly Suisei Author Sign-In Modal (Chrome/Edge/Bitwarden autofill!) -->
+    <div class="modal-backdrop centered" id="author-auth-modal" transition:persist="author-auth-modal" role="dialog" aria-modal="true" aria-labelledby="author-auth-title">
+      <div class="modal-dialog author-auth-dialog">
+        <button type="button" class="dialog-close" id="close-author-auth" aria-label="Close">&times;</button>
+        <div class="aa-head">
+          <img src="/assets/ringo.gif" alt="SuiiKawaii" class="aa-ava" width="44" height="44" />
+          <div>
+            <h3 id="author-auth-title" class="aa-title">Author Mode ✦</h3>
+            <p class="aa-sub">Verify your ADMIN_SECRET — browser Password Manager can save &amp; autofill it.</p>
+          </div>
+        </div>
+        <form id="author-auth-form" class="aa-form" method="post" action="#author-auth">
+          <input type="text" name="username" value="SuiiKawaii" autocomplete="username" class="sr-only" tabindex="-1" readonly />
+          <div class="aa-pass-wrap">
+            <input
+              type="password"
+              id="author-auth-pass"
+              name="password"
+              autocomplete="current-password"
+              placeholder="Enter Author Admin Key…"
+              required
+            />
+            <button type="button" class="aa-eye" id="author-auth-eye" aria-label="Show or hide key" title="Show/Hide">👁</button>
+          </div>
+          <div class="aa-err" id="author-auth-err" hidden></div>
+          <button type="submit" class="submit-btn aa-submit" id="author-auth-submit">Unlock Author ✦</button>
+        </form>
+      </div>
     </div>
 
     <!-- Command Palette Search Modal -->
@@ -556,6 +601,8 @@ function isActive(href: string) {
           document.body.classList.remove('modal-open');
           document.getElementById('search-modal')?.classList.remove('open');
           document.getElementById('subscribe-modal')?.classList.remove('open');
+          document.getElementById('ctf-toolbox-modal')?.classList.remove('open');
+          document.getElementById('author-auth-modal')?.classList.remove('open');
           document.getElementById('holo-wall-modal')?.classList.remove('open');
           document.getElementById('notif-popover')?.classList.remove('open');
           document.getElementById('img-lightbox')?.classList.remove('open');
@@ -867,5 +914,6 @@ function isActive(href: string) {
 
     <script defer src="/assets/js/suisei-effects.js"></script>
     <script defer src="/assets/js/suisei-community.js"></script>
+    <script defer src="/assets/js/suisei-extras.js"></script>
   </body>
 </html>

@@ -1,0 +1,184 @@
+---
+import type { PostEntry } from '../lib/posts';
+
+interface Props {
+  posts: PostEntry[];
+  compact?: boolean;
+}
+
+const { posts, compact = false } = Astro.props;
+
+function safeJsonForHtml(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/&/g, '\\u0026')
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+const nonPinned = posts.filter((p) => !p.data.pinned);
+const years = [2026, 2025, 2024, 2023];
+
+// Build per-year date count maps (YYYY-MM-DD -> count)
+const dateCountsByYear: Record<string, Record<string, number>> = {};
+const yearTotals: Record<string, number> = {};
+for (const y of years) {
+  dateCountsByYear[String(y)] = {};
+  yearTotals[String(y)] = 0;
+}
+for (const p of nonPinned) {
+  const iso = p.data.pubDate.toISOString().slice(0, 10);
+  const yr = iso.slice(0, 4);
+  if (dateCountsByYear[yr]) {
+    dateCountsByYear[yr][iso] = (dateCountsByYear[yr][iso] || 0) + 1;
+    yearTotals[yr] += 1;
+  }
+}
+
+// Compute 6-domain technical radar counts (excluding Playbooks from radar axes, displayed as separate KPI)
+const RADAR_AXES = [
+  { id: 'Web', label: 'Web', color: '#a78bfa' },
+  { id: 'Linux', label: 'Linux', color: '#22d3ee' },
+  { id: 'Crypto', label: 'Crypto', color: '#fbbf24' },
+  { id: 'Pwn', label: 'Pwn', color: '#f472b6' },
+  { id: 'Forensics', label: 'Forensics', color: '#34d399' },
+  { id: 'Reverse Engineering', label: 'Reverse', color: '#818cf8' },
+];
+
+const domainCounts = RADAR_AXES.map((a) => ({
+  ...a,
+  count: nonPinned.filter((p) => p.data.category === a.id).length,
+}));
+const maxDomain = Math.max(...domainCounts.map((d) => d.count), 1);
+const playbooksCount = nonPinned.filter((p) => p.data.category === 'Playbooks').length;
+
+// SVG Radar geometry (center 130,130, radius 88)
+const cx = 130;
+const cy = 130;
+const R = 86;
+
+function polar(idx: number, ratio: number) {
+  const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / 6;
+  return {
+    x: +(cx + R * ratio * Math.cos(angle)).toFixed(1),
+    y: +(cy + R * ratio * Math.sin(angle)).toFixed(1),
+  };
+}
+
+const rings = [0.25, 0.5, 0.75, 1.0].map((r) =>
+  RADAR_AXES.map((_, i) => {
+    const pt = polar(i, r);
+    return `${pt.x},${pt.y}`;
+  }).join(' ')
+);
+
+const dataPts = domainCounts.map((d, i) => {
+  const ratio = Math.max(0.22, d.count / maxDomain);
+  return { ...polar(i, ratio), ...d };
+});
+const dataPolygon = dataPts.map((p) => `${p.x},${p.y}`).join(' ');
+const labelPts = domainCounts.map((d, i) => ({ ...polar(i, 1.24), ...d }));
+
+const heatmapBoot = safeJsonForHtml({ years, dateCountsByYear, yearTotals });
+---
+
+<section class:list={['stats-showcase holo-card animate-in', compact && 'is-compact']} data-stats-showcase>
+  <div class="stats-grid">
+    <!-- Left: GitHub-Style Starlight Contribution Heatmap -->
+    <div class="heatmap-col">
+      <div class="stats-head">
+        <div>
+          <h3 class="stats-title">✦ Archive Pulse ({posts.length} Posts)</h3>
+          <span class="stats-sub" data-hm-summary>{yearTotals['2026']} write-ups &amp; playbooks published in 2026</span>
+        </div>
+        <div class="hm-year-tabs" role="tablist" aria-label="Select archive year">
+          {years.map((y, idx) => (
+            <button type="button" class:list={['hm-yr-btn', idx === 0 && 'active']} data-hm-year={y}>
+              {y}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div class="hm-scroll">
+        <div class="hm-months" data-hm-months aria-hidden="true"></div>
+        <div class="hm-board" data-hm-board role="img" aria-label="Yearly publishing activity heatmap"></div>
+      </div>
+
+      <div class="hm-foot">
+        <span class="hm-tip" data-hm-tip>Hover any star cell to inspect publishing dates</span>
+        <div class="hm-legend" aria-hidden="true">
+          <span>Less</span>
+          <i class="lv-0"></i>
+          <i class="lv-1"></i>
+          <i class="lv-2"></i>
+          <i class="lv-3"></i>
+          <span>More</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: 6-Domain Cybersecurity Skill Radar -->
+    <div class="radar-col">
+      <div class="stats-head">
+        <div>
+          <h3 class="stats-title">☄️ Skill Radar</h3>
+          <span class="stats-sub">6 CTF domains · +{playbooksCount} Playbooks</span>
+        </div>
+      </div>
+
+      <div class="radar-wrap">
+        <svg viewBox="0 0 260 260" class="radar-svg" role="img" aria-label="Six-domain cybersecurity skill radar chart">
+          <defs>
+            <linearGradient id="suiRadarFill" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.44" />
+              <stop offset="55%" stop-color="#a78bfa" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#fde047" stop-opacity="0.42" />
+            </linearGradient>
+          </defs>
+
+          {rings.map((pts) => (
+            <polygon points={pts} class="radar-ring" />
+          ))}
+
+          {RADAR_AXES.map((_, i) => {
+            const p = polar(i, 1);
+            return <line x1={cx} y1={cy} x2={p.x} y2={p.y} class="radar-axis" />;
+          })}
+
+          <polygon points={dataPolygon} class="radar-area" fill="url(#suiRadarFill)" />
+
+          {dataPts.map((pt) => (
+            <circle cx={pt.x} cy={pt.y} r="4.2" fill={pt.color} class="radar-dot">
+              <title>{pt.label}: {pt.count} posts</title>
+            </circle>
+          ))}
+
+          {labelPts.map((pt) => (
+            <text x={pt.x} y={pt.y} text-anchor="middle" dominant-baseline="central" class="radar-lbl">
+              {pt.label}
+            </text>
+          ))}
+        </svg>
+
+        <div class="radar-pills">
+          {domainCounts.map((d) => (
+            <span class="rp-item" style={`--rp-c:${d.color};`}>
+              <i class="rp-dot"></i>
+              <span>{d.label}</span>
+              <b>{d.count}</b>
+            </span>
+          ))}
+          <span class="rp-item" style="--rp-c:#38bdf8;">
+            <i class="rp-dot"></i>
+            <span>Playbooks</span>
+            <b>{playbooksCount}</b>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="application/json" class="stats-heatmap-data" set:html={heatmapBoot}></script>
+</section>

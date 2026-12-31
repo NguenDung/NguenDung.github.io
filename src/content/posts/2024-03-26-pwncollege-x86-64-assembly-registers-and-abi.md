@@ -38,7 +38,7 @@ Reading compiler output or debugging crashes requires knowing exactly where func
 
 Below is the clean reference pattern and verification snippet I keep in my personal field notes when auditing or hardening this exact surface:
 
-```nasm
+```asm
 ; System V AMD64 function call: write(1, msg, len)
 mov rax, 1          ; syscall number: sys_write
 mov rdi, 1          ; arg1: fd = stdout
