@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS guestbook_notes (
   author_name TEXT NOT NULL,
   client_id TEXT NOT NULL,
   is_admin INTEGER NOT NULL DEFAULT 0,
-  message TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  signature_url TEXT NOT NULL DEFAULT '',
   color TEXT NOT NULL DEFAULT 'sapphire',
   sticker TEXT NOT NULL DEFAULT '☄️',
   created_at TEXT NOT NULL

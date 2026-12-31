@@ -1,65 +1,116 @@
 ---
-// Suisei Prism Tetris 60fps Arcade + Global Cloudflare D1 Top-10 Leaderboard
+// Suisei Prism Tetris — TETR.IO-Grade 60fps Engine (SRS, 180°, T-Spin, B2B, REN, Lock Delay, DAS/ARR/SDF) + Global D1 Top-10
 ---
 <section class="section-block animate-in" id="tetris-arcade" style="--delay: 85ms;">
   <div class="section-header">
     <h2>🧱 Suisei Prism Tetris</h2>
-    <span class="section-hint">Arrows move · ↑/X rotate · Space hard drop · C hold · P pause</span>
+    <span class="section-hint">←/→ Move · ↓ Soft · Space Drop · ↑/X CW · Z CCW · A 180° · C Hold · R Restart</span>
   </div>
 
   <div class="tetris-shell holo-card" id="suisei-tetris-root">
-    <!-- Left Column: Hold + Score Telemetry -->
+    <!-- Left Column: Hold + TETR.IO Telemetry + Handling -->
     <div class="tetris-side left">
       <div class="tet-box">
         <span class="tet-lbl">HOLD (C)</span>
-        <canvas id="tet-hold-canvas" width="96" height="72" aria-label="Hold piece"></canvas>
+        <canvas id="tet-hold-canvas" width="96" height="66" aria-label="Hold piece"></canvas>
       </div>
+
       <div class="tet-stat-box">
         <div class="tet-stat"><span>SCORE</span><strong id="tet-score">0</strong></div>
         <div class="tet-stat"><span>LINES</span><strong id="tet-lines">0</strong></div>
         <div class="tet-stat"><span>LEVEL</span><strong id="tet-level">1</strong></div>
         <div class="tet-stat"><span>BEST</span><strong id="tet-best">0</strong></div>
+        <div class="tet-stat-sep" aria-hidden="true"></div>
+        <div class="tet-stat sub"><span>PPS</span><strong id="tet-pps">0.00</strong></div>
+        <div class="tet-stat sub"><span>B2B</span><strong id="tet-b2b">—</strong></div>
+        <div class="tet-stat sub"><span>COMBO</span><strong id="tet-combo">—</strong></div>
+        <div class="tet-stat sub"><span>T-SPINS</span><strong id="tet-tspins">0</strong></div>
       </div>
+
       <div class="tet-actions">
         <button type="button" class="tet-btn primary" id="tet-start-btn">▶ Play</button>
-        <button type="button" class="tet-btn" id="tet-pause-btn" disabled>⏸ Pause</button>
-      </div>
-    </div>
-
-    <!-- Center: Main 10x20 60fps Canvas -->
-    <div class="tetris-board-wrap">
-      <canvas id="tet-board-canvas" width="260" height="520" aria-label="Suisei Prism Tetris Playfield"></canvas>
-      <div class="tet-banner" id="tet-banner" hidden>TETRIS!! ☄️</div>
-
-      <div class="tet-overlay" id="tet-overlay">
-        <div class="tet-ov-card">
-          <strong id="tet-ov-title">Suisei Prism Tetris ☄️</strong>
-          <p id="tet-ov-sub">Channel the Tetris Queen — clear lines &amp; claim #1 on the Global D1 Leaderboard!</p>
-          <form class="tet-submit-form" id="tet-submit-form" hidden>
-            <input type="text" id="tet-player-name" maxlength="24" placeholder="Your leaderboard name…" required />
-            <button type="submit" class="tet-btn primary" id="tet-submit-btn">Submit Score 🏆</button>
-          </form>
-          <div class="tet-submit-msg" id="tet-submit-msg" hidden></div>
-          <button type="button" class="tet-btn primary" id="tet-ov-play">▶ Start Game</button>
+        <div class="tet-btn-row">
+          <button type="button" class="tet-btn" id="tet-pause-btn" disabled>⏸ Pause</button>
+          <button type="button" class="tet-btn" id="tet-handling-btn" aria-expanded="false" title="TETR.IO DAS / ARR / SDF Handling">⚙ Tuning</button>
         </div>
       </div>
 
-      <!-- Mobile / Mouse Touch Controls -->
-      <div class="tet-touch-bar" aria-label="Touch controls">
-        <button type="button" class="tet-pad" data-tet-act="left" aria-label="Move left">◀</button>
-        <button type="button" class="tet-pad" data-tet-act="rot" aria-label="Rotate">↻</button>
-        <button type="button" class="tet-pad" data-tet-act="down" aria-label="Soft drop">▼</button>
-        <button type="button" class="tet-pad" data-tet-act="right" aria-label="Move right">▶</button>
-        <button type="button" class="tet-pad gold" data-tet-act="drop" aria-label="Hard drop">⤓</button>
-        <button type="button" class="tet-pad" data-tet-act="hold" aria-label="Hold">H</button>
+      <!-- Collapsible TETR.IO Handling Drawer (DAS / ARR / SDF) -->
+      <div class="tet-handling-panel" id="tet-handling-panel" hidden>
+        <div class="tet-h-head">
+          <span>Handling</span>
+          <div class="tet-h-presets">
+            <button type="button" class="tet-preset" data-tet-preset="default">Std</button>
+            <button type="button" class="tet-preset" data-tet-preset="pro">0-ARR</button>
+            <button type="button" class="tet-preset" data-tet-preset="chill">Chill</button>
+          </div>
+        </div>
+        <label class="tet-slider">
+          <span>DAS <b id="tet-das-val">133ms</b></span>
+          <input type="range" id="tet-das" min="60" max="220" step="1" value="133" />
+        </label>
+        <label class="tet-slider">
+          <span>ARR <b id="tet-arr-val">16ms</b></span>
+          <input type="range" id="tet-arr" min="0" max="50" step="1" value="16" />
+        </label>
+        <label class="tet-slider">
+          <span>SDF <b id="tet-sdf-val">20×</b></span>
+          <input type="range" id="tet-sdf" min="5" max="41" step="1" value="20" />
+        </label>
       </div>
     </div>
 
-    <!-- Right Column: Next Queue + Global D1 Top 10 Leaderboard -->
+    <!-- Center: Main 10x20 60fps Canvas + Callout Stack + Lock Delay Bar -->
+    <div class="tetris-board-wrap">
+      <div class="tet-stage-frame" id="tet-stage-frame">
+        <canvas id="tet-board-canvas" width="260" height="520" aria-label="Suisei Prism Tetris Playfield"></canvas>
+
+        <!-- TETR.IO Style Floating Action Callouts -->
+        <div class="tet-callout-stack" id="tet-callout-stack" aria-live="polite">
+          <div class="tet-callout-main" id="tet-callout-main" hidden></div>
+          <div class="tet-callout-badges">
+            <span class="tet-badge b2b" id="tet-badge-b2b" hidden>B2B</span>
+            <span class="tet-badge combo" id="tet-badge-combo" hidden>COMBO</span>
+          </div>
+        </div>
+
+        <div class="tet-overlay" id="tet-overlay">
+          <div class="tet-ov-card">
+            <strong id="tet-ov-title">Suisei Prism Tetris ☄️</strong>
+            <p id="tet-ov-sub">TETR.IO-grade SRS, T-Spins, 180° flips, B2B &amp; Lock Delay — claim #1 on the Global D1 Board!</p>
+            <form class="tet-submit-form" id="tet-submit-form" hidden>
+              <input type="text" id="tet-player-name" maxlength="24" placeholder="Your leaderboard name…" required />
+              <button type="submit" class="tet-btn primary" id="tet-submit-btn">Submit Score 🏆</button>
+            </form>
+            <div class="tet-submit-msg" id="tet-submit-msg" hidden></div>
+            <button type="button" class="tet-btn primary" id="tet-ov-play">▶ Start Game</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 500ms Lock Delay Meter -->
+      <div class="tet-lock-track" title="Lock delay timer">
+        <div class="tet-lock-fill" id="tet-lock-fill"></div>
+      </div>
+
+      <!-- Mobile / Quick Touch Controls (TETR.IO Full Rotation Suite) -->
+      <div class="tet-touch-bar" aria-label="Touch controls">
+        <button type="button" class="tet-pad" data-tet-act="left" aria-label="Move left">◀</button>
+        <button type="button" class="tet-pad" data-tet-act="ccw" aria-label="Rotate CCW" title="Rotate CCW (Z)">↺</button>
+        <button type="button" class="tet-pad" data-tet-act="cw" aria-label="Rotate CW" title="Rotate CW (↑/X)">↻</button>
+        <button type="button" class="tet-pad violet" data-tet-act="180" aria-label="Rotate 180" title="Rotate 180° (A)">180</button>
+        <button type="button" class="tet-pad" data-tet-act="down" aria-label="Soft drop">▼</button>
+        <button type="button" class="tet-pad" data-tet-act="right" aria-label="Move right">▶</button>
+        <button type="button" class="tet-pad gold" data-tet-act="drop" aria-label="Hard drop" title="Hard drop (Space)">⤓</button>
+        <button type="button" class="tet-pad" data-tet-act="hold" aria-label="Hold" title="Hold (C)">H</button>
+      </div>
+    </div>
+
+    <!-- Right Column: 5-Piece Next Queue + Global D1 Top 10 Leaderboard -->
     <div class="tetris-side right">
       <div class="tet-box">
-        <span class="tet-lbl">NEXT</span>
-        <canvas id="tet-next-canvas" width="96" height="168" aria-label="Next pieces"></canvas>
+        <span class="tet-lbl">NEXT (5)</span>
+        <canvas id="tet-next-canvas" width="96" height="256" aria-label="Next 5 pieces"></canvas>
       </div>
 
       <div class="tet-lb-box">

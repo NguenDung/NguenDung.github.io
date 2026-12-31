@@ -33,7 +33,13 @@ const questPool = (await getPublishedPosts())
   .filter((p) => !p.data.pinned && !p.data.isSeriesIndex)
   .slice(0, 80)
   .map((p) => ({ title: p.data.title, slug: p.data.slug, category: p.data.category, difficulty: p.data.difficulty }));
-const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, questPool });
+const shrineBootJson = safeJsonForHtml({
+  SUISEI_OUTFITS,
+  STELLAR_FORTUNES,
+  SUISEI_MILESTONES,
+  SUISEI_CONCERTS,
+  questPool,
+});
 ---
 
 <BaseLayout
@@ -126,21 +132,32 @@ const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, quest
         </div>
       </div>
 
-      <!-- Major Solo Live Concerts Archive -->
+      <!-- Major Solo Live Concerts Archive (Clickable -> Suisei-pedia Modal!) -->
       <div class="wiki-panel holo-card">
         <div class="wiki-panel-head">
           <h3>Solo Live Concerts</h3>
+          <span class="wiki-tap-hint">Click any concert</span>
         </div>
         <div class="concert-list">
-          {SUISEI_CONCERTS.map((c) => (
-            <div class="concert-item" style={`--c-accent: ${c.accent};`}>
+          {SUISEI_CONCERTS.map((c, idx) => (
+            <button
+              type="button"
+              class="concert-item is-clickable"
+              data-wiki-kind="concert"
+              data-wiki-idx={idx}
+              style={`--c-accent: ${c.accent};`}
+            >
               <div class="ci-head">
                 <strong class="ci-name">{c.name}</strong>
                 <span class="ci-year">{c.year}</span>
               </div>
               <div class="ci-venue">{c.venue}</div>
               <p class="ci-note">{c.note}</p>
-            </div>
+              <div class="ci-foot">
+                <span class="ci-song">♪ {c.songTitle}</span>
+                <span class="ci-more">Details →</span>
+              </div>
+            </button>
           ))}
         </div>
       </div>
@@ -329,25 +346,87 @@ const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, quest
     </section>
   )}
 
-  <!-- 8. Constellation Career Timeline -->
+  <!-- 8. Interactive Constellation Career Timeline (Suisei-pedia Chapters) -->
   <section class="section-block animate-in" style="--delay: 145ms;">
     <div class="section-header">
       <h2>Timeline</h2>
+      <span class="section-hint">Click any era to open Suisei-pedia chapter</span>
     </div>
     <div class="milestone-timeline">
-      {SUISEI_MILESTONES.map((m) => (
-        <div class="milestone-item holo-card" style={`--ms-accent: ${m.accent};`}>
+      {SUISEI_MILESTONES.map((m, idx) => (
+        <button
+          type="button"
+          class="milestone-item is-clickable holo-card"
+          data-wiki-kind="milestone"
+          data-wiki-idx={idx}
+          style={`--ms-accent: ${m.accent};`}
+        >
           <div class="ms-node" aria-hidden="true">✦</div>
           <div class="ms-head">
             <span class="ms-year">{m.year}</span>
             <span class="ms-tag">{m.tag}</span>
+            <span class="ms-open-cue">Open Chapter →</span>
           </div>
           <h3 class="ms-title">{m.title}</h3>
           <p class="ms-detail">{m.detail}</p>
-        </div>
+          <div class="ms-foot">
+            <span class="ms-song">♪ {m.songTitle}</span>
+            <span class="ms-date">{m.exactDate}</span>
+          </div>
+        </button>
       ))}
     </div>
   </section>
+
+  <!-- Interactive Suisei-pedia Encyclopedia Modal -->
+  <div class="modal-backdrop centered" id="suisei-wiki-modal" role="dialog" aria-modal="true" aria-labelledby="wiki-modal-title">
+    <div class="modal-dialog sw-dialog" id="sw-dialog">
+      <div class="sw-hero" id="sw-hero">
+        <img class="sw-hero-bg" id="sw-hero-bg" src="" alt="" />
+        <div class="sw-hero-veil" aria-hidden="true"></div>
+        <button type="button" class="dialog-close sw-close" id="sw-close-btn" aria-label="Close Suisei-pedia">&times;</button>
+
+        <div class="sw-hero-copy">
+          <div class="sw-badges">
+            <span class="sw-chapter" id="sw-chapter">SUISEI-PEDIA · 01 / 08</span>
+            <span class="sw-tag" id="sw-tag">ORIGIN</span>
+            <span class="sw-date" id="sw-date">March 22, 2018</span>
+          </div>
+          <h3 class="sw-title" id="wiki-modal-title">Independent Comet Debut</h3>
+          <div class="sw-venue" id="sw-venue" hidden></div>
+        </div>
+
+        <img class="sw-portrait" id="sw-portrait" src="" alt="Hoshimachi Suisei" />
+      </div>
+
+      <div class="sw-body">
+        <p class="sw-story" id="sw-story"></p>
+
+        <div class="sw-sec">
+          <span class="sw-sec-lbl">✦ Key Highlights</span>
+          <ul class="sw-highlights" id="sw-highlights"></ul>
+        </div>
+
+        <blockquote class="sw-quote" id="sw-quote" hidden></blockquote>
+
+        <div class="sw-trivia" id="sw-trivia-box">
+          <span class="sw-trivia-lbl">💡 Hoshiyomi Trivia</span>
+          <p id="sw-trivia"></p>
+        </div>
+      </div>
+
+      <div class="sw-foot">
+        <div class="sw-media-btns">
+          <button type="button" class="sw-act primary" id="sw-play-deck">▶ Play Song</button>
+          <button type="button" class="sw-act" id="sw-watch-mv">📺 Watch MV</button>
+        </div>
+        <div class="sw-nav-btns">
+          <button type="button" class="sw-nav-btn" id="sw-prev-btn">‹ Prev</button>
+          <button type="button" class="sw-nav-btn" id="sw-next-btn">Next ›</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script type="application/json" id="shrine-boot-data" set:html={shrineBootJson}></script>
   <script is:inline>
@@ -357,12 +436,14 @@ const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, quest
         if (!grid || grid.dataset.bound) return;
         grid.dataset.bound = '1';
 
-        let boot = { SUISEI_OUTFITS: [], STELLAR_FORTUNES: [], questPool: [] };
+        let boot = { SUISEI_OUTFITS: [], STELLAR_FORTUNES: [], SUISEI_MILESTONES: [], SUISEI_CONCERTS: [], questPool: [] };
         try {
           boot = JSON.parse(document.getElementById('shrine-boot-data')?.textContent || '{}');
         } catch {}
         const SUISEI_OUTFITS = boot.SUISEI_OUTFITS || [];
         const STELLAR_FORTUNES = boot.STELLAR_FORTUNES || [];
+        const SUISEI_MILESTONES = boot.SUISEI_MILESTONES || [];
+        const SUISEI_CONCERTS = boot.SUISEI_CONCERTS || [];
         const questPool = boot.questPool || [];
 
         const img = document.getElementById('shrine-outfit-img');
@@ -477,10 +558,176 @@ const shrineBootJson = safeJsonForHtml({ SUISEI_OUTFITS, STELLAR_FORTUNES, quest
           if (vid) window.suiseiDeck?.playById?.(vid, `${song} — Hoshimachi Suisei`);
           window.burstSparklesAt?.(e.clientX, e.clientY, 16);
         });
+
+        // Interactive Suisei-pedia Encyclopedia Modal (Timeline Milestones & Solo Live Concerts)
+        // Portal modal to document.body so backdrop-filter on <main> never traps position:fixed!
+        const wikiModal = document.querySelector('main #suisei-wiki-modal') || document.getElementById('suisei-wiki-modal');
+        if (wikiModal && wikiModal.parentElement !== document.body) {
+          document.querySelectorAll('body > #suisei-wiki-modal').forEach((old) => {
+            if (old !== wikiModal) old.remove();
+          });
+          document.body.appendChild(wikiModal);
+        }
+        const swDialog = document.getElementById('sw-dialog');
+        const swBg = document.getElementById('sw-hero-bg');
+        const swPortrait = document.getElementById('sw-portrait');
+        const swChapter = document.getElementById('sw-chapter');
+        const swTag = document.getElementById('sw-tag');
+        const swDate = document.getElementById('sw-date');
+        const swTitle = document.getElementById('wiki-modal-title');
+        const swVenue = document.getElementById('sw-venue');
+        const swStory = document.getElementById('sw-story');
+        const swHighlights = document.getElementById('sw-highlights');
+        const swQuote = document.getElementById('sw-quote');
+        const swTrivia = document.getElementById('sw-trivia');
+        const swPlayBtn = document.getElementById('sw-play-deck');
+        const swWatchBtn = document.getElementById('sw-watch-mv');
+        const swPrevBtn = document.getElementById('sw-prev-btn');
+        const swNextBtn = document.getElementById('sw-next-btn');
+        const swCloseBtn = document.getElementById('sw-close-btn');
+
+        let wikiState = { kind: 'milestone', idx: 0 };
+
+        function getWikiList(kind) {
+          return kind === 'concert' ? SUISEI_CONCERTS : SUISEI_MILESTONES;
+        }
+
+        function renderWikiEntry(kind, idx) {
+          const list = getWikiList(kind);
+          if (!list.length) return;
+          const safeIdx = ((idx % list.length) + list.length) % list.length;
+          wikiState = { kind, idx: safeIdx };
+          const item = list[safeIdx];
+          const outfit = SUISEI_OUTFITS[item.outfitIdx] || SUISEI_OUTFITS[0];
+
+          if (swDialog) swDialog.style.setProperty('--sw-accent', item.accent || '#38bdf8');
+          if (swBg) {
+            swBg.src = item.vid ? `https://i.ytimg.com/vi/${item.vid}/hqdefault.jpg` : '';
+            swBg.alt = item.songTitle || item.title || item.name || '';
+          }
+          if (swPortrait && outfit) {
+            swPortrait.src = outfit.url;
+            swPortrait.alt = outfit.name;
+          }
+          if (swChapter) {
+            const prefix = kind === 'concert' ? 'SOLO LIVE' : 'SUISEI-PEDIA';
+            swChapter.textContent = `${prefix} · ${String(safeIdx + 1).padStart(2, '0')} / ${String(list.length).padStart(2, '0')}`;
+          }
+          if (swTag) swTag.textContent = kind === 'concert' ? item.year : item.tag;
+          if (swDate) swDate.textContent = item.exactDate || item.year;
+          if (swTitle) swTitle.textContent = kind === 'concert' ? item.name : item.title;
+          if (swVenue) {
+            if (kind === 'concert' && item.venue) {
+              swVenue.textContent = `📍 ${item.venue}`;
+              swVenue.hidden = false;
+            } else {
+              swVenue.hidden = true;
+            }
+          }
+          if (swStory) swStory.textContent = item.story || item.detail || item.note || '';
+          if (swHighlights) {
+            swHighlights.textContent = '';
+            (item.highlights || []).forEach((h) => {
+              const li = document.createElement('li');
+              li.textContent = h;
+              swHighlights.appendChild(li);
+            });
+          }
+          if (swQuote) {
+            if (item.quote) {
+              swQuote.textContent = item.quote;
+              swQuote.hidden = false;
+            } else {
+              swQuote.hidden = true;
+            }
+          }
+          if (swTrivia) swTrivia.textContent = item.trivia || '';
+          if (swPlayBtn) {
+            swPlayBtn.textContent = `▶ Play “${item.songTitle || 'Song'}”`;
+            swPlayBtn.setAttribute('data-vid', item.vid || '');
+            swPlayBtn.setAttribute('data-song', item.songTitle || '');
+          }
+          if (swWatchBtn) {
+            swWatchBtn.setAttribute('data-vid', item.vid || '');
+            swWatchBtn.setAttribute('data-song', item.songTitle || '');
+          }
+        }
+
+        function openWikiModal(kind, idx) {
+          if (!wikiModal) return;
+          renderWikiEntry(kind, idx);
+          document.body.classList.add('modal-open');
+          wikiModal.classList.add('open');
+          window.suiseiSfx?.play('pop');
+        }
+
+        function closeWikiModal() {
+          if (!wikiModal) return;
+          wikiModal.classList.remove('open');
+          document.body.classList.remove('modal-open');
+        }
+
+        document.querySelectorAll('[data-wiki-kind]').forEach((card) => {
+          card.addEventListener('click', (e) => {
+            const kind = card.getAttribute('data-wiki-kind') || 'milestone';
+            const idx = Number(card.getAttribute('data-wiki-idx') || 0);
+            openWikiModal(kind, idx);
+            window.burstSparklesAt?.(e.clientX, e.clientY, 14);
+          });
+        });
+
+        swCloseBtn?.addEventListener('click', closeWikiModal);
+        wikiModal?.addEventListener('click', (e) => {
+          if (e.target === wikiModal) closeWikiModal();
+        });
+        swPrevBtn?.addEventListener('click', () => {
+          renderWikiEntry(wikiState.kind, wikiState.idx - 1);
+          window.suiseiSfx?.play('tab');
+        });
+        swNextBtn?.addEventListener('click', () => {
+          renderWikiEntry(wikiState.kind, wikiState.idx + 1);
+          window.suiseiSfx?.play('tab');
+        });
+        swPlayBtn?.addEventListener('click', (e) => {
+          const vid = swPlayBtn.getAttribute('data-vid');
+          const song = swPlayBtn.getAttribute('data-song');
+          if (vid) window.suiseiDeck?.playById?.(vid, `${song} — Hoshimachi Suisei`);
+          window.suiseiAchievements?.unlock('music-lover');
+          window.burstSparklesAt?.(e.clientX, e.clientY, 18);
+          window.suiseiSfx?.play('tab');
+        });
+        swWatchBtn?.addEventListener('click', () => {
+          const vid = swWatchBtn.getAttribute('data-vid');
+          const song = swWatchBtn.getAttribute('data-song');
+          if (!vid) return;
+          closeWikiModal();
+          window.openHoloMedia?.({
+            vid,
+            title: `${song} — Hoshimachi Suisei`,
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            kind: 'video',
+            status: 'ended',
+            startMode: 'theater',
+          });
+        });
+
+        if (!window.__suiWikiKeyBound) {
+          window.__suiWikiKeyBound = true;
+          document.addEventListener('keydown', (e) => {
+            const modal = document.getElementById('suisei-wiki-modal');
+            if (!modal?.classList.contains('open')) return;
+            if (e.key === 'ArrowLeft') { e.preventDefault(); document.getElementById('sw-prev-btn')?.click(); }
+            else if (e.key === 'ArrowRight') { e.preventDefault(); document.getElementById('sw-next-btn')?.click(); }
+          });
+        }
       }
 
       if (!window.__suiShrineBound) {
         window.__suiShrineBound = true;
+        document.addEventListener('astro:before-swap', () => {
+          document.querySelectorAll('body > #suisei-wiki-modal').forEach((el) => el.remove());
+          document.body.classList.remove('modal-open');
+        });
         document.addEventListener('astro:page-load', initShrinePage);
       }
       initShrinePage();

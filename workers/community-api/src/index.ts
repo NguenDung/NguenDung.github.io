@@ -63,6 +63,15 @@ function sanitizeSolvedList(raw: unknown): string[] {
   return out;
 }
 
+function sanitizeSignatureDataUrl(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 135000) {
+    return s;
+  }
+  return '';
+}
+
 function sanitizeBadgesMap(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, string> = {};
@@ -966,7 +975,7 @@ export default {
           !Number.isFinite(level) ||
           level < 1 ||
           level > 30 ||
-          score > (lines + 3) * 4500
+          score > (lines + 6) * 9000
         ) {
           return json(req, { error: 'Invalid score submission' }, 400);
         }
@@ -1008,11 +1017,11 @@ export default {
         return json(req, { ok: true, scores }, 201);
       }
 
-      // 10. Hoshiyomi Guestbook Wall (GET / POST / DELETE)
+      // 10. Hoshiyomi Guestbook Wall (GET / POST / DELETE — supports Text + Hand-Drawn Signature/Doodle!)
       if (req.method === 'GET' && pathname === '/api/guestbook') {
         const clientId = cleanStr(url.searchParams.get('clientId'), 64);
         const rows = await env.DB.prepare(
-          'SELECT id, author_name, client_id, is_admin, message, color, sticker, created_at FROM guestbook_notes ORDER BY created_at DESC LIMIT 48'
+          'SELECT id, author_name, client_id, is_admin, message, signature_url, color, sticker, created_at FROM guestbook_notes ORDER BY created_at DESC LIMIT 48'
         ).all<Record<string, unknown>>();
         const notes = (rows.results || []).map((n) => ({
           id: String(n.id),
@@ -1020,6 +1029,7 @@ export default {
           isAdmin: Boolean(n.is_admin),
           isMine: Boolean(clientId && n.client_id && String(n.client_id) === clientId),
           message: String(n.message || ''),
+          signatureUrl: String(n.signature_url || ''),
           color: String(n.color || 'sapphire'),
           sticker: String(n.sticker || '☄️'),
           createdAt: String(n.created_at || ''),
@@ -1031,12 +1041,13 @@ export default {
         const limited = await enforceRateLimit(env, req, ctx, 'guestbook', 5, 900);
         if (limited) return limited;
 
-        const payload = await readJsonLimited(req, 16 * 1024);
+        const payload = await readJsonLimited(req, 180 * 1024);
         const admin = isAdminRequest(req, env);
         const authorName = admin ? (env.OWNER_NAME || 'SuiiKawaii') : cleanStr(payload.authorName, 36);
         const rawCid = cleanStr(payload.clientId, 64);
         const clientId = rawCid.length >= 16 && /^[a-zA-Z0-9_-]+$/.test(rawCid) ? rawCid : crypto.randomUUID();
         const message = cleanStr(payload.message, 240);
+        const signatureUrl = sanitizeSignatureDataUrl(payload.signatureUrl);
         const color = VALID_GB_COLORS.has(String(payload.color || '')) ? String(payload.color) : 'sapphire';
         const sticker = VALID_GB_STICKERS.has(String(payload.sticker || '')) ? String(payload.sticker) : '☄️';
 
@@ -1044,14 +1055,16 @@ export default {
         if (!admin && isReservedOwnerName(authorName, env)) {
           return json(req, { error: 'That name is reserved for the blog author' }, 403);
         }
-        if (!message || message.length < 2) return json(req, { error: 'Write a short note (2–240 chars)' }, 400);
+        if (message.length < 2 && !signatureUrl) {
+          return json(req, { error: 'Write a short note or draw a signature!' }, 400);
+        }
 
         const id = crypto.randomUUID();
         const nowIso = new Date().toISOString();
         await env.DB.prepare(
-          'INSERT INTO guestbook_notes (id, author_name, client_id, is_admin, message, color, sticker, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO guestbook_notes (id, author_name, client_id, is_admin, message, signature_url, color, sticker, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
-          .bind(id, authorName, clientId, admin ? 1 : 0, message, color, sticker, nowIso)
+          .bind(id, authorName, clientId, admin ? 1 : 0, message, signatureUrl, color, sticker, nowIso)
           .run();
 
         return json(
@@ -1063,6 +1076,7 @@ export default {
               isAdmin: admin,
               isMine: true,
               message,
+              signatureUrl,
               color,
               sticker,
               createdAt: nowIso,

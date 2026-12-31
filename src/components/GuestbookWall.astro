@@ -1,5 +1,5 @@
 ---
-// Hoshiyomi Starlight Guestbook Sticky-Note Wall (Global Cloudflare D1)
+// Hoshiyomi Starlight Guestbook Sticky-Note Wall + Paint Signature Pad (Global Cloudflare D1)
 const COLORS = [
   { id: 'sapphire', hex: '#38bdf8', label: 'Sapphire' },
   { id: 'gold', hex: '#fde047', label: 'Stellar Gold' },
@@ -9,11 +9,20 @@ const COLORS = [
   { id: 'emerald', hex: '#34d399', label: 'Aurora' },
 ];
 const STICKERS = ['☄️', '💙', '⭐', '🎤', '🪓', '💎', '🚩', '👑'];
+const INK_COLORS = [
+  { hex: '#f8fafc', label: 'Starlight White' },
+  { hex: '#38bdf8', label: 'Suisei Cyan' },
+  { hex: '#fde047', label: 'Stellar Gold' },
+  { hex: '#f472b6', label: 'Sakura Pink' },
+  { hex: '#c084fc', label: 'Nebula Violet' },
+  { hex: '#34d399', label: 'Aurora Mint' },
+  { hex: '#fb7185', label: 'Comet Coral' },
+];
 ---
 <section class="section-block animate-in" id="guestbook-wall" style="--delay: 120ms;">
   <div class="section-header">
     <h2>💌 Hoshiyomi Guestbook</h2>
-    <span class="section-hint" id="gb-count">Leave a starlight note for SuiiKawaii &amp; Sui-chan</span>
+    <span class="section-hint" id="gb-count">Sign by typing or drawing with your mouse</span>
   </div>
 
   <div class="gb-composer holo-card">
@@ -51,6 +60,45 @@ const STICKERS = ['☄️', '💙', '⭐', '🎤', '🪓', '💎', '🚩', '👑
             </button>
           ))}
         </div>
+        <button type="button" class="gb-draw-toggle" id="gb-draw-toggle" aria-expanded="false">
+          ✍️ Draw Signature
+        </button>
+        <span class="gb-sig-badge" id="gb-sig-badge" hidden>✓ Sketch ready</span>
+      </div>
+
+      <!-- Paint-Style Freehand Signature / Doodle Pad -->
+      <div class="gb-sig-panel" id="gb-sig-panel" hidden>
+        <div class="gb-sig-toolbar">
+          <div class="gb-ink-group" role="radiogroup" aria-label="Ink color">
+            {INK_COLORS.map((ink, idx) => (
+              <button
+                type="button"
+                class:list={['gb-ink-btn', idx === 1 && 'active']}
+                data-gb-ink={ink.hex}
+                style={`--ink:${ink.hex};`}
+                title={ink.label}
+                aria-label={ink.label}
+              />
+            ))}
+          </div>
+
+          <div class="gb-brush-group" role="radiogroup" aria-label="Brush size">
+            <button type="button" class="gb-tool-btn" data-gb-size="2.2" title="Fine brush">S</button>
+            <button type="button" class="gb-tool-btn active" data-gb-size="4.5" title="Medium brush">M</button>
+            <button type="button" class="gb-tool-btn" data-gb-size="8.5" title="Bold brush">L</button>
+          </div>
+
+          <div class="gb-tool-actions">
+            <button type="button" class="gb-tool-btn" id="gb-eraser-btn" aria-pressed="false" title="Eraser">🧹 Eraser</button>
+            <button type="button" class="gb-tool-btn" id="gb-undo-btn" title="Undo last stroke" disabled>↶ Undo</button>
+            <button type="button" class="gb-tool-btn danger" id="gb-clear-btn" title="Clear sketch">🗑 Clear</button>
+          </div>
+        </div>
+
+        <div class="gb-canvas-frame">
+          <canvas id="gb-sig-canvas" width="520" height="168" aria-label="Draw your signature or doodle"></canvas>
+          <span class="gb-canvas-placeholder" id="gb-canvas-placeholder">Draw your signature or doodle here… ✨</span>
+        </div>
       </div>
 
       <div class="gb-msg-row">
@@ -58,8 +106,7 @@ const STICKERS = ['☄️', '💙', '⭐', '🎤', '🪓', '💎', '🚩', '👑
           id="gb-msg"
           rows="2"
           maxlength="240"
-          placeholder="Drop a message, cheer for Sui-chan, or sign the wall… (max 240 chars)"
-          required
+          placeholder="Write a note, draw a signature above, or both… (max 240 chars)"
         ></textarea>
         <div class="gb-submit-col">
           <span class="gb-char" id="gb-char">0/240</span>
