@@ -10,38 +10,56 @@ difficulty: "Beginner"
 tags: ["portswigger", "web", "command-injection", "linux", "bash-cli", "sql-injection"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Today we're covering **PortSwigger Academy — Avoiding OS Command Injection in Backend Services**. Anytime a web backend shells out to utilities like `ping`, `dig`, `curl`, or `convert`, a single careless string interpolation turns a normal form field into remote code execution. Let's look at why shells break trust boundaries and how to design process invocation safely.
+Calling a system utility from a web backend feels harmless until you inspect what Python's `shell=True` or Node's `child_process.exec` actually hands to the Linux kernel: not your target binary and its arguments, but `/bin/sh -c` followed by one concatenated command string. At that moment, a single form field can rewrite the shell syntax tree inside your server's OS context.
 
 ![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## Architecture & Threat Model
+## Across the Kernel `execve` Boundary
 
-Backend services frequently need low-level system capabilities—checking stock availability via a legacy helper, inspecting DNS records, rendering PDFs, or generating thumbnails. The vulnerability arises when application code builds a single string containing user input and hands it to a shell interpreter (`/bin/sh -c` on POSIX or `cmd.exe /c` on Windows).
+When an application spawns a process, there are two fundamentally different syscall paths:
 
-When an interpreter parses that string, it doesn't know which characters came from your static template and which came from an HTTP request. Characters such as `;`, `&&`, `||`, `|`, `` ` ``, `$(...)`, `\n`, and redirections (`>`, `<`) alter the command AST directly inside the service's OS user context.
+```text
+[Shell String Invocation — DANGEROUS]
+  execve("/bin/sh", ["/bin/sh", "-c", "dig +short " + user_input], env)
+    └── /bin/sh tokenizes ; && || | `...` $(...) \n > < * ${IFS}
+        and executes arbitrary pipelines!
+
+[Direct Argument Array — SAFE BOUNDARY]
+  execve("/usr/bin/dig", ["/usr/bin/dig", "+short", "--", user_input], env)
+    └── Linux kernel passes user_input as a single opaque argv[3] pointer;
+        no shell ever parses the string.
+```
+
+In the direct `execve` path, the Linux kernel invokes the binary directly and copies `argv` pointers into the new process's memory—meaning `example.com;id` stays inside `argv[3]` as one literal hostname string with zero word splitting, glob expansion, or variable substitution. Notice also the explicit absolute path `/usr/bin/dig`: resolving bare binary names through `PATH` invites `PATH`-hijacking if any writable directory precedes system directories.
+
+Two cross-platform and environment caveats are worth calling out explicitly:
+
+- **Windows `CreateProcessW` behaves differently from POSIX `execve`:** Windows has no kernel-level `argv[]` array—`CreateProcessW` accepts one flat `lpCommandLine` string and leaves argument splitting to the child process's C runtime. Calling `cmd.exe` or `.bat`/`.cmd` shims still exposes `%VAR%` expansion and `^` escaping quirks even with `shell=False`, making native APIs and strict allowlists mandatory on Windows hosts.
+- **Environment variable injection bypasses `argv` completely:** Never populate subprocess `env` dictionaries with user-derived keys or values. Variables like `LD_PRELOAD`, `LD_LIBRARY_PATH`, `PYTHONPATH`, `PERL5OPT`, or `NODE_OPTIONS` achieve arbitrary code execution inside the child process before `main()` even reads your sanitized arguments.
 
 ---
 
-## Why Shell Evaluators & Flag Parsers Break Boundaries
+## Why Denylists and Naive `execve` Still Break
 
-Two misconceptions repeatedly show up in PortSwigger's OS command injection labs and real codebases:
+Two traps surface repeatedly in PortSwigger's OS command injection labs and real backend audits:
 
-1. **Relying on metacharacter denylists:** Blocking `;` and `&` fails immediately because shells also expand `$(cmd)`, newline separators (`%0a`), backticks, and `IFS` tricks. Even worse, blind command injection requires zero HTTP output—attackers verify execution via `sleep` timing delays or DNS lookups (`nslookup`) to an out-of-band collaborator.
-2. **Assuming `shell=False` stops all abuse:** Switching from `sh -c` to `execve` eliminates shell syntax injection, **but** if user input starts with `-` or `--`, the target binary's CLI flag parser can still treat it as an option (argument injection—for instance, passing `--checkpoint-action=exec=...` to `tar` or `-o /var/www/shell` to `curl`).
+1. **Shell metacharacter filters miss half the grammar:** Blocking `;`, `&&`, and spaces fails immediately because POSIX shells also execute command substitution (`$(id)`), backticks, URL-encoded newlines (`%0a`), `${IFS}` field-separator bypasses (`cat${IFS}/etc/passwd`), and brace expansion (`{ls,-la}`). Nor does hiding command stdout protect you—blind command injection is trivially confirmed via `sleep 10` timing deltas or out-of-band DNS lookups (`nslookup token.oast.example`).
+2. **Argument (flag) injection survives `shell=False`:** Eliminating `/bin/sh` stops shell syntax injection, **not** CLI flag parsing inside the target binary. If `user_input` begins with `-` or `--`, utilities interpret it as an option: `tar` accepts `--checkpoint-action=exec=sh`, `git` accepts `--upload-pack=...`, `find` accepts `-exec`, and `curl` accepts `-o /tmp/payload`. Without an allowlist and `--` end-of-options marker, `shell=False` can still yield file writes or code execution.
 
 ---
 
-## Concrete Reference Implementations
+## Native APIs First, Argument Arrays Second
 
-The strongest defense is **not spawning a subprocess at all**: use native standard-library APIs (`socket.getaddrinfo`, `ipaddress`, `Pillow`, `sharp`) instead of calling `dig`, `ping`, or ImageMagick. When an external binary is genuinely unavoidable, combine strict input allowlisting, `shell=False` / `execFile` argument arrays, an explicit `--` end-of-options separator, and timeouts.
+Before spawning *any* external process, check whether your language standard library or an audited in-process package already handles the task (`socket.getaddrinfo`, `ipaddress`, `dns.promises`, `Pillow`, `sharp`). Eliminating subprocesses removes both command injection and binary-runtime CVEs in one stroke.
+
+Note also why `shlex.quote()` is never an adequate primary defense: `shlex.quote()` escapes tokens strictly for POSIX `/bin/sh` using single quotes, which breaks completely on Windows `cmd.exe` (where single quotes are ordinary characters, not quoting delimiters) and still does nothing to prevent `-o` or `--exec` flag injection against the target binary. When an external binary is genuinely required, combine four controls: an anchored `^...$` allowlist regex, `shell=False` / `execFile`, an explicit `--` option terminator, and strict timeouts:
 
 ```python
-import ipaddress
 import re
 import subprocess
 
@@ -52,7 +70,7 @@ def lookup_dns_a_record(target: str) -> str:
     if not HOSTNAME_RE.fullmatch(target):
         raise ValueError("Invalid hostname format")
 
-    # Prefer direct execve (shell=False) + explicit '--' option terminator
+    # Direct execve (shell=False) + explicit '--' end-of-options marker
     proc = subprocess.run(
         ["/usr/bin/dig", "+short", "+time=2", "+tries=1", "A", "--", target],
         shell=False,
@@ -64,7 +82,7 @@ def lookup_dns_a_record(target: str) -> str:
     return proc.stdout.strip()
 ```
 
-In Node.js / TypeScript backends, avoid `child_process.exec` entirely—it always invokes `/bin/sh` under the hood. Use `execFile` with a tight allowlist, clean environment variables, and bounded output buffers:
+In Node.js and TypeScript services, ban `child_process.exec` and `execSync` completely—both invoke `/bin/sh -c` under the hood. Use `execFile` with a tight allowlist, minimal `env`, and bounded `maxBuffer`:
 
 ```typescript
 import { execFile } from "node:child_process";
@@ -93,44 +111,39 @@ export async function inspectContainerTag(tag: string): Promise<string> {
 
 ---
 
-## Verification, Syscall Auditing & CI Guardrails
+## Path Hygiene & Syscall Auditing
 
-You can verify at the kernel boundary that no shell process is ever spawned using `strace` in your local lab container:
+Even with `shell=False` and `--`, passing a user-supplied filename into tools like `convert`, `ffmpeg`, or `tar` introduces path traversal (`../../etc/cron.d/job`) or symlink overwrite bugs unless you canonicalize paths first. Always resolve the target path against a dedicated staging directory (`resolved = (BASE_DIR / filename).resolve()`) and verify `resolved.is_relative_to(BASE_DIR)` before adding it to `argv`. In multi-tenant upload directories, check `not resolved.is_symlink()` and enforce strict `maxBuffer` / stdout byte limits so neither symlink escapes nor runaway binary output can crash the worker process.
+
+In a local test container, `strace` proves at the kernel boundary that `/bin/sh` is never invoked and injected characters remain trapped inside one `argv` slot:
 
 ```bash
-# Confirm execve calls /usr/bin/dig directly with a single literal argv element, never /bin/sh
 strace -f -e trace=execve python3 -c '
 import subprocess
 subprocess.run(["/usr/bin/dig", "+short", "--", "example.com;id"], shell=False)
 '
-# Expected: execve("/usr/bin/dig", ["/usr/bin/dig", "+short", "--", "example.com;id"], ...)
+# Output shows direct binary execution, never /bin/sh:
+# execve("/usr/bin/dig", ["/usr/bin/dig", "+short", "--", "example.com;id"], ...)
 ```
 
-To prevent regressions across a large codebase, enforce static analysis in CI so dangerous shell sinks (`shell=True`, `os.system`, `child_process.exec`) fail pull requests automatically:
+Catch regressions automatically in pull requests with a Semgrep rule banning shell-invoking sinks (`shell=True`, `os.system`, `os.popen`, `child_process.exec`):
 
 ```yaml
 # .semgrep/no-shell-exec.yml
 rules:
   - id: python-subprocess-shell-true
     pattern: subprocess.$FUNC(..., shell=True, ...)
-    message: "Avoid shell=True; pass an argument list with shell=False and '--'."
+    message: "Avoid shell=True; pass an argument array with shell=False and '--'."
     languages: [python]
     severity: ERROR
 ```
 
----
+In production telemetry (via `auditd`, eBPF, or Falco), alert immediately whenever a web runtime process (`python3`, `node`, `java`, `php-fpm`) spawns `/bin/sh`, `/bin/bash`, or `/bin/dash`—in a hardened service, legitimate requests should almost never fork an interactive shell. For example, an `auditd` rule watching `execve` syscalls (`-a always,exit -F arch=b64 -S execve -F exe=/bin/sh -k web_shell_spawn`) gives blue teams high-signal alerts with almost zero noise.
 
-## Production Checklist
-
-- Replace CLI helpers with native language libraries whenever an equivalent exists (`ipaddress`, `dns.promises`, `Pillow`, `sharp`).
-- Never pass user-derived strings to `os.system`, `subprocess(..., shell=True)`, `child_process.exec`, or `sh -c`.
-- Always insert `--` before user-controlled positional arguments and validate inputs with anchored `^...$` allowlist regexes.
-- Run external helper binaries with minimal `env`, strict `timeout` caps, and an unprivileged OS user or read-only container filesystem.
+Finally, pair syscall monitoring with container-level sandboxing and negative unit tests: run unavoidable helper binaries under an unprivileged UID, strip `env` down to `{"PATH": "/usr/bin:/bin", "LC_ALL": "C"}`, enforce tight execution timeouts, mount the container root filesystem read-only (`readOnlyRootFilesystem: true`), and write `pytest` regression cases confirming that both shell metacharacters (`example.com;id`) and flag-prefixed payloads (`--help`, `-o/tmp/x`) fail validation before any subprocess ever launches.
 
 ---
 
-## Thanks for reading!
-
-Until next time — **Otsumachi!!** 💙☄️✨
+Keep your subprocesses shell-free — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/wah.gif)

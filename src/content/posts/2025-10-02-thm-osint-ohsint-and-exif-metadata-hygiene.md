@@ -11,18 +11,18 @@ tags: ["tryhackme", "forensics", "steganography", "recon"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Most people worry about what appears *inside* a photo, forgetting that every modern JPEG quietly carries dozens of structured metadata headers right beneath the surface. **TryHackMe — OhSINT** demonstrates how one seemingly harmless image file is enough to pivot across social handles, public Wi-Fi geolocation databases, and personal repositories—all completely passively.
+Cropping a whiteboard or badge out of a phone photo feels safe until you inspect the JPEG's `APP1` segment and pull out the original, uncropped preview still sitting inside `IFD1` (`ThumbnailImage`). **TryHackMe — OhSINT** starts from that exact blind spot: a single image file with zero active scanning turns into a chain of passive pivots across public handles, wireless geolocation logs, and forgotten repository metadata.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
-## Anatomy of a Passive OSINT Pivot
+## Passive Attribution From One Image Header
 
-In OhSINT, you receive nothing more than a single JPEG image. Before touching any active web endpoint, running `exiftool` exposes the hidden attribution layer baked directly into the file's EXIF/XMP blocks:
+In OhSINT, you are handed one JPEG and nothing else. Before touching a web browser, reading its structured headers with `exiftool` surfaces the author and coordinate tags embedded directly inside the file:
 
 ```bash
 $ exiftool WindowsXP_1551719014755.jpg
@@ -37,29 +37,52 @@ GPS Latitude                    : 54 deg 17' 41.27" N
 GPS Longitude                   : 2 deg 15' 1.33" W
 ```
 
-From that single output, an investigator can pivot cleanly using open-source telemetry:
+From those nine lines alone, a passive investigator pivots without sending a single packet to any target infrastructure:
 
-1. **Handle correlation:** Searching the `Copyright` string (`OWoodflint`) across public platforms surfaces matching X/Twitter posts, a public GitHub profile, and a personal blog.
-2. **Wireless geolocation pivot:** A BSSID leaked in a public post can be queried on WiGLE alongside the EXIF GPS region to resolve an approximate physical neighborhood without sending a single packet to the target.
-3. **Repository & commit history hygiene:** Old commits or static blog source files frequently retain forgotten email addresses, drafts, or API test strings long after a page is edited.
+- **Handle reuse:** Querying the `Copyright` value (`OWoodflint`) across public developer and social platforms links an X/Twitter account, a GitHub profile, and a personal static site.
+- **BSSID and wireless geolocation:** A router BSSID mentioned in a public post can be correlated on WiGLE against the approximate region from the EXIF GPS tags to narrow down a physical location passively—turning a static MAC identifier into street-level coordinates without touching any target network.
+- **Public git history:** Even when someone removes a secret or email from a live webpage, `git log -p` and commit author headers (`Author:` / `Committer:`) preserve historical addresses and drafts indefinitely unless history is rewritten and rotated.
 
----
-
-## How EXIF, XMP, and IPTC Leak Silent Identifiers
-
-Cameras, smartphones, and desktop editors attach three main metadata containers inside images (`JPEG`, `PNG`, `WebP`, `HEIC`):
-
-- **EXIF:** Hardware make/model, lens serial number, shutter settings, sub-second timestamps, timezone offsets, and precise GPS coordinates (`GPSLatitude`, `GPSLongitude`, `GPSAltitude`).
-- **XMP / IPTC:** Author/copyright strings (`Artist`, `Copyright`, `Creator`), software version (`Photoshop`, `Lightroom`), and edit history.
-- **Embedded thumbnails (`ThumbnailImage`):** Many cameras store a smaller pre-crop preview inside the EXIF header. Cropping out a whiteboard or license plate without scrubbing EXIF can leave the **uncropped original** tucked inside `ThumbnailImage`!
+Notice also why byte-pattern string scrubbers fail on metadata: XMP blocks embed arbitrary XML namespaces (`dc:creator`, `photoshop:History`), so deleting only `GPSLatitude` leaves creator strings and edit timestamps intact inside the same `APP1` packet.
 
 ---
 
-## Automating Metadata Scrubbing in Upload Pipelines
+## Container Anatomy: Where Image Formats Hide Metadata
 
-Relying on users to manually "Remove Properties and Personal Information" before uploading avatars, bug-report screenshots, or blog images fails consistently. Media-upload backends should strip all non-visual metadata server-side before writing to object storage.
+Modern image formats carry far more than raw pixel buffers. Every container defines dedicated auxiliary segments that survive casual renaming or resizing if your pipeline does not decode and re-encode pixels cleanly:
 
-For CLI workflows or static site asset pipelines, `exiftool` strips every EXIF, XMP, IPTC, and thumbnail block while preserving the ICC color profile so photos don't wash out:
+```text
+JPEG Byte Stream:
++------+----------------+----------------+------+------+-----------+------+
+| SOI  | APP1 (EXIF/XMP)| APP2 (ICC Prof)| DQT  | SOF0 | SOS + Scan| EOI  |
+| FFD8 | GPS, IFD1 Thumb| sRGB / P3      |      |      | Compressed| FFD9 |
++------+----------------+----------------+------+------+-----------+------+
+```
+
+- **JPEG (`APP1` / `APP13`):** Stores TIFF-structured EXIF directories (`IFD0`, `ExifIFD`, `GPSInfoIFD`, and `IFD1` embedded thumbnails), IPTC press tags, and XML-encoded XMP edit history (`Photoshop`, `Lightroom`, camera firmware). Smartphones encode GPS coordinates inside `GPSInfoIFD` as three unsigned `RATIONAL` pairs (degrees, minutes, seconds) alongside `GPSDateStamp`, `GPSTimeStamp`, and even `GPSImgDirection` compass bearings, while `ExifIFD` tags like `Make`, `Model`, `LensModel`, `BodySerialNumber`, and `ImageUniqueID` can link completely separate anonymous uploads back to the same physical camera.
+- **PNG (`tEXt`, `zTXt`, `iTXt`, `eXIf`):** Carries plain or zlib-compressed key-value chunks—screenshots and design exports frequently embed software names, timestamps, or build strings inside `tEXt` chunks, while newer editors write a full `eXIf` chunk.
+- **WebP / HEIC and non-raster assets:** RIFF and ISO-BMFF containers store `EXIF` and `XMP ` boxes separately from the VP8/HEVC bitstream, meaning naive JPEG-only cleaners skip them completely. The same metadata leakage applies to SVG `<metadata>` blocks and PDF `Author`/`Producer` dictionaries attached to incident reports.
+
+Where an image gets published matters just as much as how it was exported. Major social platforms typically re-encode uploads and strip `APP1` blocks on ingestion, whereas static site generators (files dropped straight into `public/` or `assets/`), self-hosted WordPress media libraries serving original attachments, and raw files committed to GitHub repositories preserve every EXIF and PNG chunk byte-for-byte.
+
+Always check whether a file hides an intact pre-crop preview inside `IFD1` before sharing screenshots or incident artifacts:
+
+```bash
+# Inspect all grouped metadata tags and extract any embedded thumbnail for audit
+$ exiftool -G1 -a -s suspect_photo.jpg
+$ exiftool -b -ThumbnailImage suspect_photo.jpg > extracted_thumb.jpg
+```
+
+---
+
+## Edge Cases in Automated Upload Sanitization
+
+Telling contributors to "strip file properties manually" fails every time under deadline pressure. Media pipelines should scrub metadata server-side before writing uploads to object storage—while avoiding two common implementation bugs:
+
+1. **Sideways portrait photos:** Phones store rotation in EXIF `Orientation` (`6` or `8`) rather than rotating raw pixels. Stripping EXIF tags before transposing pixels makes vertical images render sideways.
+2. **Washed-out colors:** Dropping `APP2` (`ICC_Profile`) along with `APP1` discards Display P3 or AdobeRGB color calibration, distorting skin tones and UI screenshots.
+
+With `exiftool` in a static site build or CLI hook, strip all tags while selectively copying `ICC_Profile` back after baking orientation:
 
 ```bash
 $ exiftool -all= -tagsFromFile @ -ICC_Profile -overwrite_original ./public/uploads/*.jpg
@@ -70,7 +93,7 @@ $ exiftool -G1 -a -s ./public/uploads/avatar.jpg
 [ICC_Profile]   ProfileDescription              : sRGB IEC61966-2.1
 ```
 
-In Python web backends (`FastAPI`/`Django`/`Flask`), never trust `PIL.Image.save()` alone without watching orientation! Smartphones record rotation in the EXIF `Orientation` tag—stripping EXIF blindly makes portrait photos render sideways. Apply `ImageOps.exif_transpose()` first, then re-encode pixel data cleanly without passing an `exif=` payload:
+In Python web backends (`FastAPI` or `Django`), apply `ImageOps.exif_transpose()` first, convert to an explicit pixel mode, and save without passing `exif=`:
 
 ```python
 from io import BytesIO
@@ -90,19 +113,22 @@ def sanitize_uploaded_image(raw_bytes: bytes, output_format: str = "JPEG") -> by
         return out.getvalue()
 ```
 
+Note that `Pillow` also drops PNG `tEXt` and `eXIf` chunks when saving without a `pnginfo=` argument, making full pixel re-encoding safer than selective tag deletion across mixed formats.
+
 ---
 
-## Public Footprint Reduction Checklist
+## Reducing Public Footprint in Engineering Workflows
 
-- **Enforce upload sanitization:** Re-encode or strip all user-uploaded `JPEG`/`PNG`/`WebP`/`HEIC` assets in CI or object-storage ingestion hooks, and add a unit test asserting zero `GPS*`, `Artist`, `Software`, or `ThumbnailImage` tags remain.
-- **Audit git author metadata:** Configure a `noreply` commit address and verify `git log --format="%ae"` before publishing public repositories or static sites.
-- **Separate personal & operational identities:** Never reuse personal handles, avatars, or device hostnames across lab accounts, public repos, and social media.
-- **Disable geotagging at the source:** Turn off **Location Tags** in mobile camera settings for work or incident-response devices so sensitive site photos never capture coordinates in the first place.
+- **Automate CI and upload gates:** Reject builds or uploads if any asset still carries `GPS*`, `Copyright`, `Artist`, `Software`, or `ThumbnailImage` tags:
 
 ```bash
-# Quick CI gate: fail build if any tracked image still contains GPS or Author EXIF tags
-exiftool -r -if '$GPSLatitude or $Copyright or $Artist' -p '$Directory/$FileName' ./public/assets/
+# Check assets recursively for leftover attribution or GPS tags
+exiftool -r -if '$GPSLatitude or $Copyright or $Artist or $ThumbnailImage' -p '$Directory/$FileName' ./public/assets/
 ```
+
+- **Audit git author metadata:** Configure a `noreply` commit address and inspect `git log --format="%ae %ce" | sort -u` before making any lab or personal repository public.
+- **Disable geotagging at capture time:** Turn off camera **Location Tags** on work phones and incident-response laptops so sensitive field photos never record coordinates in the first place.
+- **Compartmentalize operational handles:** Avoid reusing personal usernames, avatars, or workstation hostnames across training labs, public code hosts, and social profiles.
 
 ---
 

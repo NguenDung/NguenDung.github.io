@@ -11,32 +11,40 @@ tags: ["portswigger", "web", "auth-bypass", "api-security"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Halloo — **SuiiKawaii** here! ✨ Today we are covering **PortSwigger — Multi-Step Workflows: Enforcing Server-Side State Machines**. Business logic flaws rarely trigger a scanner alert because every single HTTP request looks syntactically valid—the bug lives in what happens when a client jumps straight to step 4 without completing step 3.
+In a multi-step checkout bug, the WAF logs look completely clean: valid TLS, valid session cookie, valid CSRF token, and well-formed form parameters. Yet an order still marks itself paid without ever touching the payment processor. Business logic flaws bypass signature-based defenses because every individual HTTP request is syntactically valid—the vulnerability lives in the implicit assumption that a browser will visit `/step-1`, `/step-2`, `/step-3`, and `/confirm` in the exact order rendered by the frontend UI.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
-## Architecture & Threat Model
+## Why Route-Level Authentication Misses Workflow Skipping
 
-Multi-step workflows appear everywhere: e-commerce checkout, MFA enrollment, password resets, and KYC onboarding. A common engineering mistake is modeling the workflow as a sequence of independent HTTP routes where each handler checks only user authentication (`req.session.userId`) and expects the frontend UI to guide the user in order (`step1 -> step2 -> step3 -> confirm`).
+Multi-step flows show up across e-commerce checkout, MFA enrollment, password resets, and KYC onboarding. When teams build them as independent route handlers that only verify `req.session.userId`, URL routing becomes the only state machine:
 
-From a threat-modeling perspective, URL paths and client-supplied flags (`?step=confirmed`, `paymentVerified=true`) are **completely untrusted inputs**. If the confirmation endpoint does not verify server-side that the previous step succeeded for that exact transaction, an attacker can skip payment, 2FA verification, or approval gates entirely.
+```text
+  Normal UI Path:
+    [CART_OPEN] ──(checkout)──> [PAYMENT_PENDING] ──(webhook)──> [PAYMENT_AUTHORIZED] ──(confirm)──> [CONFIRMED]
+         │                             │                                   │
+         │   ❌ Attacker jumps         │                                   │ ❌ Cart mutated after auth!
+         └─── directly to /confirm ────┼───────────────────────────────────┴──> Must reset to CART_OPEN
+```
+
+From a threat-modeling perspective, route paths, hidden `<input type="hidden" name="step" value="3">` fields, query parameters (`?paymentVerified=true`), and client-side cookies are **untrusted user inputs**. Even storing a coarse boolean like `session.mfa_passed = True` breaks down as soon as a user opens two tabs—one running a low-assurance flow and another confirming a sensitive operation—because the flag is scoped to the session rather than a specific transaction ID.
 
 ---
 
-## Failure Modes in Workflow Design
+## Three Classic Multi-Step Bypass Mechanics
 
-During PortSwigger business-logic audits, multi-step bypasses typically fall into three patterns:
+In PortSwigger's business-logic labs and real-world payment audits, sequence bugs almost always reduce to one of three flaws:
 
-1. **Missing predecessor check:** `POST /cart/order-confirmation` checks that the cart is non-empty, assumes `POST /cart/checkout` already charged the customer, and marks the order fulfilled.
-2. **Stale total / TOCTOU mutation:** Payment authorization happens at step 2 for \$10, the user adds a \$500 item in another tab, and step 3 finalizes the order without re-verifying `authorized_amount_cents == current_cart_total_cents`.
-3. **Reusable confirmation tokens:** A workflow token or MFA-verified session flag is never consumed after completion, letting a client replay step 4 repeatedly.
+1. **Missing predecessor state check:** `POST /cart/order-confirmation` checks that the cart contains at least one item, assumes `POST /cart/checkout` already charged the customer, and flips the order to confirmed.
+2. **Stale total / TOCTOU mutation between steps:** Payment authorization happens at step 2 for \$10 (`payment_intent = pi_123`). Before step 3 completes, the user opens a second tab, adds a \$500 item to the cart, and submits confirmation. Because step 3 never verifies `authorized_amount_cents == current_cart_total_cents`, the backend ships \$510 of goods for a \$10 charge.
+3. **Unconsumed confirmation or step tokens:** A one-time approval token or `verified_reset` session flag is never invalidated on transition, allowing a client to replay the final confirmation endpoint repeatedly or reuse an earlier approval for a new action.
 
-In a lab trace, the bypass is unmistakable—issuing the final confirmation request directly after adding an item succeeds without ever hitting the payment gateway:
+In a lab HTTP trace, skipping the payment step looks almost anticlimactic—the server returns `302 Found` straight from an open cart:
 
 ```http
 POST /cart/order-confirmation HTTP/1.1
@@ -52,9 +60,9 @@ Location: /cart/order-confirmation?order-confirmed=true
 
 ---
 
-## Concrete Reference Implementation: Explicit State Machine
+## Modeling Workflows as Locked Database State Machines
 
-The durable fix is to represent every workflow instance as a **server-owned finite state machine (FSM)** stored in your database, with explicit allowed transitions and invariant checks before advancing.
+The durable fix is to track every workflow instance as a **server-owned finite state machine (FSM)** inside PostgreSQL (or your primary transactional store), keyed by `order_id` or `workflow_id`. Every state transition must execute inside a row-locked transaction (`SELECT ... FOR UPDATE`) paired with an explicit transition table and an optimistic `version` column.
 
 ```python
 from enum import Enum
@@ -70,7 +78,7 @@ class OrderState(str, Enum):
 ALLOWED_TRANSITIONS: dict[OrderState, set[OrderState]] = {
     OrderState.CART_OPEN: {OrderState.PAYMENT_PENDING, OrderState.CANCELLED},
     OrderState.PAYMENT_PENDING: {OrderState.PAYMENT_AUTHORIZED, OrderState.CART_OPEN, OrderState.CANCELLED},
-    OrderState.PAYMENT_AUTHORIZED: {OrderState.CONFIRMED, OrderState.CANCELLED},
+    OrderState.PAYMENT_AUTHORIZED: {OrderState.CONFIRMED, OrderState.CART_OPEN, OrderState.CANCELLED},
     OrderState.CONFIRMED: set(),
     OrderState.CANCELLED: set(),
 }
@@ -85,10 +93,14 @@ class OrderRecord:
     state: OrderState
     cart_total_cents: int
     authorized_cents: int | None
+    payment_intent_id: str | None
     version: int
 ```
 
-Every route handler must load the order inside a database transaction (using `SELECT ... FOR UPDATE` or an optimistic `version` column), verify ownership, check the transition table, and re-verify business invariants such as authorized amount matching the cart total:
+Two rules close the cross-tab TOCTOU gap completely:
+
+1. **Reset state on upstream mutation:** Whenever `POST /cart/items` adds, removes, or changes item quantities or coupon codes, reset `state = CART_OPEN` and clear `authorized_cents = None` inside the same transaction.
+2. **Re-verify amount and transition atomically on commit:** Confirming the order checks `ALLOWED_TRANSITIONS`, verifies `authorized_cents == cart_total_cents`, and bumps `version` in the `WHERE` predicate so concurrent requests cannot double-confirm.
 
 ```python
 def confirm_order(db, user_id: str, order_id: str) -> OrderRecord:
@@ -103,11 +115,16 @@ def confirm_order(db, user_id: str, order_id: str) -> OrderRecord:
             )
 
         # Invariant: payment authorization must still cover the live cart total
-        if order.authorized_cents is None or order.authorized_cents != order.cart_total_cents:
+        if (
+            order.payment_intent_id is None
+            or order.authorized_cents is None
+            or order.authorized_cents != order.cart_total_cents
+        ):
             raise InvalidTransitionError("Authorized amount does not match cart total")
 
         updated = db.update_order_state(
             order_id=order.order_id,
+            expected_state=order.state,
             expected_version=order.version,
             new_state=OrderState.CONFIRMED,
         )
@@ -116,17 +133,43 @@ def confirm_order(db, user_id: str, order_id: str) -> OrderRecord:
         return updated
 ```
 
-Notice how `expected_version` prevents two parallel confirmation requests from both succeeding—the second update matches zero rows and fails cleanly.
+You can also backstop application logic at the schema layer with a PostgreSQL `CHECK` constraint (e.g., `CHECK (state <> 'CONFIRMED' OR authorized_cents = cart_total_cents)`) so even a future buggy route cannot commit an unpaid confirmed order.
+
+## Handling Asynchronous Webhooks and Payment Races
+
+Real checkout systems rarely transition synchronously in one browser tab. Typically, `/cart/checkout` moves an order from `CART_OPEN` to `PAYMENT_PENDING` and creates a payment intent, after which two independent actors race to advance the order:
+
+1. **The payment provider webhook (`POST /webhooks/psp`):** Delivers the authoritative signed `payment_intent.succeeded` event over a back-channel HTTP request.
+2. **The customer's browser redirect (`GET /cart/return`):** Lands back on the storefront milliseconds before—or after—the webhook arrives.
+
+If the browser return handler unconditionally promotes `PAYMENT_PENDING -> CONFIRMED` without waiting for the signed webhook (or querying the payment provider's server-to-server API), an attacker can visit `/cart/return?orderId=ord_7741` immediately after starting checkout and confirm an unpaid order. Conversely, if the webhook arrives *first* and transitions the order to `PAYMENT_AUTHORIZED`, the customer's return handler must treat `PAYMENT_AUTHORIZED -> CONFIRMED` as idempotent rather than throwing a spurious error when the page refreshes. Making every transition guard check `(expected_state, expected_version)` and verifying HMAC-SHA256 webhook signatures before entering `PAYMENT_AUTHORIZED` keeps both paths deterministic regardless of arrival order.
+
+What about abandoned checkouts? Orders stuck in `PAYMENT_PENDING` for longer than the payment intent TTL (for example, 15 minutes) should expire cleanly via a background sweeper (`PAYMENT_PENDING -> CANCELLED` or back to `CART_OPEN`) so stale inventory locks and half-authorized totals do not linger across sessions.
 
 ---
 
-## Automated Verification & Telemetry
+## Probing Out-of-Order Steps and Emitting High-Signal Telemetry
 
-Unit and integration tests should explicitly attempt out-of-order jumps (`CART_OPEN -> CONFIRMED`) and amount mismatches, asserting HTTP `409 Conflict` and structured security telemetry:
+During staging verification, test both automated negative transitions in `pytest` and live HTTP step-skipping via `curl` against a fresh order ID:
+
+```bash
+# Probe whether /cart/order-confirmation accepts an order still in CART_OPEN
+curl -i -s -X POST "https://lab-shop.internal/cart/order-confirmation" \
+  -H "Cookie: session=lab_session_4410" \
+  -H "Content-Type: application/json" \
+  -d '{"order_id":"ord_7741"}' \
+  | grep -iE "^(HTTP/|location:|content-type:)"
+```
+
+In your test suite, assert HTTP `409 Conflict` and verify the database row remained untouched:
 
 ```python
 def test_cannot_skip_payment_step(client, db, user_session):
-    order = db.create_order(user_id=user_session.user_id, state=OrderState.CART_OPEN, total=5000)
+    order = db.create_order(
+        user_id=user_session.user_id,
+        state=OrderState.CART_OPEN,
+        cart_total_cents=5000,
+    )
 
     resp = client.post(
         "/cart/order-confirmation",
@@ -138,16 +181,18 @@ def test_cannot_skip_payment_step(client, db, user_session):
     assert db.get_order(order.order_id).state == OrderState.CART_OPEN
 ```
 
-Log every `InvalidTransitionError` with `user_id`, `order_id`, `current_state`, and `attempted_target_state`. Unlike noisy 404 scans, repeated illegal state jumps from the same session are high-signal indicators of active workflow tampering.
+From a detection standpoint, business-logic probing produces extraordinarily clean signals compared to noisy scanner traffic. Emit a structured security event whenever `InvalidTransitionError` fires—capturing `user_id`, `order_id`, `current_state`, `attempted_state`, `cart_total_cents`, and `authorized_cents`. Normal UI users rarely transition directly from `CART_OPEN` to `CONFIRMED`, so even two or three illegal jumps from one account or IP within a short window warrant an alert or step-up challenge.
+
+You can also validate SQL-level invariants directly in staging with `psql` by attempting a manual update that bypasses `PAYMENT_AUTHORIZED`, confirming the schema `CHECK` constraint rejects any out-of-band bug before an application deploy ever reaches production. Equally important, keep workflow transition logs immutable and correlated via a shared `request_id` across API gateway, checkout service, and webhook worker logs so incident responders can reconstruct the exact timeline of any tampering attempt.
 
 ---
 
 ## Production Checklist
 
-- **Single source of truth:** Track workflow state in server-side persistence keyed by `workflow_id` or `order_id`, never in hidden form inputs, query strings, or unverified cookies.
-- **Explicit transition map:** Enforce `ALLOWED_TRANSITIONS[current_state]` in a shared domain service rather than ad-hoc `if` statements across controllers.
-- **Lock or version-check transitions:** Use `SELECT ... FOR UPDATE` or optimistic `version` predicates so concurrent requests cannot double-consume a step.
-- **Re-validate invariants at commit:** Recompute prices, discounts, and authorized totals on the final transition, and invalidate workflow tokens immediately once terminal state is reached.
+- **Key state by transaction ID, not session booleans:** Bind workflow progression to a server-stored `order_id` or `workflow_id`, never hidden form fields, query parameters, or broad `session.verified` flags.
+- **Enforce an explicit transition table:** Centralize `ALLOWED_TRANSITIONS[current_state]` in a domain service instead of duplicating ad-hoc `if` checks across controllers.
+- **Invalidate prior approvals on cart/payload edits:** Any mutation to cart items, shipping tier, or discount codes must revert `PAYMENT_AUTHORIZED` back to `CART_OPEN`.
+- **Add database-level invariants:** Pair `SELECT ... FOR UPDATE` and optimistic `version` checks with a SQL `CHECK` constraint guaranteeing terminal states cannot be reached without matching payment authorization.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

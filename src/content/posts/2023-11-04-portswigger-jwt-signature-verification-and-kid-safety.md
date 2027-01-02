@@ -10,92 +10,103 @@ difficulty: "Intermediate"
 tags: ["portswigger", "web", "jwt", "auth-bypass", "crypto", "sql-injection"]
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Konmachi — **SuiiKawaii** here! 💙✨ Today we're diving into **PortSwigger Academy — JWT Signature Verification & Key Management**. JSON Web Tokens look deceptively simple—three Base64URL segments separated by dots—yet trusting the unauthenticated header segment during verification is one of the most reliable ways authentication systems break in production. Let's trace the exact failure modes and build a strictly pinned verifier.
+A signed JSON Web Token (JWS) carries a subtle architectural contradiction: it is self-describing. Before an API gateway can verify the third segment (`signature`), it has to Base64URL-decode the first segment (`header`)—an unauthenticated JSON blob controlled entirely by the client. When a verifier lets fields inside that untrusted header (`alg`, `jwk`, `jku`, or `kid`) dictate *how* and *with which key* the signature gets checked, attackers gain control over verification logic before a single cryptographic comparison executes.
 
 ![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
-## Architecture & Trust Boundaries in Stateless JWT Auth
+## Anatomy of a JWS & The Unauthenticated Header Paradox
 
-A signed JWS (`header.payload.signature`) is self-describing: the `header` JSON claims *which* algorithm (`alg`) and *which* key (`kid`, `jwk`, `jku`) produced the signature. The fundamental design rule is simple: **nothing inside the unverified token header is trustworthy until after the signature passes verification against server-chosen policy.**
+A compact JWS has the exact wire structure `BASE64URL(UTF8(header)) || '.' || BASE64URL(payload) || '.' || BASE64URL(signature)`. Notice that Base64URL (RFC 4648 §5) replaces `+` and `/` with `-` and `_` and strips trailing `=` padding. The signature covers the exact ASCII bytes of `header.payload`—meaning the header itself is *signed*, but only *after* verification passes.
 
-Whenever an application reads `header.alg`, `header.jwk`, `header.jku`, or `header.kid` first and lets those fields drive verification behavior, an attacker controls the verifier's control flow before any cryptography checks run.
-
-```json
-// Legitimate RS256 token header
-{ "alg": "RS256", "typ": "JWT", "kid": "auth-2023-11" }
-
-// Attack pattern A: Signature stripping via alg:none
-{ "alg": "none", "typ": "JWT" }
-
-// Attack pattern B: Embedded self-signed public key
-{
-  "alg": "RS256",
-  "jwk": { "kty": "RSA", "kid": "forged", "n": "0vx7agoebGcQ...", "e": "AQAB" }
-}
-
-// Attack pattern C: Path traversal / SQLi inside kid key lookup
-{ "alg": "HS256", "kid": "../../../../dev/null" }
+```text
+  Incoming Bearer / Cookie JWT:  <header_b64>.<payload_b64>.<sig_b64>
+                                       │
+        ┌──────────────────────────────┴───────────────────────────────┐
+        ▼ (UNSAFE: header drives policy)                               ▼ (SAFE: server pins policy)
+   Read header.alg / jwk / jku / kid                            1. Enforce 3-part format & max size
+        │                                                       2. Pin allowed alg list (e.g. ["RS256"])
+        ├─▶ alg="none" -> skip sig check!                       3. Ignore inline jwk & external jku
+        ├─▶ alg="HS256" -> feed RSA pubkey as HMAC key!         4. Lookup kid in pinned JWKS / Map only
+        └─▶ kid="../../dev/null" -> empty key ""                5. Verify signature -> validate iss/aud/exp
 ```
+
+The core invariant is straightforward: **never trust anything in the decoded header until the signature passes verification against server-chosen policy.**
 
 ---
 
-## Failure Mode 1: Unverified Signatures & alg:none Acceptance
+## Signature Stripping & Case-Insensitive `alg:none` Bugs
 
-Two closely related implementation bugs bypass signature checks entirely:
+Two distinct mistakes neutralize signature checking altogether:
 
-1. Calling a decoding helper (`jwt.decode()`) instead of a cryptographic verification method (`jwt.verify()`), which parses claims without checking the third segment at all.
-2. Leaving `alg: "none"` enabled in a library that treats an empty signature (`header.payload.`) as valid when `header.alg` equals `"none"`, `"None"`, or `"NONE"`.
+1. **Calling decode instead of verify:** Helpers like `jwt.decode()` parse Base64URL JSON for logging or routing without checking the third segment at all. If an endpoint reads claims from a decoded token prior to middleware verification—or forgets to call `verify()` on an internal microservice—an attacker simply edits `sub` or `role` directly.
+2. **Permitting `alg: "none"`:** RFC 7519 defines the `"none"` algorithm for unsecured JWTs (`header.payload.`). Older libraries or permissive configurations accept empty signatures whenever `header.alg` equals `"none"`, and naive string checks (`if (alg === 'none') throw`) fail when an attacker sends `"None"`, `"NONE"`, or `"nOnE"` before a case-insensitive switch dispatches to the unsecured handler.
 
 ```http
 GET /admin/users HTTP/1.1
 Host: lab.local
 Cookie: session=eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJhZG1pbiIsInJvbGUiOiJhZG1pbmlzdHJhdG9yIn0.
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{"status": "ok", "users": ["alice", "carlos", "wiener"]}
 ```
 
-If an API responds `200 OK` when the signature segment is emptied and `alg` is swapped to `none`, the backend isn't enforcing an algorithm allowlist at the verification boundary.
+If stripping the third segment while keeping the trailing dot yields `200 OK`, the backend is not enforcing a strict server-side algorithm allowlist.
 
 ---
 
-## Failure Mode 2: HS256 / RS256 Algorithm Confusion
+## RS256-to-HS256 Algorithm Confusion Under the Hood
 
-Algorithm confusion arises when a server exposes its RSA public key (via `/jwks.json` or an embedded certificate) and passes that same `publicKey` blob into a generic `verify(token, key)` function without pinning `algorithms: ['RS256']`.
+Algorithm confusion exploits polymorphic `verify(token, key)` APIs that infer the cryptographic primitive from `header.alg` instead of the server's key type:
 
-- **Intended `RS256` flow:** Private key signs, public key verifies using asymmetric RSA-PKCS1-v1_5 + SHA-256.
-- **Confused `HS256` flow:** If the token header says `"alg": "HS256"` and the library isn't constrained, it treats the server's *public* PEM/JWK bytes as a symmetric HMAC-SHA256 shared secret. Because the public key is public by definition, anyone can compute a valid HMAC tag over forged claims using the server's own public key!
+- **Intended `RS256` (RSASSA-PKCS1-v1_5 with SHA-256):** The identity provider signs with private exponent `d` and modulus `n`. The verifier checks `s^e mod n` against the PKCS#1 v1.5 `EMSA-PKCS1-v1_5` padded ASN.1 `DigestInfo` structure containing `SHA256(header.payload)` using the public key `(e, n)`.
+- **Confused `HS256` (HMAC-SHA256):** HMAC computes `SHA256((K' ^ opad) || SHA256((K' ^ ipad) || message))` using a single symmetric secret `K`. If the server passes its exported RSA public key (from `/jwks.json` or an X.509 certificate) as the `key` argument to an unconstrained `verify()` call, switching `header.alg` to `"HS256"` makes the library feed the literal *public key bytes* as `K`!
 
----
-
-## Failure Mode 3: Untrusted jwk, jku, and kid Header Injection
-
-Even when `algorithms` is pinned to `['RS256']`, letting the token dictate *which* key verifies it breaks the trust model:
-
-- **`jwk` / `jku` headers:** If a verifier honors an inline `jwk` or fetches a remote `jku` URL without pinning it to an exact, server-configured JWKS origin, an attacker can sign a forged token with their own RSA keypair and attach the matching public key right inside the header.
-- **`kid` header injection:** Some custom verifiers build a file path or SQL query from `header.kid`—for example `fs.readFileSync('/keys/' + header.kid)` or `SELECT secret FROM keys WHERE kid = '${kid}'`. In the filesystem case, pointing `kid` at `../../../../dev/null` yields an empty byte string as the HMAC secret, letting an attacker sign arbitrary `HS256` tokens with `""`. In the SQL case, a `UNION SELECT` inside `kid` can return a known string as the verification secret.
+A subtle real-world detail often trips up both defenders and lab solvers: **the attacker's HMAC secret must match the exact byte encoding the server feeds into HMAC**—for example, SPKI PEM (`-----BEGIN PUBLIC KEY-----...`) with `\n` vs `\r\n` line endings, PKCS#1 PEM (`-----BEGIN RSA PUBLIC KEY-----`), or raw DER bytes. Even if the server doesn't expose `/jwks.json`, an attacker can sometimes recover the RSA modulus `n` mathematically from two existing `RS256` tokens using `RS256` signature GCD tricks, reconstruct the PEM, and forge `HS256` tokens. Pinning `algorithms: ['RS256']` (or `['EdDSA']`) completely closes this class of bugs because symmetric and asymmetric key types never share a verification path.
 
 ---
 
-## Reference Verification Pipeline & Key Rotation Checklist
+## Key Injection via `jwk`, `jku`, and `kid` Lookup Sinks
 
-The cleanest mitigation is separating **key resolution** from **token parsing** and pinning every cryptographic invariant on the server:
+Even with `algorithms` locked to `['RS256']`, letting the token dictate which key verifies it breaks the trust boundary:
+
+- **Inline `jwk` embedding:** If a verifier trusts `header.jwk`, an attacker generates a fresh RSA-2048 keypair locally, signs `{"sub":"administrator"}` with their private key, and embeds their matching public `(n, e)` components right inside `header.jwk`.
+- **Untrusted `jku` fetching:** Fetching a remote JWKS URL from `header.jku` without pinning the exact origin invites both forged-key injection and Server-Side Request Forgery (SSRF). Naive allowlists like `url.startsWith("https://auth.example.com")` still break if an open redirect or CRLF/header-injection bug on `auth.example.com` reflects attacker JSON.
+- **`kid` filesystem and SQL injection:** Custom verifiers frequently resolve `header.kid` dynamically, such as `readFile('/keys/' + kid)` or `SELECT key FROM signing_keys WHERE kid = '${kid}'`. On Linux, traversing `kid` to `../../../../dev/null` returns `0` bytes—allowing an attacker to sign any `HS256` token using an empty byte string `b""` as the HMAC secret. In SQL-backed key stores, `kid: "' UNION SELECT 'deadbeef' -- "` forces the query to return `'deadbeef'` as the verification secret.
+
+---
+
+## Inspecting & Hardening the Verifier
+
+You can inspect an arbitrary JWT's header and payload safely from the shell without trusting its claims, and verify how a JWKS endpoint formats its public keys:
+
+```bash
+# Decode header and payload segments locally with Python base64url (handles missing '=' padding)
+python3 -c '
+import base64, json, sys
+h, p, _ = sys.argv[1].split(".")
+dec = lambda s: json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))
+print("HEADER:", json.dumps(dec(h), indent=2))
+print("PAYLOAD:", json.dumps(dec(p), indent=2))
+' "$TOKEN"
+
+# Inspect a server X.509 / SPKI public key format via OpenSSL
+openssl pkey -pubin -in server-spki.pem -text -noout
+```
+
+In production TypeScript services, use a library such as `jose` that separates key discovery from header parsing and pins every cryptographic invariant explicitly:
 
 ```typescript
 import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
 
-// 1. Pin JWKS to an exact internal/trusted HTTPS origin (never read jku from tokens)
-const JWKS = createRemoteJWKSet(new URL('https://auth.internal.example.com/.well-known/jwks.json'));
+// 1. Pin JWKS to an exact internal HTTPS origin; ignore inline jwk and external jku headers
+const JWKS = createRemoteJWKSet(
+  new URL('https://auth.internal.example.com/.well-known/jwks.json')
+);
 
-// 2. For local symmetric/static keys, resolve kid via a strict in-memory Map (never filesystem/SQL)
-const LOCAL_KEYS = new Map<string, Uint8Array>();
+// 2. If verifying local symmetric keys, resolve kid strictly from a preloaded Map
+const SYMMETRIC_KEYS = new Map<string, Uint8Array>();
 
 export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   if (!token || token.split('.').length !== 3) {
@@ -103,42 +114,25 @@ export async function verifyAccessToken(token: string): Promise<JWTPayload> {
   }
 
   const { payload, protectedHeader } = await jwtVerify(token, JWKS, {
-    algorithms: ['EdDSA', 'RS256'], // Never mix symmetric (HS*) and asymmetric algorithms
+    algorithms: ['EdDSA', 'RS256'], // Never mix HS* and RS*/EdDSA in one verifier
     issuer: 'https://auth.internal.example.com',
     audience: 'api.example.com',
     clockTolerance: '15s',
   });
 
-  if (!protectedHeader.kid) {
-    throw new Error('Missing key identifier');
+  if (!protectedHeader.kid || !/^[A-Za-z0-9_-]{1,64}$/.test(protectedHeader.kid)) {
+    throw new Error('Invalid or missing key identifier');
   }
   return payload;
 }
 ```
 
-Notice how `jose`'s `jwtVerify` ignores inline `jwk` and `jku` headers by default, refuses `alg: "none"`, enforces the explicit `algorithms` array, and verifies `iss`, `aud`, and `exp` automatically.
-
-### Automated Verification Output
-
-Always maintain negative regression tests covering every JWT bypass vector so a library upgrade or refactor never reintroduces header trust bugs:
-
-```bash
-$ npx vitest run tests/jwt-verifier.test.ts
- ✓ rejects alg:none tokens with empty signature (3ms)
- ✓ rejects HS256 token signed with server RSA public key (2ms)
- ✓ ignores embedded jwk header and rejects untrusted signature (2ms)
- ✓ rejects path-traversal kid values outside key allowlist (1ms)
- ✓ accepts valid RS256 token from pinned JWKS endpoint (4ms)
-
-Test Files  1 passed (1)
-     Tests  5 passed (5)
-```
-
-### Hardening Checklist
-- **Pin allowed algorithms explicitly:** Keep `HS*` and `RS*`/`EdDSA` strictly separated; never share one `verify()` call across symmetric and asymmetric keys.
-- **Ignore untrusted `jwk` and `jku`:** Resolve verification keys exclusively from server-pinned JWKS URLs or static key stores.
-- **Treat `kid` as an opaque map key:** Validate `kid` against `[A-Za-z0-9_-]{1,64}` and look it up in an in-memory map or parameterized query—never concatenate it into paths or SQL.
-- **Enforce `exp`, `iss`, and `aud`:** Pair short token lifetimes (5–15 minutes) with explicit issuer and audience validation.
+### Hardening & Detection Checklist
+- **Enforce strict algorithm pinning:** Never combine `HS*` and `RS*`/`EdDSA` in the same `algorithms` array, and reject `"none"` case-insensitively before key lookup.
+- **Ignore untrusted `jwk` and `jku`:** Resolve verification keys exclusively from server-configured JWKS URLs or an in-memory key map keyed by `kid`. During zero-downtime key rotation, publish both old and new public keys in your pinned `/.well-known/jwks.json` endpoint—each tagged with a distinct `kid` (such as an RFC 7638 JWK thumbprint)—and keep the prior key active only for one token lifetime rather than ever accepting inline keys from tokens.
+- **Sanitize `kid` as an opaque identifier:** Match `kid` against `^[A-Za-z0-9_-]{1,64}$` and query via an in-memory `Map` or parameterized SQL—never build file paths or interpolated queries from it.
+- **Monitor authentication anomalies:** Log and alert on spikes in JWT rejections carrying `alg=none`, `jwk`/`jku` headers, or unrecognized `kid` values; they are reliable fingerprints of automated JWT fuzzers like `jwt_tool`.
+- **Validate temporal and scope claims:** Always enforce `exp`, `nbf`, `iss`, and `aud`, keeping access token lifetimes short (5–15 minutes).
 
 ---
 

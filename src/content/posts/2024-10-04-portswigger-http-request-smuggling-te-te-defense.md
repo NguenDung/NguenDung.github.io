@@ -11,30 +11,44 @@ tags: ["portswigger", "web", "request-smuggling", "http"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
-Konnichiwa — **SuiiKawaii** here! 💙☄️ HTTP/1.1 connection reuse is one of those deceptively simple optimizations that turns into a multi-tenant nightmare the moment two proxies disagree on where one message ends and the next begins. Today we're diving into **Request Smuggling (CL.TE / TE.CL / TE.TE)** from the PortSwigger Web Security curriculum and walking through how to harden reverse proxies so ambiguous framing never leaves the edge.
+Open `tshark` on an upstream keep-alive pool during a framing desync and you will see something deeply unsettling: a legitimate user's `GET /me` hits the wire cleanly, yet the application server responds to `POST /internal/debug`—a request that never appeared in the edge access log for that TCP stream. HTTP/1.1 connection reuse is supposed to save TLS handshakes and socket churn, but the moment two hops disagree on where one message ends and the next begins, a shared upstream socket becomes a cross-tenant blender.
 
 ![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
-## Why Front-End and Back-End Parsers Disagree
+## The Shared Keep-Alive Socket Problem
 
-HTTP/1.1 allows two mutually incompatible ways to delimit a request body: `Content-Length` (byte count) and `Transfer-Encoding: chunked` (hex-length-prefixed frames terminated by `0\r\n\r\n`). Under **RFC 9112 §6.3**, if both headers appear in the same message, `Transfer-Encoding` overrides `Content-Length`, and intermediaries are strongly advised to reject the request with `400 Bad Request` rather than forward it upstream.
+HTTP/1.1 is strictly sequential on a single TCP connection, and it gives senders two incompatible ways to declare message length: `Content-Length` (exact byte count) and `Transfer-Encoding: chunked` (hexadecimal chunk sizes terminated by `0\r\n\r\n`). Under **RFC 9112 §6.3**, if both headers appear in the same request, `Transfer-Encoding` overrides `Content-Length`, and intermediaries are advised to reject the message with `400 Bad Request` rather than guess.
 
-Desynchronization happens when an edge reverse proxy and an upstream application server apply different precedence rules or tolerate malformed header syntax:
+In practice, reverse proxies and origin servers often ship with subtle parser discrepancies:
 
-- **CL.TE:** The front-end honors `Content-Length`, while the back-end parses `Transfer-Encoding: chunked`. Everything past the back-end's `0\r\n\r\n` terminator stays buffered on the shared upstream TCP socket and prepends the next user's request.
-- **TE.CL:** The front-end reads chunked frames, while the back-end trusts `Content-Length`. Any trailing bytes inside the last chunk spill over into the next pipeline slot.
-- **TE.TE (Obfuscated `Transfer-Encoding`):** Both hops ostensibly support `Transfer-Encoding`, yet one parser ignores a mutated header—such as trailing whitespace, non-standard capitalization, line-folding, or a second `Transfer-Encoding` header—and falls back to `Content-Length`.
+```text
+Client A (malformed) ──▶ [ Edge Proxy ] ═══ shared keep-alive TCP ═══▶ [ Origin Server ]
+                            reads CL=4                                    reads TE: chunked
+                            forwards 4B +                                 stops at 0\r\n\r\n;
+                            trailing bytes                                leaves remainder
+                                                                          buffered in recv()
+                                                                                │
+Client B (innocent)  ──▶ [ Edge Proxy ] ═══ same upstream socket ═══════════════▼
+                            forwards GET /me ──▶ Origin prepends buffered bytes to Client B!
+```
+
+Three classic desynchronization patterns emerge from that parser split:
+
+- **CL.TE:** The edge honors `Content-Length` while the origin parses `Transfer-Encoding: chunked`. Any bytes after the origin's `0\r\n\r\n` terminator remain unread in the kernel socket buffer and become the prefix of the next caller's request.
+- **TE.CL:** The edge reads chunked frames while the origin trusts `Content-Length`. If the declared `Content-Length` stops short of the full chunked body, the trailing bytes inside the final chunk spill onto the pipeline for the next request.
+- **TE.TE (Obfuscated `Transfer-Encoding`):** Both hops implement `Transfer-Encoding`, yet one hop fails to recognize a mutated header—trailing whitespace, non-standard casing, line folding (`obs-fold`), duplicate headers, or comma-separated tokens—and quietly falls back to `Content-Length`.
+- **H2.CL and H2.TE Downgrades:** Even when clients speak HTTP/2 to the CDN, edges that translate HTTP/2 to HTTP/1.1 upstream can introduce smuggling if they copy a malformed HTTP/2 `content-length` header verbatim or fail to strip injected `Transfer-Encoding` headers during protocol downgrade.
 
 ---
 
-## Anatomizing a TE.TE Desynchronization Probe
+## Dissecting Obfuscated Transfer-Encoding and Timing Probes
 
-Consider an upstream test rig where the edge proxy performs case-sensitive substring matching on `"chunked"`, whereas the origin server splits comma-separated tokens or takes the first header value. A malformed lab probe looks like this:
+Consider a staging setup where the edge proxy checks `Transfer-Encoding` with a naive exact or substring check, while the upstream application server takes the last header value or rejects duplicates inconsistently. An adversarial TE.TE probe looks like this on the wire:
 
 ```http
 POST /health HTTP/1.1
@@ -55,19 +69,22 @@ probe=desync
 
 ```
 
-In this **TE.TE** mismatch:
-1. If the edge proxy picks the second `Transfer-Encoding: identity` (or ignores `Transfer-Encoding` because of duplicate headers) and switches to `Content-Length: 4`, it only forwards `5e\r\n`—leaving the embedded `POST /internal/debug` request truncated—or conversely, if the edge sees `chunked` while the origin falls back to `Content-Length: 4` (`5e\r\n`), the remaining bytes (`POST /internal/debug...`) sit unread on the keep-alive socket.
-2. When a legitimate visitor's request arrives immediately afterward over the same pooled backend connection, the origin glues the visitor's headers onto the smuggled prefix.
+Trace the byte stream hop by hop:
+1. Suppose the edge proxy sees `Transfer-Encoding: chunked` on the first header line, reads until `0\r\n\r\n`, and forwards the whole block upstream over a pooled HTTP/1.1 socket.
+2. The origin processes the duplicate `Transfer-Encoding: identity`, treats `chunked` as inactive, and falls back to `Content-Length: 4`. It consumes only `5e\r\n` (4 bytes) as the body of `POST /health` and leaves `POST /internal/debug HTTP/1.1...` sitting unread on the connection.
+3. The very next visitor assigned to that idle keep-alive socket sends `GET /account/summary HTTP/1.1`, and the origin parses their cookies and headers as part of the smuggled `POST /internal/debug` body.
 
-In authorized lab audits, defenders detect framing drift safely via timing checks (sending an incomplete chunk with mismatched `Content-Length` and observing whether the origin stalls waiting for missing bytes) rather than poisoning live traffic.
+Note the extra blank lines after `0`: in chunked encoding, a terminal chunk is `0\r\n\r\n`. If `Content-Length` is wrong by even a single `\r\n`, the backend either stalls waiting for body bytes or throws a parse error on the next request.
+
+During authorized assessments, you never test this by poisoning live traffic. Instead, use **differential timing probes**: send an intentionally incomplete chunk (`1\r\nZ\r\nQ`) paired with a small `Content-Length`. If the edge uses `Content-Length` and forwards the whole thing while the origin waits forever for a terminating `0\r\n\r\n`, the socket times out after the origin's read timeout—confirming `CL.TE` without corrupting another user's session.
 
 ---
 
-## Edge Hardening: Rejecting Ambiguity Before Forwarding
+## Hardening the Edge: Nginx, HAProxy, and HTTP/2 Upgrades
 
-Patching individual header quirks (`xchunked`, tab-separated colons, obs-fold) with regex blocklists is a losing game. Instead, enforce strict RFC 9112 framing at the edge and speak **HTTP/2** end-to-end wherever upstream supports it, since HTTP/2 replaces text framing with binary `DATA` frames.
+Chasing individual header obfuscations (`xchunked`, `Transfer-Encoding:\tchunked`, `Transfer-Encoding : chunked`, `obs-fold`) with regex blocklists fails because HTTP parsers have decades of edge-case quirks. The durable fix has two parts: speak **HTTP/2 end-to-end** to upstream services whenever possible (binary `DATA` frames eliminate text-based length ambiguity), and enforce strict RFC 9112 rejection at every HTTP/1.1 boundary.
 
-For edges that must terminate HTTP/1.1, **HAProxy** (`option http-buffer-request` + strict HTTP parsing) and **Nginx** provide strong defaults when configured explicitly without permissive workarounds:
+In **Nginx**, harden invalid header handling and explicitly reject requests carrying both `Content-Length` and `Transfer-Encoding` before `proxy_pass`:
 
 ```nginx
 # /etc/nginx/conf.d/smuggling-hardening.conf
@@ -75,23 +92,23 @@ server {
     listen 443 ssl http2;
     server_name app.example.internal;
 
-    # Reject obs-fold, underscores, and malformed header syntax early
+    # Reject obs-fold, underscores, and malformed header names early
     ignore_invalid_headers on;
     underscores_in_headers off;
 
-    # Prefer HTTP/2 or strict HTTP/1.1 framing to upstream
     location / {
         proxy_http_version 1.1;
         proxy_set_header Connection "";
 
-        # Strip or reject requests carrying both framing headers
+        # Reject requests carrying both framing headers at the edge
+        set $framing_flags "";
         if ($http_transfer_encoding != "") {
-            set $has_te 1;
+            set $framing_flags "TE";
         }
         if ($http_content_length != "") {
-            set $has_cl 1;
+            set $framing_flags "${framing_flags}+CL";
         }
-        if ($has_te$has_cl = "11") {
+        if ($framing_flags = "TE+CL") {
             return 400;
         }
 
@@ -100,14 +117,14 @@ server {
 }
 ```
 
-When using **HAProxy 2.4+** (which uses the strict HTX internal representation by default), verify you have **not** enabled `option accept-invalid-http-request`, and pair it with an explicit ACL dropping duplicate or non-canonical `Transfer-Encoding` headers:
+Wait—notice one subtle Nginx detail: Nginx normalizes certain duplicate headers internally before `$http_*` variables are evaluated, and `ignore_invalid_headers on` drops headers containing invalid characters rather than returning `400` in every situation. If you run **HAProxy 2.4+** at the front tier, its strict HTX representation already rejects ambiguous `Content-Length` / `Transfer-Encoding` combinations by default unless someone turned on `option accept-invalid-http-request` during a legacy migration. Lock that down explicitly and require canonical `chunked`:
 
 ```haproxy
 frontend https_in
     bind :443 ssl crt /etc/ssl/private/edge.pem alpn h2,http/1.1
     mode http
 
-    # Deny dual CL+TE or duplicate Transfer-Encoding headers at the edge
+    # Deny dual CL+TE, duplicate framing headers, or non-canonical TE tokens
     acl has_cl req.hdr_cnt(Content-Length) ge 1
     acl multi_cl req.hdr_cnt(Content-Length) gt 1
     acl has_te req.hdr_cnt(Transfer-Encoding) ge 1
@@ -119,13 +136,18 @@ frontend https_in
     http-request deny deny_status 400 if has_te !valid_te
 ```
 
-Notice how `valid_te` insists on the exact lowercase token `chunked` rather than substring matching, closing off `Transfer-Encoding: xchunked`, `chunked, identity`, and whitespace-padded variants in one rule.
+Also audit application runtimes behind the proxy. In **Node.js**, never pass `--insecure-http-parser` in production systemd units or Docker entrypoints; it disables llhttp's strict `CL+TE` and whitespace checks. In **Envoy** or AWS ALB/CloudFront edges terminating HTTP/2 and downgrading to HTTP/1.1, verify `h2` header validation rejects uppercase header names, embedded `\r\n`, and mismatched `:authority` / `Host` values before re-serializing upstream.
+
+Two subtler HTTP/1.1 edge cases deserve attention during architecture reviews:
+
+- **Hop-by-hop `Connection` header abuse:** Under RFC 9110 §7.6.1, any header name listed inside `Connection:` must be stripped by intermediaries before forwarding. Misconfigured proxies that strip `Transfer-Encoding` or `Content-Length` if a client includes `Connection: Transfer-Encoding` (or `Connection: Content-Length`) can manufacture a desync on demand against an otherwise compliant backend. Reject requests that list framing headers inside `Connection`.
+- **`GET` / `HEAD` bodies and response-queue poisoning:** Even read-only `GET` requests carrying a non-zero `Content-Length` or `Transfer-Encoding: chunked` should be rejected (`400`) unless an API explicitly requires them. Leftover bytes from a smuggled request can otherwise desynchronize *responses* on the upstream pool—causing User B to receive User A's authenticated JSON payload (**response queue poisoning**).
 
 ---
 
-## Automated Framing Regression Suite
+## Verification With Raw Sockets and Packet Capture
 
-Every proxy upgrade or CDN rule change should pass a raw-TCP framing suite in CI so parser regressions cannot slip back into production. Below is a compact Python verification script that opens raw sockets against a staging endpoint and asserts `400 Bad Request` across CL+TE, duplicate TE, and obfuscated TE cases:
+High-level HTTP clients like `curl` (by default) and Python's `requests` sanitize headers or recompute `Content-Length` before touching the socket, which hides smuggling regressions. Always test staging proxies with raw TCP sockets or `openssl s_client` in CI:
 
 ```python
 import socket
@@ -137,7 +159,7 @@ CASES = {
     ),
     "duplicate_te": (
         b"POST / HTTP/1.1\r\nHost: localhost\r\n"
-        b"Transfer-Encoding: chunked\r\nTransfer-Encoding: cow\r\n\r\n0\r\n\r\n"
+        b"Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n0\r\n\r\n"
     ),
     "space_before_colon": (
         b"POST / HTTP/1.1\r\nHost: localhost\r\n"
@@ -146,6 +168,10 @@ CASES = {
     "tab_obfuscated_te": (
         b"POST / HTTP/1.1\r\nHost: localhost\r\n"
         b"Transfer-Encoding:\tchunked\r\n\r\n0\r\n\r\n"
+    ),
+    "xchunked_token": (
+        b"POST / HTTP/1.1\r\nHost: localhost\r\n"
+        b"Transfer-Encoding: xchunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n"
     ),
 }
 
@@ -161,23 +187,31 @@ if __name__ == "__main__":
     check_edge("127.0.0.1", 8080)
 ```
 
-Expected output against a properly hardened staging proxy:
+When debugging a suspected discrepancy between the edge and origin in a test environment, capture the upstream loopback or pod interface directly to verify what actually crossed the second hop:
+
+```bash
+# Inspect upstream HTTP/1.1 framing headers and pipelined requests on port 8080
+sudo tshark -i lo -f "tcp port 8080" -Y "http.request" \
+  -T fields -e frame.number -e tcp.stream -e http.request.method -e http.request.uri -e http.content_length -e http.transfer_encoding
+```
+
+Healthy staging output from the Python suite rejects every malformed probe at the edge:
 
 ```text
 [dual_cl_te] -> HTTP/1.1 400 Bad Request
 [duplicate_te] -> HTTP/1.1 400 Bad Request
 [space_before_colon] -> HTTP/1.1 400 Bad Request
 [tab_obfuscated_te] -> HTTP/1.1 400 Bad Request
+[xchunked_token] -> HTTP/1.1 400 Bad Request
 ```
 
 ---
 
-## Edge Proxy Rollout Checklist
+## Production Telemetry and Rollout Guardrails
 
-- **Enforce HTTP/2 upstream where supported:** Binary framing eliminates `Content-Length`/`Transfer-Encoding` ambiguity at the origin hop (just ensure HTTP/2-to-HTTP/1.1 downgrades validate framing strictly).
-- **Reject, never normalize silently:** Return `400 Bad Request` whenever both `Content-Length` and `Transfer-Encoding` appear, when `Content-Length` values differ, or when `Transfer-Encoding` is anything other than canonical `chunked`.
-- **Disable unsafe parser flags:** Audit HAProxy, Nginx, Apache, and Node.js (`--insecure-http-parser`) configs to guarantee strict RFC 9112 parsing is enabled on every hop.
-- **Monitor `400` bursts and socket resets:** Alert on sudden spikes in framing-error responses or orphaned upstream connections to catch scanning and misconfigured clients early.
+- **Prefer end-to-end HTTP/2:** Upgrade `proxy_pass` and ingress-to-service links to HTTP/2 (or gRPC) wherever the backend supports it, and disable HTTP/2-to-HTTP/1.1 connection reuse across different trust zones if an older backend forces HTTP/1.1.
+- **Reject instead of normalizing:** Never strip one of two conflicting headers and forward the other downstream; return `400 Bad Request` and close the client TCP connection (`Connection: close`) immediately.
+- **Alert on edge framing errors:** Watch HAProxy `PR--` / `PH--` termination codes and Nginx `400` status spikes alongside upstream `client prematurely closed connection` or `upstream sent invalid chunked response` errors. Sudden bursts on a single IP or ASN usually indicate automated smuggling scanners probing your proxy stack.
 
 ---
 

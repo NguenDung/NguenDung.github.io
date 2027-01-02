@@ -11,51 +11,47 @@ tags: ["tryhackme", "priv-esc", "windows-logs", "blue-team"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **Steel Mountain** is a classic Windows privilege-escalation lab that teaches two high-value lessons at once: why outdated HTTP file servers give away an initial shell, and how a single missing pair of quotation marks in a Windows service registry key turns weak folder ACLs into `SYSTEM` execution.
+On Windows, `CreateProcess()` treats a space inside an unquoted `ImagePath` as a potential separator between executable and arguments. That single API quirk turns a missing pair of double quotes in a `LocalSystem` registry key into an active hunt for `C:\Program.exe` on every service start. In TryHackMe's **Steel Mountain**, that exact registry oversight pairs with weak NTFS permissions to hand over `NT AUTHORITY\SYSTEM` without touching a single kernel exploit.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
-## Box Context & Initial Foothold Surface
+## The Two-Stage Failure: Rejetto HFS 2.3 Meets Weak Service Hygiene
 
-In Steel Mountain, enumeration reveals a **Rejetto HTTP File Server (HFS 2.3)** instance running on TCP `8080`, vulnerable to **CVE-2014-6287** (null-byte macro parser injection in `search` parameters). Once inside the host as an unprivileged user (`bill`), local enumeration uncovers an installed optimization suite—**Advanced SystemCare 9**—whose background service runs as `LocalSystem` with an unquoted binary path under `C:\Program Files (x86)\IObit\`.
+The initial foothold in Steel Mountain comes from an outdated **Rejetto HTTP File Server (HFS 2.3)** listening on TCP `8080`, vulnerable to **CVE-2014-6287**. That vulnerability is itself a classic parser mismatch: Rejetto's Delphi/Pascal handler checked the `search` query parameter for dangerous template symbols up to the first null byte (`\x00` / `%00`), treating it like a C-style null-terminated string, while the length-aware macro evaluator downstream read the entire raw string and executed `{exec|...}` commands as the local user (`bill`).
 
-Even though our blog tracks this in the Linux/Sysadmin crossover track, auditing Windows service control manager (SCM) configurations and NTFS permissions is essential blue-team hygiene for mixed fleets. Many enterprise incidents start on forgotten Windows utility servers or jump boxes running third-party desktop maintenance software that nobody realized ran with `NT AUTHORITY\SYSTEM` privileges.
-
----
-
-## Box 2 Context: Why Rejetto HFS & Unquoted Paths Compound
-
-The initial access vector in Steel Mountain—**Rejetto HFS 2.3**—demonstrates why running ad-hoc HTTP file-sharing tools on internal servers creates immediate exposure. Any user who reaches TCP `8080` can abuse HFS's template macro parsing (`{exec|...}`) via a null byte in the `search` query string, gaining code execution under the account hosting HFS (here, `bill`). Once on the box, the escalation path does not rely on a kernel bug at all; it relies purely on how Windows resolves unquoted service binaries combined with permissive folder ACLs.
+Even though this post lives under the mixed-fleet sysadmin track, auditing Windows Service Control Manager (SCM) paths and NTFS permissions is core blue-team hygiene. Enterprise compromises frequently pivot through forgotten utility servers or jump hosts running third-party "optimization," print, or backup agents under `LocalSystem`—software that nobody realized held full host privileges or exposed writable installation directories to ordinary local users.
 
 ---
 
-## How Windows Resolves Unquoted Service Binary Paths
+## How `CreateProcess` Resolves Unquoted `ImagePath` Strings
 
-When the Windows SCM launches a service, it passes the registry `ImagePath` string to `CreateProcessAsUser` (or `CreateProcess`). If `ImagePath` contains spaces **and is not enclosed in double quotes**, Windows cannot immediately distinguish where the executable path ends and command-line arguments begin. Consequently, `CreateProcess` probes candidate paths left-to-right at every whitespace boundary:
+When the SCM starts a service, it passes the registry `ImagePath` string to `CreateProcessAsUserW()` with `lpApplicationName` set to `NULL`. Whenever `lpCommandLine` does not begin with a quotation mark (`"`), Windows cannot tell where the binary ends and CLI flags begin—so it probes candidate paths left-to-right at every whitespace boundary, appending `.exe` and checking for a regular file (ignoring directories):
 
 ```text
 Unquoted ImagePath:
 C:\Program Files (x86)\IObit\Advanced SystemCare\ASCService.exe
 
 Windows resolution order:
-1. C:\Program.exe
-2. C:\Program Files.exe
-3. C:\Program Files (x86)\IObit\Advanced.exe
+1. C:\Program.exe                                          (checked first)
+2. C:\Program Files.exe                                    (checked second)
+3. C:\Program Files (x86)\IObit\Advanced.exe               (hijackable if IObit\ is writable!)
 4. C:\Program Files (x86)\IObit\Advanced SystemCare\ASCService.exe
 ```
 
-If an unprivileged user has **Write / Modify** permissions on *any* parent directory along those space-split candidates—such as `C:\` or `C:\Program Files (x86)\IObit\`—dropping a malicious binary named `Advanced.exe` intercepts service startup and executes under the service's account (`LocalSystem`), completely bypassing the legitimate `ASCService.exe`.
+Notice two critical nuances here. First, an unquoted path **alone** is not exploitable unless a low-privileged user holds **Write / Modify** permissions on one of those intermediate directories (`C:\`, `C:\Program Files (x86)\`, or `C:\Program Files (x86)\IObit\`). By default on modern Windows, standard users cannot write to `C:\` or `C:\Program Files (x86)\`, which is why the broken ACL inside `IObit\` is what turns a messy registry entry into privilege escalation. Second, the inverse trap is equally dangerous: if `BUILTIN\Users` can write inside `C:\Program Files (x86)\IObit\`, even a *properly quoted* path does not protect you from direct binary replacement or DLL search-order hijacking inside that folder.
+
+Also check service permissions themselves (`sc.exe sdshow <ServiceName>`): if a low-privileged user holds `SERVICE_CHANGE_CONFIG` (`DC`) rights on a service object, they can rewrite `ImagePath` directly regardless of folder ACLs or quotes.
 
 ---
 
-## Enumerating Vulnerable Services & Directory ACLs
+## Auditing Services and NTFS ACLs with Built-in Tools
 
-In an authorized audit or lab check, you can identify every unquoted service path across a Windows host using PowerShell without third-party scripts:
+You do not need external binaries to inventory unquoted service paths during an audit. PowerShell queries WMI/CIM directly, filtering out already-quoted paths and single-segment binaries:
 
 ```powershell
 Get-CimInstance -ClassName Win32_Service |
@@ -68,7 +64,7 @@ Get-CimInstance -ClassName Win32_Service |
   Format-List
 ```
 
-Once a candidate like `AdvancedSystemCareService9` appears, inspect both the SCM configuration (`sc.exe qc`) and the NTFS discretionary ACL (`icacls`) on every parent folder up to the drive root:
+Once a candidate like `AdvancedSystemCareService9` surfaces, verify both the SCM config (`sc.exe qc`) and the NTFS discretionary ACL (`icacls`) across *every* ancestor folder back to `C:\`—because altered root ACLs on `C:\` sometimes allow `Authenticated Users` to create top-level files:
 
 ```text
 C:\> sc.exe qc AdvancedSystemCareService9
@@ -83,20 +79,20 @@ C:\Program Files (x86)\IObit BUILTIN\Users:(OI)(CI)(W)
                              BUILTIN\Administrators:(OI)(CI)(F)
 ```
 
-Notice the smoking gun: `BUILTIN\Users:(OI)(CI)(W)` grants write access to standard users inside `IObit\`, making `C:\Program Files (x86)\IObit\Advanced.exe` writable before the legitimate binary ever runs.
+In `icacls` output, `(OI)(CI)(W)` means Object Inherit + Container Inherit + Write access. Granting `BUILTIN\Users` write permission inside `IObit\` lets any standard user plant `Advanced.exe`, which `services.exe` executes as `LocalSystem` on the next service restart or reboot.
 
 ---
 
-## Remediation: Canonical Quoting & Tightening Program Files ACLs
+## Fixing Both Halves: Registry Quoting, ACL Tightening & Service SIDs
 
-A durable fix addresses **both** halves of the bug—quote every `ImagePath` containing spaces (preserving any trailing CLI flags outside the quotes) and lock down non-admin write permissions on the installation directory:
+Always remediate both the registry string and the underlying NTFS permissions. When scripting registry quotes in bulk, watch out for real-world edge cases: paths starting with `\SystemRoot\...` or service arguments containing spaces (`-k LocalService` or quoted config paths) must keep flags outside the binary quotes, so preview changes before writing:
 
 ```powershell
-# Safely quote unquoted service ImagePath values lacking arguments
+# Safely quote unquoted drive-letter ImagePath values while preserving trailing flags
 $servicesKey = "HKLM:\SYSTEM\CurrentControlSet\Services"
 Get-ChildItem $servicesKey | ForEach-Object {
   $img = (Get-ItemProperty $_.PSPath -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
-  if ($img -and $img -notmatch '^"' -and $img -match '^([A-Za-z]:\\[^"]*?\.exe)(.*)$') {
+  if ($img -and $img -notmatch '^"' -and $img -match '^([A-Za-z]:\\[^"]*?\.exe)(\s+.*)?$') {
     $fixed = "`"$($Matches[1])`"$($Matches[2])"
     Write-Host "Updating $($_.PSChildName): $fixed"
     Set-ItemProperty -Path $_.PSPath -Name ImagePath -Value $fixed
@@ -107,11 +103,13 @@ Get-ChildItem $servicesKey | ForEach-Object {
 icacls "C:\Program Files (x86)\IObit" /remove:g "BUILTIN\Users" /T
 ```
 
+Beyond quoting, configure custom services to run under a dedicated **Virtual Account** (`NT SERVICE\<ServiceName>`) with `ServiceSidType` set to `Restricted` (`sc.exe sidtype <Name> restricted`) instead of `LocalSystem`. Enabling a restricted service SID appends a write-restricted token to the process so that even if a third-party binary is exploited, it cannot modify objects owned by `Authenticated Users` or `BUILTIN\Users` unless explicitly granted access. For read-only verification during audits without dropping test files, Sysinternals `accesschk.exe -uwcqv "Authenticated Users" *` and `accesschk.exe -udqw "Users" "C:\Program Files (x86)"` surface both weak service DACLs and writable program directories in seconds. Finally, retire ad-hoc tools like Rejetto HFS and legacy desktop optimizers from server builds altogether.
+
 ---
 
-## Detection Engineering & Telemetry
+## Catching Hijacked Services in Windows Telemetry
 
-Even after remediation, blue teams should monitor for service-creation events (Windows Security `4697` / System `7045`) and Sysmon Event ID `1` process creations matching classic space-truncated binary names:
+Monitor Windows Security Event `4697` / System Event `7045` (new or modified service installations) alongside Sysmon Event ID `1` (process creation) and Event ID `11` (file creation in `C:\` or `C:\Program Files*`) for classic space-truncated binary execution:
 
 ```yaml
 title: Potential Unquoted Service Path Binary Execution
@@ -128,7 +126,7 @@ detection:
 level: high
 ```
 
-Pair this rule with periodic `icacls` drift checks across `C:\Program Files*` and `C:\` root, and eliminate legacy third-party system optimizers that install unquoted `LocalSystem` services altogether. Running services under Virtual Accounts (`NT SERVICE\<ServiceName>`) with `ServiceSidType` set to `Restricted` further ensures that even if a third-party updater misbehaves, it cannot write back into its own binary path or escalate across the host.
+Pairing that detection with periodic `icacls` drift scans across `C:\` and `C:\Program Files*` catches permission regressions before an attacker ever restarts a service.
 
 ---
 

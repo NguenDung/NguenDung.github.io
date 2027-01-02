@@ -11,32 +11,43 @@ tags: ["hackthebox", "web", "networking", "recon"]
 officialUrl: "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello everyone — **SuiiKawaii** here! 💙✨ Today we're reviewing **HTB — Sense**, one of Hack The Box's clearest beginner lessons on why a perimeter firewall's web admin interface must *never* sit exposed alongside stray backup files on untrusted network segments.
+Exposing a firewall's administration panel on an untrusted interface inverts the entire network trust model: the appliance responsible for enforcing segmentation ends up running a PHP-backed `lighttpd` web server as `root` on the very subnet attackers reach first. **HTB — Sense** is a clean beginner study in why perimeter appliances require strict management-plane isolation alongside patch discipline—even when the initial leak looks as mundane as a stray `.txt` note in the webroot.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
-## Box Overview & Management-Plane Exposure
+## Inverted Trust Boundaries on a Perimeter Appliance
 
-Sense runs an unpatched **pfSense 2.1.3-RELEASE** appliance whose HTTPS WebConfigurator is reachable directly from the external test subnet (`10.10.10.60`). Because pfSense's `lighttpd` web interface runs with `root` privileges on FreeBSD to manage interfaces and packet filters, any authenticated Remote Code Execution (RCE) vulnerability in the WebGUI immediately compromises the entire firewall!
+Sense runs an unpatched **pfSense 2.1.3-RELEASE** firewall on FreeBSD with its HTTPS WebConfigurator listening directly on the external subnet (`10.10.10.60`). Unlike a typical Linux web application sandboxed under `www-data`, pfSense's PHP GUI must rewrite `pf` packet filters, configure interfaces, and restart system daemons—so `lighttpd` runs directly with **`root` privileges**. That removes the local privilege-escalation barrier entirely: any authenticated command-injection bug in the WebGUI collapses straight into a root shell on the firewall itself:
 
-The intrusion chain splits into two straightforward missteps:
+```text
+[Untrusted / External Subnet]
+         │
+         ├──HTTPS (443/tcp)──▶ lighttpd (runs as root on FreeBSD)
+         │                         ├── /system-users.txt (leaks creds)
+         │                         └── /status_rrd_graph_img.php?database=...
+         │                                     │
+         │                              /bin/sh -c "rrdtool ... <user input>"
+         │                                     ▼
+         │                               root shell (CVE-2014-4688)
+         │
+[Isolated Management VLAN / VPN Bastion] ◀── Where 443/tcp & 22/tcp belong
+```
 
-1. **Webroot Hygiene Leak:** Two plaintext administrative files (`changelog.txt` and `system-users.txt`) were left sitting directly inside the webroot, leaking default/override credentials (`rohit` / `pfsense`).
-2. **Unpatched Command Injection (`CVE-2014-4688`):** Once signed in, the RRD graphing endpoint (`status_rrd_graph_img.php`) passed the `database` query parameter into a shell pipeline without sanitization, turning a monitoring chart into a `root` shell.
+Two operational slips turn this exposure into a full compromise: leaving administrative text files inside the live document root, and running a known unpatched release (`2.1.3-RELEASE`). Even when an appliance sits inside an internal lab or DMZ, treating an administrative web portal as "safe enough" without network segmentation leaves the entire firewall control plane one leaked credential away from takeover.
 
 ---
 
-## Reconnaissance: Directory Leaks & Credential Exposure
+## Webroot Hygiene Leaks: Why Plaintext Notes Belong Nowhere Near `/usr/local/www`
 
-Directory enumeration focusing on `.txt` and `.bak` extensions quickly surfaces files an administrator never meant to publish. In an authorized lab assessment, checking webroot hygiene with `gobuster` and `curl` reveals the stray credential note:
+Automated directory scanning for `.txt`, `.bak`, and `.old` extensions remains one of the highest-yield checks against legacy appliances. Even when TLS is enabled, `lighttpd` serves any static file sitting inside its document root unless explicitly denied:
 
 ```bash
-# Audit exposed .txt artifacts on the exposed WebConfigurator port
+# Audit exposed .txt / .bak artifacts on the exposed WebConfigurator port
 gobuster dir -u https://10.10.10.60 -k -w /usr/share/wordlists/dirb/common.txt -x txt,bak
 
 # Inspect discovered artifact safely
@@ -52,23 +63,25 @@ $ curl -sk https://10.10.10.60/system-users.txt
 rohit - company defaults
 ```
 
-Leaving operational notes, changelogs, or credential reminders inside a live document root turns brute-force recon into effortless credential access.
+Operational reminders, changelogs, and credential notes never belong in `/usr/local/www` or `/var/www/html`, and neither `robots.txt` nor non-linked filenames prevent discovery. Worse, exposing `changelog.txt` alongside HTTP `Server` response headers (`curl -skI https://10.10.10.60/ | grep -i server`) lets scanners fingerprint the exact pfSense `2.1.3-RELEASE` build before attempting authentication. Even if `rohit`'s password had been stronger, unauthenticated release fingerprinting immediately tells an attacker which historical CVEs apply once any credential or session token is obtained.
 
 ---
 
-## Root Cause: Unsanitized Shell Arguments in RRD Graphing
+## Inside `CVE-2014-4688`: Shell Interpolation in `status_rrd_graph_img.php`
 
-Inside legacy pfSense (`status_rrd_graph_img.php`), the backend built an `rrdtool` shell command by interpolating `$_GET['database']` directly into a command string. When an attacker controls part of a shell string, injecting command separators (`;`, `&&`, `|`, or command substitution) breaks out of `rrdtool` arguments and executes arbitrary OS commands as `root`.
+Once signed into the WebConfigurator with `rohit` and the vendor default password (`pfsense`), the RRD graphing endpoint (`status_rrd_graph_img.php`) triggers a classic OS command injection (`CVE-2014-4688`).
 
-Compare the insecure string interpolation pattern with a hardened PHP implementation that validates against an explicit allowlist of `.rrd` files and never invokes a raw shell with untrusted input:
+Under the hood, PHP's `exec()` does not invoke `rrdtool` directly—it passes the concatenated command string to `/bin/sh -c`. When `$_GET['database']` is interpolated raw into that string, shell metacharacters (`;`, `|`, `&`, or `$(...)`) split the single `rrdtool` invocation into arbitrary shell commands executed under `lighttpd`'s `root` UID.
+
+Compare the vulnerable interpolation pattern against an allowlist-enforced handler:
 
 ```php
 <?php
-// VULNERABLE: Direct interpolation of query parameter into shell command
+// VULNERABLE: Direct interpolation of query parameter into /bin/sh -c
 // $database = $_GET['database'];
 // exec("/usr/local/bin/rrdtool graph - ... /var/db/rrd/{$database}", $out);
 
-// HARDENED: Strict basename + allowlist validation + escapeshellarg
+// HARDENED: Strict basename + explicit allowlist + escapeshellarg
 $requested = basename((string)($_GET['database'] ?? ''));
 $allowed_rrds = ['wan-traffic.rrd', 'lan-traffic.rrd', 'system-processor.rrd'];
 
@@ -82,18 +95,18 @@ $cmd = '/usr/local/bin/rrdtool graph - ' . escapeshellarg($safe_path);
 exec($cmd, $output, $status);
 ```
 
-Even better than `escapeshellarg()`, modern tooling avoids shell invocation entirely by passing argument arrays (`proc_open($argvArray, ...)`), ensuring metacharacters are never interpreted by `/bin/sh`.
+Notice an important edge case in PHP and C command wrappers: **`escapeshellarg()` alone is not a complete defense**. It wraps the string in single quotes so `/bin/sh` cannot split commands on `;` or `|`, **but** if user input reaches an unvalidated argument position starting with `-` or `--`, an attacker can still perform **argument injection** against the target binary (`rrdtool --option`). Pairing strict `in_array(..., true)` allowlisting—or bypassing `/bin/sh` completely via `proc_open(['/usr/local/bin/rrdtool', 'graph', '-', ...], ...)` so the kernel `execve()` syscall receives an explicit `argv[]` array without invoking a shell—eliminates both shell and argument injection.
 
 ---
 
-## Network Isolation & Hardening Configuration
+## Hardening the Management Plane: `pf` Rules, Web Server ACLs & Verification
 
-Patching `CVE-2014-4688` (upgrading pfSense beyond `2.1.4`) closes the command injection bug, **but architecture matters just as much**: an attacker on the WAN or guest Wi-Fi should never even see the firewall login page.
+Upgrading pfSense beyond `2.1.4` patches `CVE-2014-4688`, yet architectural isolation matters just as much: an attacker sitting on a WAN or guest subnet should never receive a TCP `SYN-ACK` from the firewall admin portal in the first place.
 
-Restrict the management plane (`443/tcp`, `22/tcp`) to a dedicated **Management VLAN** (`MGMT_NET`) or wireguard/VPN bastion using explicit packet-filter rules:
+Bind SSH (`22/tcp`) and WebConfigurator (`443/tcp`) strictly to a dedicated **Management VLAN** (`MGMT_NET`) or WireGuard/OpenVPN bastion using explicit packet-filter rules:
 
 ```text
-# /etc/pf.conf style isolation rule: permit WebGUI only from dedicated Management VLAN
+# /etc/pf.conf isolation rule: permit WebGUI only from dedicated Management VLAN
 mgmt_net = "10.99.10.0/24"
 wan_if   = "em0"
 mgmt_if  = "em2"
@@ -102,21 +115,23 @@ block in quick on $wan_if proto tcp to ($wan_if) port { 22, 80, 443 }
 pass  in quick on $mgmt_if proto tcp from $mgmt_net to ($mgmt_if) port 443 keep state
 ```
 
-At the web server tier (`lighttpd` or `nginx`), explicitly deny access to `.txt`, `.bak`, `.old`, `.sql`, and `.git` paths so accidental admin drops cannot be fetched over HTTP:
+At the web tier, configure `lighttpd` (or `nginx`) to reject unintended text, backup, or version-control artifacts even on the internal management network:
 
 ```conf
 # lighttpd.conf webroot hygiene rule
 url.access-deny = ( "~", ".inc", ".bak", ".old", ".txt", ".log", ".git" )
 ```
 
+Verify both controls from an untrusted segment and locally on the appliance after deployment: `curl -skI --connect-timeout 3 https://<wan_ip>/` should time out or drop cleanly from the WAN side, while `pfctl -sr` and `sockstat -4 -l` on the FreeBSD host confirm `lighttpd` and `sshd` are bound exclusively to the management interface (`em2`) with no wildcard `*:443` or WAN pass rules.
+
 ---
 
-## Beginner Remediation Checklist
+## Operational Hardening Checklist
 
-- **Isolate management planes:** Bind firewall WebGUIs and SSH daemons exclusively to a segmented management VLAN or VPN jump host—never expose them on WAN interfaces.
-- **Patch perimeter appliances promptly:** Firewalls sit at your highest-impact trust boundary; subscribe to vendor security advisories and automate version inventory checks.
-- **Keep secrets out of webroots:** Never store `.txt` notes, database dumps, or backup archives inside `/usr/local/www` or `/var/www/html`.
-- **Replace default passwords & enable MFA:** Immediately change vendor defaults (`pfsense`, `admin`) and enforce hardware-backed or TOTP MFA on administrative portals.
+- **Isolate management planes:** Restrict firewall WebGUIs and SSH daemons to a segmented management VLAN or VPN jump host—never expose them on WAN interfaces.
+- **Patch perimeter appliances on schedule:** Firewalls sit at your highest-impact trust boundary; track vendor security advisories, maintain tested rollback snapshots before upgrades, and automate firmware/package inventory checks across every edge device.
+- **Keep operational notes out of webroots:** Never leave `.txt` notes, changelogs, or backup archives inside `/usr/local/www` or `/var/www/html`, and verify automated deployment scripts do not stage temporary files in public directories.
+- **Replace vendor defaults & enforce MFA:** Rotate default passwords (`pfsense`, `admin`) immediately upon provisioning and require hardware-backed or TOTP MFA on administrative portals.
 
 ---
 

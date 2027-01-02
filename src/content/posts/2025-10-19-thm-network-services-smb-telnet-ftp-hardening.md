@@ -11,28 +11,32 @@ tags: ["tryhackme","networking","nmap","linux","blue-team"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Konmachi~ **SuiiKawaii** here! 💙☄️ Internal network segments often stay alive on legacy convenience protocols long after the perimeter is locked down. In TryHackMe's **Network Services** room, three classics—**SMB**, **Telnet**, and **FTP**—demonstrate how anonymous file shares and unencrypted administrative channels expose credentials and configuration files within minutes. Here is how to audit them cleanly and replace them with modern encrypted defaults.
+Internal network segments rarely fail because of zero-days; they fail because a forgotten lab host still answers on `8012/tcp` with `telnetd` or serves an unauthenticated `IPC$` share while everyone assumes the perimeter firewall is enough. Working through TryHackMe's **Network Services** room highlights how **SMB**, **Telnet**, and **FTP** leak credentials, configuration backups, and interactive shells in minutes when legacy defaults stay enabled. Below is a repeatable workflow for enumerating non-standard ports, inspecting cleartext exposure on the wire, and locking the host down to SSH/SFTP and signed SMBv3.
 
 ![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
-## 1. Systematic Service Enumeration
+## Finding Non-Standard Listeners Before Banner Grabbing
 
-Never rely solely on default port assumptions—Telnet and FTP frequently sit on high ephemeral ports (`8012`, `2121`) during labs and real internal audits. Run targeted version detection and protocol-specific NSE scripts against discovered TCP ports:
+Scanning only the top 1,000 ports misses half the internal services that matter. Administrators routinely move Telnet or FTP onto high ports (`8012`, `2121`, `2323`) for "security through obscurity," or leave legacy Samba daemons bound on both `139/tcp` (NetBIOS session service) and `445/tcp` (direct SMB over TCP). Start with a full or targeted port discovery sweep, then run version detection and protocol-specific NSE scripts against every open socket:
 
 ```bash
-# Probe discovered ports for service banners, anonymous FTP, and SMB dialects
+# Discover non-standard ports first, then probe banners, anonymous FTP, and SMB dialects
+nmap -sS -p- --min-rate 2000 10.10.55.14
 nmap -sV -p 21,23,139,445,8012 \
   --script=ftp-anon,smb-protocols,smb-security-mode,telnet-ntlm-info \
   10.10.55.14
+
+# Test unauthenticated SMB share listing and RPC null-session enumeration
 smbclient -N -L //10.10.55.14
+rpcclient -U "" -N 10.10.55.14 -c "enumdomusers; querydominfo"
 ```
 
-Realistic lab output immediately highlights three distinct exposure points:
+Typical lab output immediately exposes multiple stacked misconfigurations:
 
 ```text
 PORT     STATE SERVICE VERSION
@@ -45,29 +49,54 @@ PORT     STATE SERVICE VERSION
 |   message_signing: disabled (dangerous, but default)
 ```
 
-Notice two critical details: anonymous FTP login is enabled, and SMB message signing is **disabled**, leaving clients vulnerable to relay and tampering attacks on the local L2/L3 segment.
+Notice what `rpcclient -U "" -N` and `smb-security-mode` tell us beyond "SMB is open." When Samba allows unauthenticated connections to `IPC$` (`restrict anonymous = 0`), a client can query SAMR and LSARPC pipes to enumerate local user accounts and group memberships before guessing a single password. Meanwhile, `message_signing: disabled` means SMB packets carry no cryptographic HMAC/CMAC integrity tag, leaving clients on the same L2/L3 segment exposed to NTLM relay and in-transit payload modification.
 
 ---
 
-## 2. Observing Cleartext Exposure on the Wire
+## Protocol Mechanics: Dual-Socket FTP, Telnet IAC, and Unsigned SMB
 
-Telnet and plain FTP (without explicit TLS/`FTPS`) transmit every keystroke, username, password, and file payload in plaintext. Even worse, many legacy FTP servers advertise `PASV` high-port data channels without TLS wrapping, allowing any passive observer on the same VLAN or spanning switch to reconstruct downloaded configuration files and SSH private keys. From an authorized lab capture or audit mirror port, a quick `tshark` filter demonstrates why network-level sniffing trivializes credential theft:
+To understand why these three services are risky even on segmented internal VLANs, look at how their connections actually move across the wire:
+
+```text
+[Client] ──(21/tcp Control: USER/PASS/PASV)──────────► [vsftpd]
+   │                                                      │
+   └───────(Ephemeral Data Port, e.g. 41208/tcp: RETR)────┘  <-- Cleartext credentials + files
+
+[Client] ──(445/tcp SMB2/3 Negotiate: Signing=Optional)──► [smbd]
+   ▲                                                          │
+   └── Passive observer sniffs NTLMv2 / Relayer tampers payload ──┘
+```
+
+Plain FTP splits control and data across two separate TCP connections. Credentials (`USER` and `PASS`) cross `21/tcp` in ASCII, while directory listings (`LIST`) and file transfers (`RETR`, `STOR`) open a second ephemeral TCP socket negotiated via `PORT` (active mode, server connects back to client) or `PASV` (passive mode, server opens a random high port). Unless explicit TLS (`AUTH TLS` / FTPS) wraps both channels, any passive tap on a SPAN port or compromised host in the same broadcast domain captures both passwords and transferred artifacts intact.
+
+Telnet is even simpler: it operates as a raw TCP byte stream interleaved with `0xFF` (`IAC`, Interpret As Command) option-negotiation sequences (`WILL ECHO`, `DO LINEMODE`). Every login prompt, password character, and shell command travels unencrypted. From an authorized lab capture, a single `tshark` filter extracts credentials and shell activity directly:
 
 ```bash
-# Inspect cleartext FTP credentials and Telnet command payloads in a lab pcap
-tshark -r lab_internal.pcapng -Y 'ftp.request.command == "USER" || ftp.request.command == "PASS" || telnet.data' \
+# Extract cleartext FTP logins and Telnet keystrokes from an authorized lab capture
+tshark -r lab_internal.pcapng \
+  -Y 'ftp.request.command == "USER" || ftp.request.command == "PASS" || telnet.data' \
   -T fields -e frame.number -e ip.src -e ftp.request.command -e ftp.request.arg -e telnet.data
 ```
 
-In a typical capture, every `USER` / `PASS` pair and interactive shell keystroke appears verbatim in the output—no brute-forcing or decryption required. Similarly, unauthenticated SMBv1/SMBv2 sessions without mandatory message signing allow attackers on the same broadcast domain to intercept NTLMv2 challenge-response exchanges or tamper with file payloads in transit.
+In a real capture, `USER`, `PASS`, and `telnet.data` print verbatim without cracking hashes or breaking key exchange.
 
 ---
 
-## 3. Hardening Samba & Eliminating Telnet / FTP
+## Subtle Audit Edge Cases
 
-Remediation has two halves: **retire cleartext daemons completely**, and **enforce encryption plus mandatory signing on SMB**.
+A few non-obvious behaviors trip up beginners when auditing or testing these services:
 
-First, edit `/etc/samba/smb.conf` to drop legacy SMBv1/SMBv2 dialects, require cryptographic signing, enable SMBv3 transport encryption, and disable guest fallback (`restrict anonymous = 2` blocks unauthenticated IPC$ share/user enumeration):
+- **Silent guest fallback in Samba:** If `smb.conf` sets `map to guest = Bad User`, supplying a nonexistent username doesn't trigger an authentication failure—Samba silently maps the session to the `guest` account (`nobody`). Analysts checking auth logs for failed logins miss unauthorized share reads completely.
+- **Telnet banner truncation with raw `nc`:** Connecting to a Telnet port with `netcat` often prints unreadable characters or hangs before the login prompt because `telnetd` waits for `IAC` option acknowledgments (`WILL`/`WONT`/`DO`/`DONT`). Always verify suspicious high ports with `telnet <ip> <port>` or `nmap -sV` rather than assuming raw `nc` represents the true banner.
+- **`PASV` NAT leakage on FTP:** Legacy FTP servers behind NAT sometimes embed their internal RFC 1918 IP inside `227 Entering Passive Mode (10,x,x,x,p1,p2)` responses, revealing internal addressing while forcing firewall admins to open overly broad ephemeral port ranges.
+
+---
+
+## Retiring Cleartext Daemons and Enforcing Signed SMBv3
+
+Fixing this stack cleanly means removing Telnet and plain FTP altogether, migrating file transfers to OpenSSH `internal-sftp`, and locking Samba to signed, encrypted SMBv3.
+
+First, update `/etc/samba/smb.conf` to drop SMBv1/SMBv2 negotiation, mandate message signing (`server signing = mandatory`), require SMBv3 encryption (`smb encrypt = required`), and disable anonymous `IPC$` enumeration:
 
 ```ini
 [global]
@@ -88,26 +117,27 @@ First, edit `/etc/samba/smb.conf` to drop legacy SMBv1/SMBv2 dialects, require c
    directory mask = 0750
 ```
 
-Next, shut down and mask `telnet.socket` and plain `vsftpd`, replacing file transfers with OpenSSH's built-in `internal-sftp` subsystem (which supports key-based authentication and chroot confinement out of the box), then validate the active configuration:
+Next, stop and mask `telnet.socket` and `vsftpd.service` so neither a package upgrade nor a socket-activation trigger can silently revive them. Use OpenSSH's built-in `Subsystem sftp internal-sftp` paired with `ChrootDirectory` and `ForceCommand internal-sftp` for transfer-only service accounts, then validate the live daemon state:
 
 ```bash
-# Disable legacy daemons, apply Samba config, and verify live listeners
+# Disable and mask legacy daemons, verify Samba config, and audit listening sockets
 sudo systemctl disable --now telnet.socket vsftpd.service
 sudo systemctl mask telnet.socket
-testparm -s 2>/dev/null | grep -iE "min protocol|signing|encrypt|guest"
-sudo systemctl restart smbd && ss -tulpn | grep -E ":(21|22|23|445)\b"
+testparm -s 2>/dev/null | grep -iE "min protocol|signing|encrypt|guest|restrict"
+sudo systemctl restart smbd && ss -tulpn | grep -E ":(21|22|23|445|8012)\b"
 ```
 
-Confirm that only `22/tcp` (OpenSSH/SFTP) and `445/tcp` (signed/encrypted SMBv3) remain listening, and re-run `nmap --script=smb-protocols,smb-security-mode` to verify `message_signing: required` and `SMB 3.1.1` negotiation.
+Re-run `nmap -sV -p 22,445 --script=smb-protocols,smb-security-mode <target>` after the restart and verify two lines in the output: `SMB 3.1.1` as the negotiated dialect and `message_signing: required`.
 
 ---
 
-## 4. Blue-Team Hardening Checklist
+## Production Hardening & Detection Guardrails
 
-- **Eliminate Telnet:** Mask `telnet.socket` / `inetd` entries and standardize on SSH with Ed25519 keys (`PasswordAuthentication no`).
-- **Replace plain FTP with SFTP:** Use OpenSSH `Subsystem sftp internal-sftp` with `ForceCommand internal-sftp` and `ChrootDirectory` for transfer-only accounts.
-- **Mandate SMBv3 signing & encryption:** Set `server min protocol = SMB3`, `server signing = mandatory`, and `smb encrypt = required` in `smb.conf`.
-- **Disable anonymous/guest access:** Set `map to guest = Never`, `guest ok = no`, and restrict `445/tcp` at the host firewall (`ufw`/`nftables`) to authorized subnets only.
+Once the host configuration is clean, add network-level and monitoring guardrails so regressions surface immediately:
+
+- **Host firewall scoping:** Restrict `445/tcp` in `nftables` or `ufw` to explicit workstation/admin CIDRs (`ufw allow from 10.20.0.0/24 to any port 445 proto tcp`) instead of exposing SMB to every internal VLAN.
+- **SFTP confinement:** Require Ed25519 keys (`PasswordAuthentication no`) in `/etc/ssh/sshd_config` and lock dedicated transfer users with `AllowTcpForwarding no` and `X11Forwarding no`.
+- **Telemetry checks:** Alert in Zeek or Suricata whenever any internal host negotiates `NT LM 0.12` (SMBv1), sends unencrypted `FTP USER` commands, or spawns a listener on `23/tcp` or non-standard ports matching `telnet` protocols.
 
 ---
 

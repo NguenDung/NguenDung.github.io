@@ -10,25 +10,42 @@ difficulty: "Beginner"
 tags: ["ctf-labs", "linux", "bash-cli", "forensics", "automation", "threat-hunting"]
 officialUrl: "https://ctftime.org/"
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
 # CTF Field Lab — Blue Team Log Triage with grep, awk, sort & jq
 
-Halloo **SuiiKawaii** dessu!! In blue-team CTFs and live incident response, you rarely get a cozy SIEM dashboard out of the box—you get compressed `access.log` archives and noisy JSONL audit trails. Knowing how to slice raw telemetry with standard UNIX filters turns huge log dumps into crisp timelines in seconds.
+You SSH onto a jump host with 4 GB of compressed `.log.gz` and `.jsonl` audit exports, no SIEM UI, and fifteen minutes to figure out which account got popped. At that scale, the bottleneck isn't remembering regex syntax—it's knowing why UTF-8 locale sorting stalls your terminal and why `awk '{print $7}'` silently shifts columns the moment a scanner sends a space inside a request or User-Agent.
 
 ![Suisei](/assets/images/maze/suipad.gif)
 
-## Evidence Layout & Pre-Flight Hygiene
+Standard POSIX tools handle multi-gigabyte telemetry surprisingly well once you treat log triage as a streaming pipeline rather than ad-hoc text searching.
 
-Most web-and-cloud forensics challenges provide two complementary logs: **Nginx/Apache Combined Log Format** for HTTP edge traffic and **newline-delimited JSON (JSONL)** for application or IAM authentication events. Before running queries, keep two habits locked in:
+## Streaming Hygiene & Why `LC_ALL=C` Matters
 
-1. **Stream read-only:** Pipe `.gz` files through `zcat` or `gzip -dc` instead of inflating multi-gigabyte archives to disk, and leave raw evidence untouched.
-2. **Force `LC_ALL=C`:** UTF-8 collation (`en_US.UTF-8`) slows down comparisons on every line. Prefixing `LC_ALL=C` to `grep`, `sort`, and `uniq` cuts CPU time by 3×–5× on ASCII logs.
+Before touching a single query, protect the evidence and fix your shell's byte-comparison path:
 
-## Slicing HTTP Access Logs with grep, awk & sort
+1. **Stream compressed archives read-only:** Pipe `.gz` bundles through `gzip -dc` (or `zcat`) instead of unpacking gigabytes of plain text onto a cramped lab disk. Verify archive integrity first with `sha256sum` so you know the input hasn't changed mid-investigation.
+2. **Force `LC_ALL=C` everywhere:** Under `en_US.UTF-8`, `sort`, `grep`, and `uniq` decode multibyte characters and evaluate Unicode Collation Algorithm weights (`strcoll`) for every line. Setting `LC_ALL=C` drops comparisons back to raw byte order (`memcmp`), routinely cutting CPU time by 3×–5× and keeping character ranges like `[A-Z]` predictable.
+3. **Give `sort` real memory:** Add `-S 50%` (and `--parallel=4` on multi-core boxes) so `sort` doesn't thrash `/tmp` with hundreds of tiny spill files.
 
-A standard Nginx Combined Log Format line packs IP, timestamp, request line, status, bytes, referrer, and User-Agent onto one row:
+```text
+  access.log.gz / audit.jsonl
+         │
+         ▼  gzip -dc (read-only stream, zero disk unpack)
+  Field Extraction
+   ├─ HTTP text  ──▶ LC_ALL=C awk -F'"'   (quote-safe boundary split)
+   └─ JSONL      ──▶ jq -r '... | @tsv'   (line-by-line, null-safe)
+         │
+         ▼  LC_ALL=C sort -S 50% | uniq -c | sort -rn
+  Macro Outliers ──▶ Pivot by IP / session / timestamp across logs
+```
+
+When hunting a list of known bad IPs or paths (`iocs.txt`), use `LC_ALL=C grep -F -f iocs.txt` instead of regex mode. The `-F` flag switches `grep` to fixed-string Aho-Corasick matching, avoiding regex backtracking and treating dots in IPv4 addresses literally rather than as wildcards.
+
+## Slicing HTTP Access Logs Without Breaking on Spaces
+
+A typical Nginx Combined Log Format row packs client IP, timestamp, request line, status code, body bytes, referrer, and User-Agent onto one line:
 
 ```text
 198.51.100.77 - - [12/Jun/2026:03:14:22 +0000] "GET /admin/.env HTTP/1.1" 404 153 "-" "Mozilla/5.0 (compatible; Nuclei)"
@@ -36,27 +53,29 @@ A standard Nginx Combined Log Format line packs IP, timestamp, request line, sta
 203.0.113.19 - - [12/Jun/2026:03:14:24 +0000] "GET /health HTTP/1.1" 200 24 "-" "kube-probe/1.29"
 ```
 
-Rather than guessing keywords with `grep`, start from **macro traffic shapes** (status distribution, top talkers, minute-level error spikes), then pivot onto suspicious IPs:
+Instead of guessing attack keywords blindly, start with **macro traffic shapes**—status code ratios, top talkers, and minute-level `401`/`404` spikes—then narrow down onto suspicious peers:
 
 ```bash
 # 1. Rank HTTP status codes and top 10 client IPs
-LC_ALL=C awk '{print $9}' access.log | LC_ALL=C sort | uniq -c | LC_ALL=C sort -rn
-LC_ALL=C awk '{print $1}' access.log | LC_ALL=C sort | uniq -c | LC_ALL=C sort -rn | head -n 10
+LC_ALL=C awk '{print $9}' access.log | LC_ALL=C sort -S 50% | uniq -c | LC_ALL=C sort -rn
+LC_ALL=C awk '{print $1}' access.log | LC_ALL=C sort -S 50% | uniq -c | LC_ALL=C sort -rn | head -n 10
 
-# 2. Bucket 404/401 bursts by minute (chars 2..18 of "[12/Jun/2026:03:14:22")
+# 2. Bucket 401/404 bursts per minute (characters 2..18 of "[12/Jun/2026:03:14:22")
 LC_ALL=C awk '$9 ~ /^(401|404)$/ {print substr($4, 2, 17), $1}' access.log \
-  | LC_ALL=C sort | uniq -c | LC_ALL=C sort -rn | head -n 10
+  | LC_ALL=C sort -S 50% | uniq -c | LC_ALL=C sort -rn | head -n 10
 
 # 3. Extract distinct User-Agents safely using quote delimiters
 LC_ALL=C awk -F'"' '$1 ~ /^198\.51\.100\.77 / {print $6}' access.log | LC_ALL=C sort | uniq -c
 
-# 4. Pivot: endpoints returning 200 OK to the scanner IP
+# 4. Pivot: inspect every 200 OK served to the scanning IP
 LC_ALL=C awk '$1 == "198.51.100.77" && $9 == 200 {print $4, $6, $7}' access.log
 ```
 
-Splitting on `"` with `-F'"'` in command 3 avoids the classic whitespace trap when User-Agents contain spaces (`Mozilla/5.0 (X11; Linux x86_64)`), cleanly isolating the request line (`$2`), status/bytes (`$3`), referrer (`$4`), and User-Agent (`$6`).
+Notice why command 3 uses `-F'"'`. Splitting on whitespace breaks the instant a User-Agent contains spaces (`Mozilla/5.0 (X11; Linux x86_64)`), whereas quote splitting cleanly separates `$1` (IP and timestamp), `$2` (`METHOD /path HTTP/1.1`), `$3` (` status bytes `), `$4` (referrer), and `$6` (User-Agent).
 
-Typical output immediately highlights the intrusion pivot:
+Watch out for one classic edge case: internet scanners routinely send raw TLS ClientHello bytes (`\x16\x03\x01...`) or malformed HTTP/0.9 lines to plain HTTP listeners. Those lines contain zero quotes, which collapses `NF` under `-F'"'` and shifts `$9` under whitespace splitting. Filtering `NF >= 6` (with `-F'"'`) or checking `$9 ~ /^[0-9]{3}$/` keeps garbage probes from polluting your status-code table.
+
+Running that sequence against the lab dataset surfaces the intrusion pivot right away:
 
 ```text
     412 12/Jun/2026:03:14 198.51.100.77
@@ -65,33 +84,30 @@ Typical output immediately highlights the intrusion pivot:
 [12/Jun/2026:03:15:02 "GET /api/v1/export?format=csv
 ```
 
-That tells the full story: automated scanning at `03:14` switched tools mid-minute, authenticated at `/api/v1/auth/login`, and pulled `/api/v1/export` 39 seconds later.
+The timeline tells the story clearly: automated directory probing at `03:14` switched clients (`Nuclei` to `python-requests`), authenticated at `/api/v1/auth/login`, and pulled `/api/v1/export` thirty-nine seconds later.
 
-## Querying Structured JSONL Audit Trails with jq
+## Streaming JSONL Audit Logs with `jq`
 
-Avoid `jq -s` (slurp) on large JSONL logs—loading a 500 MB file as one JSON array spikes memory fast. Stream line-by-line with `jq -r` and pipe `@tsv` output into `sort | uniq -c` or `awk`:
+Application and cloud IAM logs usually arrive as newline-delimited JSON (`audit.jsonl`). Never pass `-s` (slurp) to `jq` on big files—`-s` loads every object into one giant in-memory JSON array, multiplying RAM usage by 5×–10× over the file size. Keep `jq` in default streaming mode, emit tab-separated values with `@tsv`, and guard optional keys with `// "-"` so missing fields never collapse columns:
 
 ```bash
-# 1. Summarize event types and outcomes
-jq -r '[.event, .outcome] | @tsv' audit.jsonl | LC_ALL=C sort | uniq -c | LC_ALL=C sort -rn
+# 1. Summarize event types and outcomes without slurping
+jq -r '[.event // "-", .outcome // "-"] | @tsv' audit.jsonl \
+  | LC_ALL=C sort -S 50% | uniq -c | LC_ALL=C sort -rn
 
-# 2. Spot password-spraying IPs targeting many distinct usernames
-jq -r 'select(.event == "auth.login" and .outcome == "failure")
-  | [.src_ip, .actor.username] | @tsv' audit.jsonl \
+# 2. Detect password spraying (one source IP failing across >= 5 distinct usernames)
+jq -Rr 'fromjson? | select(.event == "auth.login" and .outcome == "failure")
+  | [.src_ip // "-", .actor.username // "-"] | @tsv' audit.jsonl \
   | LC_ALL=C sort -u \
-  | LC_ALL=C awk '{count[$1]++} END {for (ip in count) if (count[ip] >= 5) print count[ip], ip}' \
+  | LC_ALL=C awk -F'\t' '{count[$1]++} END {for (ip in count) if (count[ip] >= 5) print count[ip], ip}' \
   | LC_ALL=C sort -rn
 ```
 
-Deduplicating `(src_ip, username)` pairs with `sort -u` before counting cleanly separates **password spraying** (one IP probing dozens of accounts) from a single user mistyping their password repeatedly.
+Two details make that second pipeline reliable in messy captures. First, `jq -Rr 'fromjson? | ...'` skips truncated or non-JSON lines cleanly instead of aborting halfway through a 2 GB file. Second, running `sort -u` on `(src_ip, username)` pairs before counting separates **password spraying** (one IP touching dozens of accounts) from a single legitimate user mistyping their password ten times.
 
-## Cross-Log Correlation & Parsing Pitfalls
+## Cross-Log Correlation & Three Parser Traps
 
-Cross-reference confirmed auth IPs from `audit.jsonl` back against `access.log` while watching for three classic traps:
-
-- **Spoofed `X-Forwarded-For`:** If Nginx logs `$http_x_forwarded_for` as `$1` instead of `$remote_addr`, clients can inject fake IPs. Verify the real TCP peer address before attributing.
-- **Timezone drift:** Access logs often record local offsets (`+0700`) while cloud JSONL emits UTC `Z`. Normalize timestamps to UTC before correlating.
-- **ANSI terminal injection:** Untrusted User-Agents can embed terminal escape sequences; inspect raw lines with `cat -v` rather than bare `cat`.
+Once `audit.jsonl` confirms which source IPs authenticated, join them back against `access.log` in a single pass using `awk`'s `NR==FNR` two-file pattern:
 
 ```bash
 jq -r 'select(.event == "auth.login" and .outcome == "success") | .src_ip' audit.jsonl \
@@ -101,12 +117,17 @@ LC_ALL=C awk 'NR==FNR {ips[$1]=1; next} ($1 in ips) && $9==200 {print $1, $4, $7
   /tmp/auth_ips.txt access.log | head -n 20
 ```
 
-## Blue-Team Hardening Checklist
+Before attributing an incident, double-check three subtle failure modes that trip up quick scripts:
 
-- Emit structured JSON logs at the reverse proxy (`escape=json` in Nginx) so quotes and spaces never break field boundaries.
-- Log `$remote_addr` separately from proxy-validated forwarding headers.
-- Rate-limit login and export routes by IP and account, alerting on high distinct-username failure ratios.
-- Ship logs in real time to append-only remote storage so local tampering cannot hide early recon.
+- **Spoofed or chained `X-Forwarded-For`:** If Nginx logs `$http_x_forwarded_for` in column 1 instead of `$remote_addr`, clients can forge `127.0.0.1` or inject comma-separated chains (`"1.2.3.4, 10.0.0.8"`), breaking whitespace field offsets.
+- **Timezone drift and rotation jitter:** Edge proxies often stamp local offsets (`+0700`) while cloud audit trails emit UTC (`Z`), and high-volume workers flush log buffers slightly out of chronological order across `.log` and `.log.1.gz`.
+- **ANSI escape injection:** Attackers occasionally place `\x1b[2J` or OSC sequences inside User-Agents to scramble a responder's terminal. Inspect untrusted rows with `cat -v` or `less` (without `-r`) so control characters stay harmlessly escaped.
+
+## Production Logging & Detection Takeaways
+
+- Configure Nginx with `log_format json_combined escape=json` and log `$remote_addr` separately from proxy-validated forwarding headers so quotes, spaces, and spoofed headers never break downstream parsers.
+- Forward edge and auth logs continuously to append-only remote storage so local file tampering after an intrusion cannot erase early recon.
+- Turn your `awk`/`jq` pivots directly into alerting rules: trigger on distinct-username failure bursts per source IP, and alert whenever a newly authenticated session hits bulk-export routes (`/export`, `/dump`) seconds after login.
 
 ---
 

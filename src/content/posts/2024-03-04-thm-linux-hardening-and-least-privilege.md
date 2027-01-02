@@ -13,25 +13,38 @@ comments: true
 readingTime: 5
 ---
 
-Hello, **SuiiKawaii** here! 💙☄️ When auditing Linux hosts in TryHackMe labs or real production servers, full root compromise rarely comes from a dramatic kernel zero-day—it usually comes from quiet permission drift left behind over months of administration. Today we'll walk through how SUID bits, POSIX file capabilities, sudoers rules, and cron paths actually interact with the Linux kernel's credential model, and how to audit them cleanly.
+Inheriting an older jump host or build VM almost always follows the same script: `sudo -l` looks harmless on the surface, yet one sweep with `find` and `getcap` uncovers a forgotten C wrapper in `/usr/local/bin` or `cap_setuid` left on a Python interpreter after a long-forgotten debugging session. Full root compromise on Linux rarely needs an exotic kernel zero-day—it comes from quiet permission drift piling up across `SUID` bits, POSIX capabilities, `sudoers` drop-ins, and scheduled jobs.
 
 ![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
-## Why Least Privilege Drifts on Linux
+## How the Kernel Evaluates Privilege Transitions
 
-Every Linux process tracks multiple user identifiers in kernel memory: the **real UID** (`ruid`, who launched the process), the **effective UID** (`euid`, which the kernel checks for file and syscall permissions), and the **saved set-user-ID** (`suid`, used when dropping and restoring privileges). On a clean host, transitions from an unprivileged `ruid` to `euid=0` should happen only through tightly audited gates like `sudo`, `su`, or `passwd`.
+Inside the Linux kernel (`struct cred`), every running process tracks separate identity fields: the **real UID** (`ruid`, who launched the process), the **effective UID** (`euid`, checked on file and syscall authorization), the **saved set-user-ID** (`suid`, used when dropping and restoring privileges), the **filesystem UID** (`fsuid`, used specifically for VFS permission checks and usually matching `euid`), and a **capabilities** bitmask (`cap_permitted`, `cap_effective`, `cap_inheritable`, `cap_bset`). Alongside `struct cred`, PAM sets an immutable **audit UID** (`auid`, visible in `/proc/self/loginuid`) at initial SSH or console login so `auditd` can trace root commands back to the original human session even after `sudo` or `su` shifts `euid` to `0`.
 
-Over time, convenience changes erode those gates. An engineer sets `CAP_NET_RAW` on a diagnostic binary, adds a wildcard `sudo` exception for log rotation, or drops a maintenance script into `/etc/cron.d` owned by a service group. Auditing those surfaces systematically lets defenders collapse privilege-escalation paths before an attacker with a foothold ever enumerates them.
+When a user executes a binary through `execve()`, the kernel inspects both mode bits (`04000` SUID / `02000` SGID) and the `security.capability` extended attribute:
+
+```text
+execve("/usr/local/bin/helper")
+   │
+   ├── Interpreted script (#!)? ──▶ Kernel ignores SUID/SGID (avoids TOCTOU race)
+   │
+   └── Compiled ELF binary:
+         ├── Has SUID root or file capability?
+         │     ├── Sets new euid / cap_effective in struct cred
+         │     └── Sets AT_SECURE = 1 in ELF auxiliary vector
+         │           └── ld.so strips LD_PRELOAD, LD_LIBRARY_PATH, etc.
+         └── Normal binary -> keeps caller's unprivileged creds
+```
+
+Two details here trip up beginners. First, Linux intentionally **ignores SUID/SGID on `#!` scripts** (`binfmt_script`) because an attacker could swap the script file between the kernel reading the shebang line and the interpreter opening the script. Second, `AT_SECURE=1` causes `ld.so` to sanitize `LD_PRELOAD` and `LD_LIBRARY_PATH` automatically whenever `ruid != euid` or file capabilities elevate `cap_permitted`—so privilege bugs in compiled binaries usually come from `RPATH`/`RUNPATH` misconfigurations, `system()` calls relying on `$PATH`, or unsafe logic rather than trivial `LD_PRELOAD` injection.
 
 ---
 
-## Auditing SUID and SGID Binaries
+## Hunting Unpackaged SUID and SGID Binaries
 
-When an executable carries the SUID (`04000`) or SGID (`02000`) mode bit, `execve()` elevates the child process's `euid` or `egid` to the file's owner or group. Note that modern Linux kernels ignore SUID on interpreted scripts starting with `#!` to avoid race conditions between interpreter startup and file reads—meaning SUID risk concentrates on compiled ELF binaries or custom C wrappers around scripts.
-
-A fast discovery pass skips virtual filesystems (`/proc`, `/sys`, `/dev`) and cross-checks every hit against the distribution's package database so unexpected or modified binaries stand out immediately:
+A fast discovery pass skips virtual filesystems (`/proc`, `/sys`, `/dev`) with `-xdev` and cross-checks every hit against the distribution's package database (`dpkg -S` on Debian/Ubuntu, `rpm -qf` on RHEL/Fedora) so custom or modified binaries stand out immediately:
 
 ```bash
 # Enumerate SUID/SGID files on real filesystems only
@@ -42,22 +55,23 @@ find / -xdev \( -perm -4000 -o -perm -2000 \) -type f -printf '%m %u:%g %p\n' 2>
 4755 root:root /usr/bin/passwd
 4755 root:root /usr/local/bin/backup-helper   # Not from a distro package!
 
-# Verify whether the suspicious binary belongs to an installed Debian package
+# Verify whether the suspicious binary belongs to an installed package
 dpkg -S /usr/local/bin/backup-helper
 # dpkg-query: no path found matching pattern /usr/local/bin/backup-helper
 ```
 
-Any custom binary not tracked by `dpkg` or `rpm` deserves immediate inspection with `strings`, `ldd`, and `objdump`. Common flaws in lab-built SUID wrappers include calling `system("tar ...")` without an absolute path (allowing `$PATH` hijacking) or inheriting `LD_PRELOAD` when linked carelessly—though `ld.so` strips `LD_*` variables whenever `AT_SECURE` is set (`ruid != euid`).
+Any custom binary missing from the package manager deserves inspection with `readelf -d /usr/local/bin/backup-helper` (checking `RPATH` or `RUNPATH` entries for writable directories or `$ORIGIN`), `ldd`, and `strings`. In lab-built SUID wrappers, the classic mistake is calling `system("tar -czf ...")` or `popen()` without an absolute binary path or environment sanitization (`clearenv()`), allowing an unprivileged user to prepend a malicious `tar` script in `$PATH` and inherit the wrapper's `euid=0` inside `/bin/sh -c`. Prefer `execve()` with hardcoded paths, or drop the custom binary altogether in favor of a scoped systemd service unit.
 
 ---
 
-## POSIX File Capabilities (`getcap`)
+## File Capabilities: Granular Privileges That Still Bite
 
-Instead of granting full `euid=0` via SUID, Linux divides root authority into discrete **file capabilities** stored in the `security.capability` extended attribute. That model is safer in theory, yet several capabilities remain equivalent to full root if assigned to general-purpose tools or interpreters:
+Rather than granting all-or-nothing `euid=0` via SUID, POSIX file capabilities store fine-grained privileges in `security.capability` extended attributes (`e` = effective, `p` = permitted, `i` = inheritable). While narrower in theory, assigning certain capabilities to general-purpose tools or runtimes still yields full root:
 
-- `cap_setuid`: Allows calling `setuid(0)` directly from any process running the binary.
-- `cap_dac_read_search`: Bypasses file read and directory search checks across the entire filesystem (exposing `/etc/shadow` or SSH private keys).
-- `cap_sys_ptrace` / `cap_sys_admin`: Enables attaching to root processes or mounting filesystems.
+- `cap_setuid`: Lets the process call `setuid(0)` directly.
+- `cap_dac_read_search`: Bypasses file-read and directory-search DAC checks across the filesystem (exposing `/etc/shadow` and root SSH keys).
+- `cap_chown` / `cap_fowner`: Allows reassigning ownership of `/etc/sudoers` or `/etc/passwd`.
+- `cap_sys_ptrace` / `cap_sys_admin`: Permits attaching to root processes or mounting filesystems.
 
 ```bash
 # Recursively inspect file capabilities across the host
@@ -70,15 +84,13 @@ getcap -r / 2>/dev/null
 /usr/local/bin/log-reader cap_dac_read_search=ep
 ```
 
-Here, `/usr/bin/ping` holding `cap_net_raw=ep` (effective and permitted) is standard, whereas `cap_setuid=ep` on an interpreter like `python3.11` gives any local user instant UID 0 execution. Remove dangerous capabilities with `sudo setcap -r /usr/bin/python3.11` and isolate privileged log reading behind a dedicated system service.
+Remove dangerous capabilities with `sudo setcap -r /usr/bin/python3.11`. When a daemon genuinely needs one privilege (such as binding port `443` without root), prefer systemd's `AmbientCapabilities=CAP_NET_BIND_SERVICE` inside its unit file instead of attaching `setcap` globally to a shared binary on disk.
 
 ---
 
-## Sudoers Hygiene and Cron Job Boundaries
+## Sudoers and Cron Hygiene (and the `noexec` Edge Case)
 
-`sudo -l` reveals which commands the current user may run as another user. Two subtle mistakes dominate real audits: granting `NOPASSWD` to binaries capable of spawning subshells or reading arbitrary files (`less`, `vim`, `find`, `awk`, `env`), and using unanchored shell wildcards in command arguments. For example, allowing `/bin/tar -czf /var/backups/app.tar.gz *` or `/usr/bin/systemctl restart app-*` often permits option injection (`--checkpoint-action=exec=...`) or path traversal (`../`).
-
-Similarly, cron jobs defined in `/etc/crontab` or `/etc/cron.d/*` execute as `root` on a predictable schedule. If the cron `PATH` includes a user-writable directory, or if the invoked script itself has `0664` permissions owned by a non-root group, any member of that group can alter root's next scheduled run.
+Running `sudo -l` shows what a user can execute under elevated rights. Two patterns dominate real audits: allowing `NOPASSWD` on tools with built-in subshells or file-write primitives (`less`, `vim`, `find`, `awk`, `env`), and leaving unanchored wildcards in arguments (like `/bin/tar -czf /var/backups/app.tar.gz *`, which enables `--checkpoint=1 --checkpoint-action=exec=...` flag injection).
 
 ```text
 # RISKY /etc/sudoers.d/support-ops (wildcard + pager shell escape)
@@ -90,13 +102,15 @@ Defaults env_reset, secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/b
 svc_ops ALL=(root) NOPASSWD: /usr/bin/journalctl -u app.service --no-pager -n 100
 ```
 
-Always validate drop-in edits with `visudo -cf /etc/sudoers.d/support-ops` before saving; a syntax error locks out `sudo` across the system. Adding `Defaults noexec` blocks `execve()` from child binaries when supported by the pager or tool, and fixed flags eliminate wildcard expansion.
+Validate every drop-in with `visudo -cf /etc/sudoers.d/support-ops` before saving. Keep one subtle `sudoers` limitation in mind: `Defaults noexec` works by preloading `sudo_noexec.so` via `LD_PRELOAD` to block `execve()`. It stops interactive shell escapes in dynamically linked pagers like `less`, **but** statically linked binaries, setuid helpers, and interpreters (`python3`, `perl`) that alter files using direct `open()`/`write()` syscalls bypass `noexec` completely.
+
+For cron jobs in `/etc/crontab` and `/etc/cron.d/*`, check both `PATH=` ordering and target script ownership—any directory on cron's `PATH` or script with `0664` permissions owned by a non-root group gives that group scheduled root execution. Watch out for one subtle distribution quirk too: on Debian and Ubuntu, `run-parts` (which drives `/etc/cron.daily` and `/etc/cron.hourly`) silently ignores filenames containing dots such as `backup.sh`, whereas `/etc/cron.d/*` requires a sixth username field and strict `0644` `root:root` permissions on the drop-in file itself. Even when `cronie` or `vixie-cron` refuses to parse a group-writable `/etc/cron.d` drop-in directly, it happily executes a `0775` helper script referenced *inside* a `0644` cron definition—so always audit both the cron entry and every script or binary path it invokes.
 
 ---
 
-## Baseline Verification Script
+## Baseline Drift Verification
 
-Once you remediate a host, capture a deterministic baseline so future package updates or ad-hoc changes trigger alerts immediately:
+After remediating a host, capture a deterministic snapshot so unexpected permission or binary changes surface immediately:
 
 ```bash
 #!/usr/bin/env bash
@@ -107,19 +121,17 @@ mkdir -p "$AUDIT_DIR"
 
 {
   echo "=== SUID/SGID ==="
-  find / -xdev \( -perm -4000 -o -perm -2000 \) -type f 2>/dev/null | sort
+  find / -xdev \( -perm -4000 -o -perm -2000 \) -type f -printf '%m %u:%g %p\n' 2>/dev/null | sort
   echo "=== CAPABILITIES ==="
   getcap -r / 2>/dev/null | sort
+  echo "=== SUDOERS HASHES ==="
+  sha256sum /etc/sudoers /etc/sudoers.d/* 2>/dev/null || true
   echo "=== WORLD-WRITABLE CRON TARGETS ==="
   find /etc/cron* /var/spool/cron -perm -002 -ls 2>/dev/null
 } > "${AUDIT_DIR}/baseline-$(date +%F).txt"
 ```
 
-Diffing today's snapshot against a known-good baseline turns privilege auditing from a reactive one-off lab exercise into repeatable host hygiene.
-
----
-
-## Thanks for reading!
+Diffing today's output against a clean baseline turns privilege auditing from a reactive lab checklist into continuous host verification.
 
 Keep your permissions tight and your baselines clean — **Otsumachi!!** 💙☄️✨
 

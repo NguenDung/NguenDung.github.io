@@ -11,20 +11,40 @@ tags: ["tryhackme", "web", "burp-suite", "http"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Yahallo~ **SuiiKawaii** here! 💙☄️ When you open Burp Suite for the first time against a TryHackMe web target, the firehose of telemetry, fonts, and browser background pings can drown out the single API call that actually matters. In this walkthrough, we structure a clean, repeatable audit workflow across **Target Scope**, **Proxy**, **Repeater**, and **Comparer**—and show how to turn manual findings into deterministic regression tests.
+A web form in Chrome DevTools can look locked down with `disabled` fields, `maxlength` caps, and client-side role checks—until you replay the exact request in Burp Repeater and watch the backend accept an unexpected `Content-Type` or an unauthenticated `X-HTTP-Method-Override` header. **TryHackMe — Burp Suite Basics** shows how to tame proxy noise with strict scope rules, probe HTTP parser behavior in **Repeater**, catch subtle leaks with **Comparer**, and turn findings into repeatable CI checks.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-## 1. Scope Hygiene Before Intercepting Traffic
+## How Burp Sits on the Wire (and Why Scope Comes First)
 
-An intercepting proxy sits directly between your browser and the internet. Without strict scope boundaries, every browser tab, OCSP check, and third-party analytics script flows through Burp's logger—cluttering HTTP History and risking accidental requests against out-of-scope hosts.
+Burp Proxy operates as an explicit HTTP/TLS interceptor between a dedicated browser profile and the target server. For HTTPS targets, Burp terminates the client's TLS handshake using a local Root CA you install in the test browser, dynamically minting leaf certificates matching the `SNI` hostname before opening a second TLS session to the origin. Installing that CA in an isolated profile rather than your OS-wide trust store avoids breaking unrelated desktop apps and lets you test TLS-strict targets without hitting unbypassable HSTS preload errors.
 
-Before toggling **Intercept is on**, configure **Target > Scope settings** to use advanced regular expressions matching only your authorized lab host, and exclude destructive paths such as `/logout` so automated browsing never invalidates your test session:
+Inside **Proxy > Proxy settings**, two quality-of-life rules save hours of debugging: enable **"Match and Replace"** rules to strip conditional cache headers (`If-None-Match` and `If-Modified-Since`) so origin servers return full `200 OK` bodies instead of empty `304 Not Modified` responses, and disable browser background requests that pollute your timeline.
+
+```text
++--------------------+      TLS (Burp CA)      +-------------------------+     HTTP/1.1 or H2     +---------------+
+| Dedicated Chromium | ----------------------> | Burp Proxy (:8080)      | ---------------------> | Target Origin |
+| --proxy-server     |                         | Scope Filter -> History |                        | 10.10.42.17   |
++--------------------+                         +------------+------------+                        +---------------+
+                                                            |
+                                                 +----------+----------+
+                                                 | Repeater / Comparer |
+                                                 +---------------------+
+```
+
+Because every browser tab generates background noise (OCSP checks, extension pings, telemetry, fonts), isolate the session before intercepting traffic:
+
+```bash
+# Launch an isolated browser profile pointed exclusively at Burp Proxy
+chromium --proxy-server="http://127.0.0.1:8080" --user-data-dir=/tmp/burp-audit-profile &
+```
+
+Inside **Target > Scope settings**, anchor host regexes tightly and exclude destructive endpoints like `/auth/logout` so clicking around or running passive checks never invalidates your test session:
 
 ```json
 {
@@ -43,15 +63,15 @@ Before toggling **Intercept is on**, configure **Target > Scope settings** to us
 }
 ```
 
-Next, enable **"Drop all out-of-scope requests"** in Proxy settings (or set Proxy History display filters to **"Show only in-scope items"** and **"Hide 4xx/static MIME types"**). Keeping a dedicated Chromium profile routed exclusively to `127.0.0.1:8080` prevents personal traffic from touching the audit project file.
+Enable **"Drop all out-of-scope requests"** (or filter Proxy History to in-scope non-static items) so third-party domains never enter your project file.
 
 ---
 
-## 2. Iterative Hypothesis Testing in Repeater
+## Mutating Raw Requests in Repeater
 
-Browser forms silently normalize whitespace, enforce HTML5 `maxlength` attributes, and hide custom headers. **Repeater** (`Ctrl+R`) bypasses client-side UI constraints so you can mutate raw HTTP/1.1 or HTTP/2 requests byte-for-byte and observe how the backend router, serializer, and authorization middleware respond.
+Browser UIs normalize whitespace, encode URLs automatically, and constrain HTTP verbs. **Repeater** (`Ctrl+R`) lets you edit raw wire frames—switching between HTTP/1.1 and HTTP/2 in the Inspector panel—to test how the reverse proxy and application framework actually parse input.
 
-Consider testing an invoice lookup endpoint in a lab app for object-level authorization flaws (BOLA/IDOR) or parser confusion:
+Take a typical invoice lookup endpoint from a lab target:
 
 ```http
 GET /api/v1/invoices/1042 HTTP/1.1
@@ -62,20 +82,21 @@ Connection: close
 
 ```
 
-In Repeater, change only one variable per send—for instance:
-1. Swap `/1042` to `/1041` (another user's resource) while keeping your `Bearer` token intact.
-2. Test `Content-Type: application/json` vs `application/x-www-form-urlencoded` on `POST`/`PATCH` endpoints to see if an alternate parser skips DTO validation.
-3. Toggle `X-HTTP-Method-Override: PUT` or trailing slashes (`/1041/`) to check whether reverse-proxy ACLs and framework routes disagree on path normalization.
+Change a single invariant per request to keep observations unambiguous:
+1. **Object-level authorization (BOLA/IDOR):** Swap `/1042` to `/1041` while keeping `user_12`'s bearer token intact.
+2. **Parser and serializer confusion:** On `POST`/`PATCH` routes, test `Content-Type: application/json` against `application/x-www-form-urlencoded` to see whether an alternate body parser bypasses schema validation.
+3. **Path and verb normalization mismatches:** Test `X-HTTP-Method-Override: PUT`, trailing slashes (`/1041/`), or mixed casing (`/API/v1/...`) to spot discrepancies between edge WAF ACLs and backend framework routers.
 
-Keep **Update Content-Length** enabled in Repeater's menu when editing request bodies so the server never hangs waiting on a mismatched frame length, unless you are deliberately auditing HTTP request smuggling.
+Keep **Update Content-Length** enabled in Repeater's menu during body edits so origins do not hang waiting on truncated frames. Remember three protocol-level gotchas when interpreting Repeater results:
+- **HTTP/2 header normalization:** HTTP/2 (`HPACK`) forces all header names to lowercase on the wire and disallows connection-specific headers like `Connection: close`. Switch the **Inspector > Request attributes** protocol toggle to `HTTP/1.1` whenever testing case-sensitive header parsers or duplicate `Transfer-Encoding` edge cases.
+- **Keep-alive socket reuse vs `Connection: close`:** Omitting `Connection: close` on HTTP/1.1 reuses persistent sockets, which can mask session-state leaks tied to TCP connection pooling on custom reverse proxies.
+- **Built-in offline decoding:** Use Burp's **Inspector** panel to decode URL, Base64, and JWT header/claim segments locally rather than pasting live session tokens into third-party websites.
 
 ---
 
-## 3. Spotting Subtle Differences with Comparer
+## Catching Side Channels with Comparer
 
-When testing blind logic bugs, authentication responses, or rate-limit thresholds, two `403` or `404` responses often look identical in the browser UI yet differ slightly in headers, timing, or body length. Right-click both requests or responses in HTTP History or Repeater and send them to **Comparer** (`Words` or `Bytes` mode).
-
-A typical Comparer diff on a leaky authorization check reveals differences missed at a glance:
+Blind logic flaws and enumeration bugs rarely announce themselves with obvious HTML changes. Two failed requests may both look like "Access Denied" in the browser while leaking internal state through response headers, status codes, or byte lengths. Sending both responses from HTTP History or Repeater into **Comparer** (`Words` or `Bytes` mode) surfaces those deltas immediately:
 
 ```text
 === Response A (ID=1041, owned by user_99) ===
@@ -93,16 +114,16 @@ X-Auth-Reason: record-missing
 {"error":"Not Found","detail":"Unknown ID"}
 ```
 
-Even without returning the invoice body, returning `403` for existing records and `404` for missing ones lets an enumerator map valid customer IDs. On sensitive routes, defenders should enforce ownership checks consistently and consider returning uniform `404 Not Found` responses (while stripping diagnostic `X-Auth-Reason` headers in production).
+Returning `403` for existing records and `404` for missing ones lets an unprivileged caller enumerate every valid invoice ID—even without reading the payload. Before reporting a differential `Content-Length` or timing delta, verify in Comparer that you are not simply diffing rotating `Set-Cookie`, CSRF nonce, or edge cache headers (`X-Cache`, `Age`, `CF-Cache-Status`) injected by a CDN sitting in front of the application.
 
 ---
 
-## 4. Turning Manual Repeater Checks into CI Regression Tests
+## Exporting Repeater Findings to CI and Hardening Apps
 
-Manual proxy work should never stay trapped inside a `.burp` project file. Once you verify a finding or fix in Repeater, export the exact request as a `curl` command (or wrap it in a test suite) so engineering teams can verify the patch deterministically after every deploy:
+Findings discovered manually in Repeater belong in version-controlled regression tests, not forgotten inside a local `.burp` project file. Copy the verified request as a `curl` snippet and assert uniform server behavior in CI after every deploy:
 
 ```bash
-# Reproducible regression check verifying cross-tenant access is denied uniformly
+# Assert cross-tenant and nonexistent IDs return the exact same HTTP status
 for id in 1041 9999; do
   status=$(curl -s -o /dev/null -w "%{http_code}" \
     -H "Authorization: Bearer ${TEST_USER_TOKEN}" \
@@ -111,19 +132,13 @@ for id in 1041 9999; do
 done
 ```
 
----
-
-## 5. Web Audit & Hardening Takeaways
-
-- **Pin strict target scope first:** Use anchored regexes, exclude logout/destructive routes, and isolate the browser profile.
-- **Mutate one invariant at a time:** Use Repeater to test HTTP methods, headers, `Content-Type` parsers, and resource IDs independently.
-- **Diff responses systematically:** Use Comparer on status codes, `Content-Length`, and custom debug headers to catch enumeration side channels.
-- **Automate the fix check:** Convert every validated Repeater proof into a CI test asserting strict server-side object ownership and uniform error responses.
+### Defensive Web Hardening Notes
+- **Scope and isolate audit tooling:** Anchor target regexes, exclude logout/state-reset routes, and keep a separate browser profile for proxy testing.
+- **Unify authorization failure responses:** Enforce tenant/object ownership in middleware or service queries and return uniform `404 Not Found` payloads without diagnostic `X-Auth-Reason` headers.
+- **Disable unneeded parser fallbacks:** Reject unsupported `Content-Type` headers with `415 Unsupported Media Type`, strip `X-HTTP-Method-Override` at the reverse proxy unless explicitly required, and align path normalization rules between WAF and router.
 
 ---
 
-## Thanks for reading!
-
-Happy hunting and clean scopes — **Otsumachi!!** 💙☄️✨
+Until next time — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/images/narnia/sui.gif)

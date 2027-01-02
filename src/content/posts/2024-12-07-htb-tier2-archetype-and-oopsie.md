@@ -10,22 +10,27 @@ difficulty: "Intermediate"
 tags: ["hackthebox", "web", "cookies-sessions", "auth-bypass", "priv-esc", "idor"]
 officialUrl: "https://app.hackthebox.com/starting-point"
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Halloo **SuiiKawaii** dessu!! ✨ Hack The Box Starting Point Tier 2 steps up from single-misconfiguration boxes into realistic multi-stage chains. **Archetype** and **Oopsie** pair classic service-layer exposure—cleartext database configs on SMB, over-privileged MSSQL logins, and unquoted/relative `PATH` lookups—with web application authorization flaws like predictable IDOR parameters and unsigned role cookies.
+Real incident postmortems rarely hinge on a single exotic zero-day; they happen when three or four routine trust boundaries erode at once. **Archetype** and **Oopsie** mark that exact jump in Hack The Box Starting Point Tier 2—bridging exposed SMB build artifacts, over-privileged MSSQL service roles, client-trusted authorization cookies, and setuid helpers executing unqualified shell commands.
 
 ![Suisei Sparkle](/assets/images/picoctf/suisei-1.gif)
 
-## Auditing Multi-Stage Trust Chains in Tier 2
+## Mapping the Cross-Layer Trust Boundaries
 
-Single bugs rarely bring down an environment on their own; incidents happen when small oversights link across tiers. In **Archetype**, an exposed network share leaks a credential that becomes dangerous because SQL Server runs with `sysadmin` rights and `xp_cmdshell` enabled. In **Oopsie**, an unauthenticated upload or admin view is gated only by client-editable cookies and sequential user IDs, then compounded on the host by a privileged binary invoking an unqualified command name.
+Looking at both targets as connected systems rather than isolated puzzles makes every escalation step predictable:
 
-Treating both boxes as architecture audits reveals two clear security boundaries: **infrastructure credential/service isolation** and **server-side web authorization**.
+```text
+[Archetype] SMB 'backups' (anon) ──> prod.dtsConfig ──> MSSQL sysadmin + xp_cmdshell ──> OS Shell
+[Oopsie]    IDOR (?id=1) ──────────> Forge Cookie (role=admin) ──> Upload / Shell ──> SUID PATH Hijack
+```
 
-## Archetype: SMB Config Exposure & Over-Privileged SQL Services
+In both chains, breaking *any* individual link stops the takeover, yet proper architecture auditing fixes the root design assumption at each tier.
 
-During enumeration of Archetype, an anonymous or guest-accessible SMB `backups` share exposes an SSIS package configuration file (`prod.dtsConfig`). Leaving deployment XML artifacts on general file shares is a common operational anti-pattern when CI pipelines archive build outputs without secret scrubbing:
+## Archetype: Unscrubbed SSIS Artifacts & SQL Server Privilege
+
+Enumerating SMB shares on Archetype exposes a guest-readable `backups` share containing an SSIS deployment configuration (`prod.dtsConfig`). By default, SSIS package protection levels (`EncryptSensitiveWithUserKey`) strip or DPAPI-encrypt connection passwords when exported—unless an engineer sets `DontSaveSensitive` alongside an unencrypted `.dtsConfig` XML override during deployment:
 
 ```xml
 <DTSConfiguration>
@@ -35,32 +40,35 @@ During enumeration of Archetype, an anonymous or guest-accessible SMB `backups` 
 </DTSConfiguration>
 ```
 
-On its own, a read-only database credential limits blast radius to the `Catalog` database. The escalation risk appears when `ARCHETYPE\sql_svc` belongs to the `sysadmin` fixed server role and `xp_cmdshell` is active—turning SQL access into OS command execution under the SQL service account.
+On a hardened host, an ETL service credential only queries the `Catalog` database. On Archetype, `ARCHETYPE\sql_svc` is a member of the `sysadmin` fixed server role and `xp_cmdshell` is enabled—turning any TDS (`1433/tcp`) login into direct OS command execution under the SQL Server service account. Notice also how SQL Server exposes outbound coercion vectors even when `xp_cmdshell` is disabled: calling `EXEC master..xp_dirtree '\\10.10.14.x\share';` forces the SQL Server service account to authenticate over SMB to an external listener, leaking Net-NTLMv2 challenge/response hashes for offline cracking or cross-protocol relay if outbound `445/tcp` is permitted.
 
-In an authorized SQL Server security review, check both settings directly and disable `xp_cmdshell` unless an explicitly signed proxy job requires it:
+Another subtle edge case in MSSQL hardening is `xp_cmdshell_proxy_account`. When non-`sysadmin` users are ever delegated `xp_cmdshell` execution, SQL Server impersonates that proxy credential rather than the service account itself; for `sysadmin` members, however, `xp_cmdshell` always runs directly under the SQL Server process token—meaning any `SeImpersonatePrivilege` held by a standard Windows service account immediately escalates to `NT AUTHORITY\SYSTEM`. On the detection side, every `xp_cmdshell` invocation produces a clear parent-child process anomaly in Windows Event ID `4688` (or Sysmon Event ID `1`): `sqlservr.exe` spawning `cmd.exe` alongside a network logon (`Event ID 4624`, Logon Type `3`) over `1433/tcp`, which almost never happens in healthy database workloads.
+
+Audit SQL Server instances directly for dangerous extended procedures and over-broad `sysadmin` membership:
 
 ```sql
--- Audit xp_cmdshell status and sysadmin role membership
+-- Check xp_cmdshell, Ole Automation, and CLR state
 SELECT name, value_in_use
 FROM sys.configurations
-WHERE name IN ('show advanced options', 'xp_cmdshell');
+WHERE name IN ('show advanced options', 'xp_cmdshell', 'Ole Automation Procedures', 'clr enabled');
 
-SELECT m.name AS login_name, r.name AS server_role
+-- List all principals holding sysadmin rights
+SELECT m.name AS login_name, m.type_desc, r.name AS server_role
 FROM sys.server_role_members srm
 JOIN sys.server_principals r ON srm.role_principal_id = r.principal_id
 JOIN sys.server_principals m ON srm.member_principal_id = m.principal_id
 WHERE r.name = 'sysadmin';
 
--- Hardening: disable xp_cmdshell and drop unnecessary sysadmin membership
+-- Remediation: disable xp_cmdshell and revoke unnecessary sysadmin roles
 EXEC sp_configure 'show advanced options', 1; RECONFIGURE;
 EXEC sp_configure 'xp_cmdshell', 0; RECONFIGURE;
 ```
 
-Always pair this with least-privilege Windows service accounts (gMSA) and move connection secrets out of `.dtsConfig` XML files into Windows Credential Manager, Azure Key Vault, or environment-injected secret stores.
+At the Windows layer, run SQL Server under a **Group Managed Service Account (gMSA)** without local administrator or `SeImpersonatePrivilege` abuse paths unless explicitly needed, restrict SMB share ACLs away from `Everyone`/`Guest`, and strip `.dtsConfig` secrets into Windows Credential Manager or a vault injected at runtime.
 
-## Oopsie: Broken Object-Level Authorization & Unsigned Cookies
+## Oopsie: IDOR Enumeration & Client-Trusted Cookies
 
-Oopsie shifts the focus to a PHP web application where `/cdn-cgi/login/admin.php` manages account records and file uploads. Inspecting traffic shows two independent authorization failures in the same controller:
+Oopsie shifts to a PHP web tier where `/cdn-cgi/login/admin.php` exposes account records and file uploads. Inspecting the HTTP exchange reveals two distinct authorization defects stacked on the same endpoint:
 
 ```http
 GET /cdn-cgi/login/admin.php?content=accounts&id=1 HTTP/1.1
@@ -73,42 +81,54 @@ Content-Type: text/html; charset=UTF-8
 <tr><td>1</td><td>admin</td><td>admin@megacorp.htb</td></tr>
 ```
 
-1. **Insecure Direct Object Reference (IDOR):** Passing `id=1` returns another user's account ID (`34322`) and email without checking whether the authenticated session owns `id=1` or holds an admin role.
-2. **Client-Trusted Role Cookies:** Sending `role=admin` alongside the discovered `user=34322` satisfies the upload panel's privilege check because the server reads raw cookie attributes rather than a server-side session store or HMAC-signed token.
+First, the query handler suffers from **Broken Object-Level Authorization (IDOR)**: supplying `id=1` returns the administrator's numeric `user` identifier (`34322`) and email without verifying whether the current session owns `id=1`. Second, the upload controller checks authorization by trusting raw client-supplied `user` and `role` cookies directly instead of binding authorization state to a cryptographic server session.
 
-Fixing both requires keeping authorization state on the server (or inside a verified HMAC/AEAD token) and enforcing ownership checks on every query:
+Changing the cookie header to `role=admin; user=34322` immediately unlocks privileged upload functionality. Notice two subtle lessons that appear constantly in real web code reviews. First, even if `user` used a random UUID instead of `34322`, trusting an unsigned `role=admin` cookie would still allow vertical privilege escalation unless the entire authorization context is verified server-side or HMAC-authenticated. Second, legacy PHP controllers often issue `header('Location: /login.php');` on failed auth without calling `exit;` immediately afterward—allowing curl or intercepting proxies to read the full privileged HTML body inside the `302` response payload!
 
 ```php
 <?php
 session_start();
 
-if (empty($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
+// Enforce authentication and role check from server-side session storage
+if (empty($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'admin') {
     http_response_code(403);
     exit('Forbidden: administrative session required.');
 }
 
-// Enforce object-level check for non-admin account endpoints
+// Enforce object ownership when reading non-admin account endpoints
 $requestedId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
-if (!$requestedId || ($requestedId !== $_SESSION['user_id'] && $_SESSION['role'] !== 'admin')) {
+if (!$requestedId || ($requestedId !== (int) $_SESSION['user_id'] && $_SESSION['role'] !== 'admin')) {
     http_response_code(403);
-    exit('Forbidden: cannot access another account record.');
+    exit('Forbidden: unauthorized account reference.');
 }
 ```
 
-## Relative PATH Resolution & Service Binary Hygiene
+If stateless cookies are unavoidable in a distributed service, store `user_id` and `role` inside an HMAC-SHA256 or AEAD-sealed token and verify the signature in constant time with `hash_equals()` before parsing any claim.
 
-Once inside Oopsie, a setuid helper binary (`bugtracker`) demonstrates another recurring Unix privilege-escalation pattern: invoking `cat` without an absolute path (`/bin/cat`). When a privileged binary calls `system("cat ...")` or `popen("cat ...")`, it relies on the caller's `PATH` environment variable. Any user who can place a writable directory ahead of `/usr/bin` in `PATH` controls what executes with elevated EUID.
+## ELF Setuid Helpers & Relative `PATH` Hijacking
 
-Defensive remediation is straightforward:
-- Replace shell-invoking `system()` calls in setuid/privileged binaries with `execve("/bin/cat", ...)` or native file-descriptor reads (`open()` + `read()`).
-- Sanitize `PATH` explicitly (`setenv("PATH", "/usr/bin:/bin", 1)`) or drop `setuid` bits entirely in favor of scoped `sudo` rules or Linux capabilities.
+After landing on Oopsie as `www-data`, local enumeration finds a setuid-root binary (`bugtracker`) that invokes `cat` without an absolute path. This highlights an important distinction in Linux privilege boundaries:
 
-## Remediation Matrix for Infrastructure & App Teams
+- When executing a setuid ELF (`euid=0, ruid=33`, mode `04755` shown as `-rwsr-xr-x`), the kernel sets the `AT_SECURE` auxiliary vector flag, causing `ld-linux.so` to ignore dangerous dynamic-linker variables such as `LD_PRELOAD` and `LD_LIBRARY_PATH`.
+- **However**, `AT_SECURE` does **not** sanitize `PATH`. When C code calls `system("cat /root/reports/...")` or `popen(...)`, libc forks `/bin/sh -c`, and the shell resolves `cat` by walking the caller's `PATH` left-to-right. Placing a writable directory ahead of `/usr/bin` lets an unprivileged user substitute their own executable while retaining `euid=0`. On older or non-standard `/bin/sh` setups, shell metacharacters inside arguments passed to `system()` compound the issue further.
 
-- **Network Shares:** Restrict SMB shares by AD group, disable guest access, and run automated secret scanners against `.dtsConfig`, `.env`, and `.bak` files.
-- **Database Tier:** Remove application logins from `sysadmin`, keep `xp_cmdshell` set to `0`, and disable `CLR` / `Ole Automation` unless explicitly audited.
-- **Web Authorization:** Replace raw `role` / `user` cookies with random opaque session IDs backed by server-side storage and enforce RBAC + object ownership checks on every route.
-- **Host Binaries:** Audit `find / -perm -4000 2>/dev/null` during image builds to eliminate unnecessary setuid wrappers and relative-path `system()` calls.
+Verify setuid binaries and unsafe shell invocations during image audits with:
+
+```bash
+# Locate SUID/SGID executables and inspect for shell-spawning symbols
+find / -xdev \( -perm -4000 -o -perm -2000 \) -type f 2>/dev/null
+nm -u /usr/bin/bugtracker 2>/dev/null | grep -E 'system|popen|exec'
+strings /usr/bin/bugtracker | grep -E '^/bin/|cat '
+```
+
+To fix this cleanly in native code, eliminate `/bin/sh` entirely: call `execve("/bin/cat", argv, clean_env)`—or better yet, read the target file directly with `open()`/`read()` after validating path canonicalization (`realpath`) and user permissions—and replace broad setuid bits with scoped `sudo` entries or minimal Linux capabilities (`cap_dac_read_search` only where strictly justified). Never rely on `setenv("PATH", ...)` alone inside a binary that still invokes `system()`, because shell argument injection remains a hazard if any parameter reaches `/bin/sh -c`.
+
+## Defensive Verification Across Both Tiers
+
+- **File Shares & Repos:** Run automated secret checks (such as `gitleaks` or `trufflehog`) across CI artifacts and internal SMB shares for `.dtsConfig`, `.env`, and `.bak` files; disable SMB guest access via Group Policy.
+- **SQL Server:** Enforce `xp_cmdshell = 0`, remove application logins from `sysadmin`, and block outbound `445/tcp` from database subnets to prevent `xp_dirtree` NTLM relay leaks.
+- **Web Controllers:** Store session roles strictly server-side (or inside HMAC-verified tokens using `hash_equals()`), and enforce object-level ownership tests in automated integration suites.
+- **Linux Hosts:** Audit SUID binaries on every golden image build and strip any binary relying on `system()` or relative `PATH` lookups.
 
 Until next time — **Otsumachi!!** 💖☄️✨
 

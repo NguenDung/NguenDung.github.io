@@ -10,18 +10,31 @@ difficulty: "Intermediate"
 tags: ["ctf-labs", "forensics", "disk-memory", "linux", "ssh"]
 officialUrl: "https://ctftime.org/"
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Halloo **SuiiKawaii** dessu!! Whenever a Blue Team or DFIR challenge hands you a raw `.dd` or `.img` disk image, the worst mistake you can make is running `mount -o loop` directly on the evidence. Even a standard mount can replay an ext4 journal or touch metadata—**The Sleuth Kit (TSK)** lets you inspect partitions, deleted inodes, unallocated blocks, and timelines completely read-only at the byte level.
+Mounting a suspect `.dd` disk image with `mount -o loop`—even when you remember `-o ro`—can silently alter the evidence you are trying to preserve. On a dirty ext3 or ext4 volume, the Linux kernel still replays pending journal transactions unless you explicitly pass `norecovery,ro` and hardware or block-layer write protection sits underneath. **The Sleuth Kit (TSK)** avoids the host kernel's filesystem driver entirely, parsing raw partition tables, superblocks, inodes, and unallocated clusters strictly read-only from byte offsets.
 
 ![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
-## Evidence Integrity & Read-Only Analysis
+## Chain of Custody & Raw Disk Geometry
 
-Forensic analysis starts with cryptographic verification. Compute the SHA-256 digest of the raw image before touching it, make a working copy (or set permissions `chmod 0444`), and keep all TSK outputs in a separate `analysis/` folder. TSK tools parse MBR/GPT headers and filesystem structures directly from disk offsets without asking the kernel to mount the volume.
+Forensic triage begins with cryptographic hashing and a working copy. Compute the SHA-256 digest of the raw image first, mark the original read-only (`chmod 0444`), and keep every extracted file in a dedicated `analysis/` directory.
+
+```text
+Raw Disk Image (evidence.dd)
+├── Sector 0         : MBR / Protective MBR + GPT Header
+├── Sectors 1..2047  : Unallocated alignment gap
+├── Partition 002    : Start sector 2048    (Linux /boot)
+└── Partition 003    : Start sector 206848  (Linux root ext4)
+      ├── +1024 B    : ext4 Superblock (block size, inode count, journal inode)
+      ├── Block Grps : Block/Inode Bitmaps + Inode Table
+      └── Data Area  : Directory entries, file extents, and unallocated blocks
+```
+
+Inspect the partition layout with `mmls` before running any filesystem tool:
 
 ```bash
 # 1. Establish chain-of-custody hash and inspect partition table
@@ -40,19 +53,19 @@ mmls evidence.dd
 # 003:  000:01    0000206848   0002097151   0001890304   Linux (0x83)
 ```
 
-Notice the `Start` column: partition `002` begins at sector `2048` (1 MiB alignment), and partition `003` begins at sector `206848`. Almost every TSK filesystem command accepts `-o <start_sector>` (assuming default 512-byte sectors; if `mmls` reports 4096-byte sectors, pass `-b 4096`).
+Notice the `Start` column: partition `003` begins at sector `206848`. Almost every TSK filesystem utility accepts `-o <start_sector>` using the sector size reported by `mmls`. Watch out for modern 4Kn enterprise NVMe or external drives where `mmls` reports `Units are in 4096-byte sectors`: in that case, pass `-b 4096` alongside `-o` so TSK multiplies the offset by `4096` rather than `512`. Remember too that ext4 places its primary superblock at a fixed `1024`-byte offset inside the partition regardless of block size, which is why `fsstat` finds it cleanly as soon as `-o` (and `-b`, if needed) matches the partition start.
 
 ---
 
-## Filesystem Metadata, Inodes & Deleted Files
+## Inside POSIX Deletion: fls, istat, and icat
 
-Once you know the target partition offset, run `fsstat` to confirm the filesystem type (`ext4`, `NTFS`, `FAT32`), block size, last mount path, and journal inode. Then use `fls` to walk directory entries—deleted entries appear flagged with an asterisk (`*`).
+Once you have the partition offset, run `fsstat` to confirm the filesystem type (`ext4`, `NTFS`, `FAT32`), block size, last mount path, and journal inode. Then walk the directory tree with `fls`—deleted entries appear flagged with an asterisk (`*`).
 
 ```bash
 # Inspect filesystem geometry on partition 003 (offset 206848)
-fsstat -o 206848 evidence.dd | head -n 20
+fsstat -o 206848 evidence.dd | head -n 25
 
-# List active and deleted files recursively; grep for high-value artifacts
+# List active and deleted files recursively; filter for high-value paths
 fls -r -p -o 206848 evidence.dd | grep -iE "ssh|bash_history|cron|secret|\.bak|\*"
 
 # Example fls output:
@@ -60,51 +73,58 @@ fls -r -p -o 206848 evidence.dd | grep -iE "ssh|bash_history|cron|secret|\.bak|\
 # r/r * 131091:  tmp/.stage_payload.sh (deleted)
 # r/r 14502:     home/analyst/.ssh/authorized_keys
 
-# Inspect inode metadata (timestamps, permissions, block pointers) and carve contents
+# Inspect inode metadata (timestamps, permissions, extents) and carve contents
 istat -o 206848 evidence.dd 131084
 icat -o 206848 evidence.dd 131084 > analysis/recovered_bash_history.txt
 ```
 
-Understanding `fls` prefixes saves confusion during live triage:
-- `r/r`: Regular file (first `r` = directory entry type, second `r` = inode metadata type).
-- `d/d`: Directory.
-- `*`: Unallocated (deleted) entry whose inode number is still referenced in the directory block.
-- `(realloc)`: The original inode was reused by a newer file—meaning `icat` on that inode will return the newer file's contents rather than the deleted file.
+Understanding *why* `icat` still works after `rm` helps you spot when recovery will fail. When a Linux process calls `unlink()`, the filesystem removes or zeros the filename pointer inside the parent directory block, decrements the inode's link count, and flips the inode and block-allocation bitmap bits back to free. On ext2/ext3, indirect block pointers in the inode were often zeroed on deletion, whereas ext4 **extent trees** frequently preserve contiguous block-range descriptors inside the unallocated inode unless overwritten—keeping `istat` and `icat` effective until new writes claim those clusters or `TRIM`/discard clears the underlying SSD blocks.
+
+Pay close attention to `fls` tags during triage:
+- `r/r` vs `d/d` vs `l/l`: Regular file, directory, or symlink (first letter = directory entry type, second letter = inode metadata type; a mismatch such as `r/d` hints at inode reuse or corruption).
+- `*`: Unallocated directory entry whose inode number is still referenced inside the directory block.
+- `(realloc)`: The original inode number was reassigned to a brand-new file—running `icat` on that inode extracts the *newer* file's contents rather than the deleted artifact.
+- `$OrphanFiles`: TSK's virtual directory (`fls -r -o 206848 evidence.dd | grep OrphanFiles`) for unallocated inodes whose directory entry was overwritten—or files that a running process unlinked while keeping an open file descriptor.
 
 ---
 
-## Unallocated Space & Journal Inspection
+## Carving Unallocated Clusters and the ext4 Journal
 
-When a file is deleted and its inode has already been zeroed or reallocated, `icat` cannot reconstruct it directly. You can still extract every unallocated data block with `blkls` and search for plaintext fragments, or inspect the ext4 journal (`inode 8` by default) to recover recent metadata/data transactions.
+When a deleted file's inode has already been zeroed (standard behavior on older ext3/ext4 cleanup or after heavy disk churn) or reallocated, `icat` cannot follow its block pointers. You still have two strong recovery paths: unallocated cluster carving and journal inspection.
 
 ```bash
-# Dump all unallocated blocks in partition 003 for keyword & string carving
+# Dump all unallocated data blocks in partition 003 for string/signature carving
 blkls -o 206848 evidence.dd > analysis/unallocated.blk
-strings -n 8 -t d analysis/unallocated.blk | grep -iE "BEGIN OPENSSH|flag\{|curl "
+strings -n 8 -t d analysis/unallocated.blk | grep -iE "BEGIN OPENSSH|curl |crontab"
 
-# Inspect ext4 journal entries (usually inode 8; confirm via fsstat)
-jls -o 206848 evidence.dd 8 | head -n 15
+# Map a byte offset inside unallocated.blk (e.g., byte 8396800 with 4096B blocks -> blk 2050)
+blkcalc -u 2050 -o 206848 evidence.dd
+
+# Inspect ext4 journal transactions (usually inode 8; confirm via fsstat)
+jls -o 206848 evidence.dd 8 | head -n 20
 ```
 
-If you locate an ASCII string offset in `unallocated.blk`, divide that byte offset by the filesystem block size from `fsstat` (typically `4096`), then map it back with `blkcalc -u <blkls_block> -o 206848 evidence.dd` to find the original filesystem block address.
+`blkls` extracts every unallocated block into a contiguous stream (`unallocated.blk`). If `strings -t d` locates a payload at decimal byte offset `8396800` and `fsstat` shows `4096`-byte blocks, dividing `8396800 / 4096` gives unallocated block index `2050`; passing `-u 2050` to `blkcalc` maps it back to the exact original filesystem block address so you can dump surrounding blocks with `blkcat`.
+
+Meanwhile, the ext4 journal (`jbd2`, usually inode `8`) acts as a circular ring buffer storing recent metadata blocks (and full data blocks under `data=journal`). Walking `jls` and dumping specific journal blocks with `jcat` can recover directory entries and inode timestamps from *before* an attacker ran `rm` or `chmod`, even after the live inode table updated.
 
 ---
 
-## Building a MACB Forensic Timeline
+## MACB Timelines and Catching Timestomping
 
-Isolated files rarely tell the whole story—an attacker might drop a script, run it, modify `/etc/crontab`, and delete the script two minutes later. Generating a chronological **MACB** timeline correlates every filesystem event across the entire partition:
+Single artifacts rarely capture the full sequence—an intruder may drop a loader into `/tmp`, install an SSH key, and delete the loader two minutes later. Generating a **MACB** timeline correlates every filesystem metadata change across the partition:
 
 - **M (Modified):** File content changed (`mtime`).
-- **A (Accessed):** File read (`atime`, subject to `relatime`/`noatime` mount options).
-- **C (Changed / MFT Changed):** Inode metadata—permissions, owner, link count, or `mtime`—changed (`ctime`).
-- **B (Born / Created):** File creation time (`crtime` on ext4/NTFS).
+- **A (Accessed):** File read (`atime`, though modern `relatime` or `noatime` mount flags skip updating `atime` on routine reads).
+- **C (Changed / MFT Changed):** Inode metadata—permissions, owner, link count, or `mtime` itself—changed (`ctime`).
+- **B (Born / Created):** File creation time (`crtime` on ext4 and NTFS).
 
 ```bash
-# Generate bodyfile (with -r recursive and -m mountpoint prefix) and render UTC timeline
+# Generate bodyfile (-r recursive, -m mount prefix) and render a UTC CSV timeline
 fls -r -m "/" -o 206848 evidence.dd > analysis/bodyfile.txt
 mactime -b analysis/bodyfile.txt -d -z UTC > analysis/timeline.csv
 
-# Filter timeline to the incident window
+# Filter timeline to the suspected incident window
 grep "2026-01-18" analysis/timeline.csv | head -n 12
 
 # Example mactime CSV snippet:
@@ -113,15 +133,15 @@ grep "2026-01-18" analysis/timeline.csv | head -n 12
 # Sun Jan 18 2026 03:14:42,1024,.a..,r/rrw-------,1000,1000,14502,/home/analyst/.ssh/authorized_keys
 ```
 
-Look closely at discrepancies between `M` and `C`: if an attacker uses `touch -d "2023-01-01"` (timestomping) to backdate a binary's `mtime`, the kernel still updates `ctime` (`C`) to the current wall-clock time—making `..c.` anomalies jump straight out of `timeline.csv`.
+Pay special attention to **`M` vs `C` and `B` discrepancies**. Standard user-space utilities like `touch -d "2023-01-01"` (timestomping) call `utimensat()`, which backdates `mtime` and `atime`—but the Linux kernel unconditionally sets `ctime` (`C`) to the current wall-clock time whenever metadata is altered, and leaves `crtime` (`B`) untouched. Inspecting the raw inode with `istat` also reveals nanosecond resolution: `touch` timestamps constructed from coarse dates often leave `.000000000` zeroed nanoseconds on `mtime` while `ctime` and `crtime` retain sub-second jitter. On NTFS images analyzed with TSK, apply the same principle by comparing the user-modifiable `$STANDARD_INFORMATION` attribute timestamps in `istat` against the kernel-managed `$FILE_NAME` attribute timestamps—ordinary userland timestomping updates `$STANDARD_INFORMATION` while leaving `$FILE_NAME` intact.
 
 ---
 
 ## Defensive & Chain-of-Custody Takeaways
 
-- **Preserve raw images untouched:** Always capture disk images with write-blockers or read-only snapshots (`dd`, `ewfacquire`) and verify `sha256sum` before and after analysis.
-- **Enable immutable remote logging:** Local `.bash_history` and `/var/log/*` files are easily wiped; ship auditd (`execve`), `sshd`, and syslog events off-host in real time.
-- **Audit SSH persistence paths:** Monitor `~/.ssh/authorized_keys`, systemd user units, and `/tmp` or `/dev/shm` execution events rather than relying solely on `mtime` checks.
+- **Acquire images safely:** Capture suspect volumes using hardware write-blockers or immutable cloud snapshots (`dd`, `ewfacquire`) and verify `sha256sum` digests before and after analysis.
+- **Stream execution telemetry off-host:** Local `.bash_history` and `/var/log/*` files are trivial to truncate or unlink; forward `auditd` (`execve`, `proctitle`), `sshd`, and kernel logs to a remote SIEM in real time.
+- **Monitor persistence and volatile paths:** Alert on writes to `~/.ssh/authorized_keys`, user `systemd` units, `/tmp` or `/dev/shm` executions, and running processes whose `/proc/<pid>/exe` resolves as `(deleted)`.
 
 ---
 

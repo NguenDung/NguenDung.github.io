@@ -11,51 +11,73 @@ tags: ["hackthebox","web","sql-injection","priv-esc","linux"]
 officialUrl: "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo — **SuiiKawaii** here! 💙✨ Today we're walking through **Hack The Box — Vaccine**, a beginner-friendly box with two rock-solid engineering lessons: why connecting a web app to **PostgreSQL as superuser** turns SQL injection directly into OS command execution, and why granting **`sudo /bin/vi`** on a single config file effectively hands out full `root` access.
+Most developers treat SQL injection as a data-disclosure bug—an attacker dumps a `users` table, maybe bypasses a login check, and the blast radius stops at the database. On PostgreSQL, that mental model breaks down the moment an application connects as `postgres` (or any role with `pg_execute_server_program`). Because PHP's legacy `pg_query()` sends raw SQL over `libpq`'s Simple Query protocol, a single semicolon inside an injectable `ILIKE` filter becomes a stacked `COPY ... TO PROGRAM` statement that forks `/bin/sh` on the database host.
+
+**Hack The Box — Vaccine** pairs that exact database trust failure with a textbook host privilege mistake: a `sudoers` rule permitting `/bin/vi` on `pg_hba.conf`. Even though the rule pins a single filename, `vi` has an interactive shell escape built straight into its command mode.
 
 ![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
-## Box Overview & Attack Chain
+## Tracing the Two-Layer Trust Collapse
 
-Vaccine illustrates how two overly permissive configurations chain together across layers:
-1. **Web / Database Layer:** A PHP search endpoint interpolates user input directly into a PostgreSQL query, and the PHP application connects using the `postgres` superuser role.
-2. **Host / Privilege Layer:** After landing as the `postgres` OS user, `sudo -l` reveals permission to launch `/bin/vi` as `root` against `pg_hba.conf`. Because `vi` supports arbitrary shell escapes, restricting the filename argument provides zero containment.
+Vaccine is a short lab, yet its failure chain maps cleanly onto production architectures where web containers share a host or socket with PostgreSQL:
+
+```text
+  HTTP ?search='; ... --
+         │
+         ▼
+  PHP pg_query()  ──(libpq PQexec / Simple Query 'Q')──▶ PostgreSQL backend (role: postgres)
+                                                               │
+                                                               ▼  COPY ... TO PROGRAM
+                                                        popen("/bin/sh -c ...") [uid=postgres]
+                                                               │
+                                                               ▼  sudo /bin/vi .../pg_hba.conf
+                                                        vi :!sh  ──▶ child shell [euid=0 / root]
+```
+
+Two separate boundaries fail back to back:
+1. **Query & DB Role Boundary:** PHP interpolates a query string into `pg_query()` while authenticating as the cluster superuser.
+2. **Host Delegation Boundary:** The `postgres` OS user is allowed to launch an interactive editor as `root` via `sudo` without privilege separation.
 
 ---
 
-## Why PostgreSQL Superuser + SQLi Turns Into OS Execution
+## Inside `libpq`, `pg_query()`, and `COPY ... TO PROGRAM`
 
-PostgreSQL allows superusers (and members of the built-in `pg_execute_server_program` role introduced in PostgreSQL 11) to execute operating-system commands via `COPY ... TO PROGRAM` and `COPY ... FROM PROGRAM`. This feature exists for legitimate DBA pipelines such as streaming compressed backups (`gzip`) or ETL tools—but when a web app authenticates as `postgres`, any stacked SQL injection query can invoke OS commands under the `postgres` system account.
+Under the hood, PostgreSQL speaks two distinct query sub-protocols over its wire format:
 
-Here is the classic PHP mistake that enables stacked queries and injection:
+- **Simple Query (`Q` message, `PQexec`):** Accepts a single string that may contain multiple semicolon-delimited statements. PostgreSQL parses and executes each statement sequentially inside the same backend session. PHP's `pg_query()` uses this path.
+- **Extended Query (`Parse` / `Bind` / `Execute`, `PQexecParams`):** Enforces a single SQL statement per call and transmits parameter values out-of-band in `Bind` messages, never re-parsed as SQL tokens. PHP's `pg_query_params()` and native `PDO_PGSQL` prepared statements use this path.
+
+Here is how the vulnerable filter vs. the wire-safe version behaves in PHP:
 
 ```php
 <?php
-// VULNERABLE: raw string interpolation inside pg_query()
+// VULNERABLE: Simple Query protocol allows stacked statements after `;`
 $search = $_GET['search'] ?? '';
 $sql = "SELECT id, name, category FROM vaccines WHERE name ILIKE '%" . $search . "%';";
 $result = pg_query($dbconn, $sql);
 
-// HARDENED: bound parameters via pg_query_params() prevent query-structure alteration
+// HARDENED: Extended Query protocol binds $1 outside the SQL AST
 $stmt = "SELECT id, name, category FROM vaccines WHERE name ILIKE $1;";
 $safe_result = pg_query_params($dbconn, $stmt, ['%' . $search . '%']);
 ```
 
-Unlike `mysqli_query()` in MySQL (which disables stacked queries by default), PHP's `pg_query()` forwards multiple semicolon-separated statements to libpq unless parameterized with `pg_query_params()` or PDO prepared statements (`PDO::prepare`).
+Why does stacked execution matter so much more on PostgreSQL than on a typical MySQL setup? Since PostgreSQL 9.3, `COPY table FROM PROGRAM 'cmd'` and `COPY (query) TO PROGRAM 'cmd'` let the backend process invoke `popen()` directly from the server's OS context. PostgreSQL 11 moved this capability into a dedicated predefined role, `pg_execute_server_program`, so administrators wouldn't need to hand out full `SUPERUSER` just for ETL or `gzip` backup streams. However, `rolsuper` implicitly bypasses all role checks—so any web backend connecting as `postgres` still retains direct OS execution.
+
+One subtle edge case: `PDO_PGSQL` with `PDO::ATTR_EMULATE_PREPARES => true` falls back to client-side string interpolation and Simple Query messages, silently re-enabling stacked statements if an older driver setting or custom wrapper turns emulation on. Always disable emulation (`$pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false)`) and remember that bound parameters only protect *values*—dynamic column names in `ORDER BY` or `LIMIT` clauses still require an explicit allowlist.
 
 ---
 
-## Fixing the Database Layer: Least Privilege & Role Auditing
+## Least-Privilege Database Role Separation
 
-Even if a SQL injection flaw slips into a codebase, **database role separation** prevents it from immediately becoming an OS shell. Never connect web applications as `postgres` or grant `pg_execute_server_program`:
+Even if a SQL injection bug slips past code review in a dynamic report query, role isolation stops it from becoming an OS shell. A web application should never authenticate as `postgres`, own schema objects, or inherit `pg_execute_server_program`:
 
 ```sql
--- Create a dedicated, non-superuser role for the web backend
+-- Dedicated read-only role with zero OS or DDL privileges
 CREATE ROLE webapp_ro WITH LOGIN PASSWORD 'replace-with-vault-secret'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 
@@ -63,20 +85,25 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO webapp_ro;
 GRANT SELECT ON TABLE vaccines TO webapp_ro;
 
--- Audit any roles holding superuser or OS-program execution rights
-SELECT r.rolname, r.rolsuper,
-       pg_has_role(r.oid, 'pg_execute_server_program', 'member') AS can_exec_program
+-- Audit every login-capable role for superuser or OS program execution
+SELECT r.rolname,
+       r.rolsuper,
+       r.rolbypassrls,
+       pg_has_role(r.oid, 'pg_execute_server_program', 'member') AS can_exec_program,
+       pg_has_role(r.oid, 'pg_read_server_files', 'member')      AS can_read_fs,
+       pg_has_role(r.oid, 'pg_write_server_files', 'member')     AS can_write_fs
 FROM pg_roles r
-WHERE r.rolcanlogin = true;
+WHERE r.rolcanlogin = true
+ORDER BY r.rolname;
 ```
 
-Running that audit query routinely guarantees no service account silently inherited `rolsuper` or `pg_execute_server_program`.
+Check `pg_read_server_files` and `pg_write_server_files` in the same query: even without `PROGRAM` execution, those roles allow reading `/etc/passwd` or writing SSH keys/cron fragments as the `postgres` OS user via `COPY ... FROM/TO '/path'`.
 
 ---
 
-## Why `sudo /bin/vi` Is Equivalent to Full Root
+## Why `sudo /bin/vi <file>` Collapses Into Root
 
-Once inside the host as `postgres`, checking `sudo -l` highlights a very common misconfiguration:
+Once you have command execution as `postgres`, `sudo -l` exposes the second flaw:
 
 ```bash
 postgres@vaccine:~$ sudo -l
@@ -87,26 +114,39 @@ User postgres may run the following commands on vaccine:
     (ALL : ALL) /bin/vi /etc/postgresql/11/main/pg_hba.conf
 ```
 
-On the surface, restricting `vi` to a single file looks safe. In reality, `vi` (along with `vim`, `nano`, `less`, `more`, `man`, and `awk`) includes built-in shell execution features. Inside `vi`, typing `:!sh` or `:set shell=/bin/sh` followed by `:shell` forks a child shell directly from the `vi` process—inheriting `euid=0` (`root`).
+Pinning the path to `pg_hba.conf` creates a false sense of containment. `sudo` only controls `argv` passed to `execve("/bin/vi", ...)`; once `vi` is running with `euid=0`, `sudo` is no longer in the execution path. Inside `vi`, typing `:!sh`—or `:set shell=/bin/sh` followed by `:shell`—calls `fork()` + `execve()` directly from the `vi` process, handing the operator an interactive root shell. The exact same escape applies to `vim`, `nano` (`^R^X`), `less` (`!sh`), `more`, `man`, and `awk`.
 
-The right primitive for delegated config editing is **`sudoedit`** (`sudo -e`):
+The correct primitive for delegated configuration edits is **`sudoedit`** (alias `sudo -e`):
 
 ```text
 # /etc/sudoers.d/pg-config-edit
-# Safe delegation: sudo copies pg_hba.conf to a temp file, drops to postgres's UID
-# to launch the editor, then copies validated edits back as root.
 postgres ALL=(root) sudoedit /etc/postgresql/11/main/pg_hba.conf
 ```
 
-With `sudoedit`, the editor itself never runs with root privileges, so any `:!sh` escape inside `vi` stays confined to the unprivileged `postgres` user. Furthermore, lock down `/etc/postgresql/11/main/pg_hba.conf` to `scram-sha-256` instead of `trust` or `md5` for local TCP connections so compromised credentials cannot be replayed easily across hosts. (If a non-editor binary legitimately requires direct `sudo` invocation, `Defaults!COMMAND noexec` can block `execve` child spawns via `LD_PRELOAD`, though `sudoedit` remains far cleaner for file edits.)
+With `sudoedit`, `sudo` performs three safer steps:
+1. Reads the target file as `root` into a temporary file owned by `postgres` (modern `sudo` builds verify directory permissions along the path to prevent symlink races).
+2. Drops privileges completely back to `postgres`'s UID/GID before launching `$EDITOR`.
+3. Waits for the editor to exit, then copies the modified bytes back into `pg_hba.conf` as `root`.
+
+Because `vi` never runs with `euid=0`, `:!sh` only spawns an unprivileged `postgres` shell. Note that `Defaults!COMMAND noexec` in `sudoers` (which injects `sudo_noexec.so` via `LD_PRELOAD` to intercept `execve()`) is sometimes used as a bandage for non-editor tools, but it is brittle—statically linked binaries or binaries that scrub `LD_PRELOAD` bypass it. For editing files, `sudoedit` is the only clean mechanism.
 
 ---
 
-## Hardening Takeaways
+## Production Hardening & Detection Checks
 
-- **Parameterize every query:** Use `pg_query_params()` or PDO prepared statements—never concatenate request parameters into SQL strings.
-- **Drop DB superuser connections:** Audit `pg_roles` and bind web services to least-privilege roles without `pg_execute_server_program`.
-- **Ban interactive editors in `sudoers`:** Replace `sudo vi` / `sudo nano` with `sudoedit` and explicit file paths.
+Beyond fixing the PHP query layer and `sudoers`, verify host authentication and telemetry around PostgreSQL:
+
+- **Audit `pg_hba.conf` authentication methods:** Replace legacy `trust` or `md5` lines on local TCP sockets (`127.0.0.1/32`, `::1/128`) with `scram-sha-256` so captured hashes or local sockets cannot be trivially replayed.
+- **Inspect runtime PostgreSQL configuration and logs:** Verify `log_statement = 'mod'` (or `ddl`) and monitor for unexpected `COPY ... PROGRAM` events in `postgresql-*.log`.
+- **Alert on unexpected child processes via `auditd`:** Watch for `postgres` spawning shells or `vi` spawning `sh`/`bash` under `euid=0`:
+
+```bash
+# /etc/audit/rules.d/60-postgres-exec.rules
+-a always,exit -F arch=b64 -S execve -F uid=postgres -k pg_child_exec
+-w /etc/postgresql/11/main/pg_hba.conf -p wa -k pg_hba_change
+```
+
+- **Verify live `sudoers` policies:** Run `visudo -c` and grep `/etc/sudoers*` for interactive editors (`vi`, `vim`, `nano`, `less`, `pico`, `emacs`)—every match should be migrated to `sudoedit`.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

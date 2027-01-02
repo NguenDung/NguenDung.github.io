@@ -10,27 +10,29 @@ difficulty: "Intermediate"
 tags: ["ctf-labs", "docker", "seccomp", "cloud-security", "linux"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this **CTF Field Lab**, we're walking through how to lock down Linux container runtimes using **rootless execution, dropped capabilities, immutable filesystems, and custom seccomp-BPF profiles** so an RCE inside a service stays trapped inside a tiny sandbox.
+Five seconds into a container shell—one `grep` on `/proc/self/status`—usually tells you whether a platform team treated containers as an actual isolation boundary or just a convenient packaging format. When `CapEff` still carries `00000000a80425fb` and `NoNewPrivs` sits at `0`, an application RCE starts with fourteen kernel capabilities and a writable filesystem.
 
 ![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
+This lab strips that privilege footprint down piece by piece: rootless user namespaces, capability dropping, immutable rootfs mounts, and a minimal seccomp-BPF allowlist.
+
 ---
 
-## Lab Setup: Auditing a Privileged Container Image
+## Reading the Kernel Boundary from Inside a Default Container
 
-Most container breakout challenges start the exact same way: an API bug gives you a shell inside a container, and you check `/proc/self/status` to see what kernel powers the runtime forgot to strip away.
-
-In a default Docker container running as root, `CapEff` still grants `CAP_NET_RAW`, `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_SYS_CHROOT`, and more — and if someone mounted `/var/run/docker.sock` or ran `--privileged`, game over:
+In an unhardened Docker container running as default root, the kernel keeps a broad capability mask active—and if someone mounted `/var/run/docker.sock` or passed `--privileged`, the container boundary disappears completely:
 
 ```bash
-# Inside an unhardened default container
-$ grep -E '^(Uid|NoNewPrivs|CapEff):' /proc/self/status
+# Inside a default container
+$ grep -E '^(Uid|NoNewPrivs|CapEff|CapBnd|Seccomp):' /proc/self/status
 Uid:    0       0       0       0
 NoNewPrivs:     0
 CapEff: 00000000a80425fb
+CapBnd: 00000000a80425fb
+Seccomp:        2
 
 $ capsh --decode=00000000a80425fb
 0x00000000a80425fb=cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,
@@ -38,24 +40,50 @@ cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,
 cap_sys_chroot,cap_mknod,cap_audit_write,cap_setfcap
 ```
 
-Our goal in this lab is driving `CapEff` down to `0000000000000000`, setting `NoNewPrivs: 1`, running as a non-zero UID mapped inside a rootless user namespace, and restricting syscalls to the bare minimum required by the app.
+Look closely at what those flags allow even *without* `--privileged`: `CAP_NET_RAW` permits raw packet crafting and ARP spoofing across the container bridge, `CAP_DAC_OVERRIDE` lets UID 0 bypass discretionary read/write permissions on bind-mounted host paths, `CAP_SYS_PTRACE` (when granted or combined with shared PID namespaces) exposes `/proc/<pid>/mem` across sibling processes, and `NoNewPrivs: 0` leaves setuid binaries (`sudo`, `su`, custom helpers) able to elevate capabilities across `execve`. If the runtime additionally shares the host network or PID namespace, those remaining capabilities immediately expand from local annoyance to lateral movement across workloads.
+
+Our target architecture layers four independent kernel checks between the app process and the host kernel:
+
+```text
+  [ App Process: UID 10001, read-only rootfs, tmpfs (noexec,nosuid) ]
+         │
+         ▼  User Namespace (uid_map: container 10001 ──▶ host subuid 110000)
+         ▼  Capabilities   (CapEff=0, CapBnd=0, NoNewPrivs=1)
+         ▼  Seccomp-BPF    (cBPF syscall allowlist ──▶ default -EPERM)
+         ▼  Cgroups v2     (pids.max=64, memory.max=128M)
+  [ Host Linux Kernel ]
+```
 
 ---
 
-## Rootless Execution & User Namespace Mapping
+## Rootless User Namespaces & UID Mapping Mechanics
 
-Even when a container runs as `USER 10001` inside its namespace, a rootful Docker daemon still runs as host `root`. Switching to **rootless Docker or rootless Podman** uses Linux `user_namespaces(7)` via `newuidmap` / `newgidmap` so container UID `0` maps to an unprivileged host subordinate UID (e.g., `100000`), and container UID `10001` maps to `110000` on the host.
+Adding `USER 10001` in a `Dockerfile` drops privileges *inside* the container's PID/mount view, yet on a rootful Docker daemon the daemon itself still runs as host UID `0`, and container UID `0` (if ever reached) matches host UID `0`. **Rootless Podman** or **rootless Docker** uses Linux `user_namespaces(7)` via `newuidmap` and `/etc/subuid` to remap every container UID onto an unprivileged host range:
 
-That means even if an attacker somehow compromises the container runtime process, they hold zero host root privileges outside the namespace.
+```bash
+# Inspect subordinate UID allocation on the host and mapping inside the container
+$ grep "$USER" /etc/subuid
+labuser:100000:65536
+
+$ podman run --rm alpine cat /proc/self/uid_map
+         0     100000          1
+         1     100001      65535
+```
+
+Container UID `0` maps to host `100000`, and container `10001` maps to host `110000`. Inside the user namespace, the kernel grants namespace-scoped capabilities (`ns_capable`) only over resources owned by that user namespace—never against `init_user_ns` host devices, global sysctls, or root-owned files.
+
+Watch out for two rootless operational quirks before pushing to staging:
+1. **Bind-mount ownership:** Host directories owned by your regular UID (`1000`) appear inside the container as UID `0` (because `0 -> 1000` in rootless Podman's default `--userns=host`/`keep-id` vs mapped mode). Use `:U` volume flags or `podman unshare chown 10001:10001 ./data` so UID `10001` can write to mounted volumes without world-writable `0777` hacks.
+2. **Source IP visibility:** Classic `slirp4netns` NAT hides client IPs behind `10.0.2.2`; prefer `pasta` networking (`--network=pasta`) when application logs or rate limiters need real peer addresses.
 
 ---
 
-## Dropping Capabilities, Immutable Rootfs & Non-Root Dockerfiles
+## Multi-Stage Builds, Dropped Capabilities & Read-Only Rootfs
 
-Hardening starts in the image build itself. Use a multi-stage `Dockerfile` so compilers, package managers, and debug shells never ship to production, and create an explicit unprivileged service account:
+Build the binary in an SDK stage and copy only the static executable into a minimal runtime image with an explicit non-root user. Binding port `8080` instead of `80` removes the last common excuse for keeping `CAP_NET_BIND_SERVICE` (and modern Linux kernels also expose `net.ipv4.ip_unprivileged_port_start=0` per network namespace):
 
 ```dockerfile
-# Stage 1: Build binary
+# Stage 1: Compile static Go binary without shipping build toolchains
 FROM golang:1.23-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -63,7 +91,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/webapi ./cmd/api
 
-# Stage 2: Minimal distroless/scratch runtime with non-root user
+# Stage 2: Minimal runtime with dedicated unprivileged UID/GID
 FROM alpine:3.21
 RUN addgroup -g 10001 -S appgroup \
  && adduser -u 10001 -S appuser -G appgroup \
@@ -74,13 +102,19 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/webapi"]
 ```
 
-Notice we bind port `8080` instead of `80` so the service never needs `CAP_NET_BIND_SERVICE` (or on modern kernels >= 4.11 with `net.ipv4.ip_unprivileged_port_start=0` / rootless namespaces, it doesn't anyway).
+For single-binary Go or Rust services, replacing `alpine:3.21` with `gcr.io/distroless/static-debian12:nonroot` or `scratch` removes `/bin/sh`, `wget`, and `apk` altogether so post-exploitation shells don't even have a binary to exec.
+
+When running with `--read-only`, apps that write PID files, Go build caches, or temporary uploads fail unless you give them dedicated writable scratch mounts. Keep those mounts in RAM with `noexec,nosuid,nodev` and cap their size (`size=32m`)—otherwise an attacker can fill `tmpfs` and trigger a container OOM kill.
 
 ---
 
-## Crafting and Testing a Minimal Seccomp Profile
+## How Seccomp-BPF Evaluates Syscalls (and Architecture Pitfalls)
 
-Docker's default seccomp profile blocks roughly 44 syscalls (`kexec_load`, `ptrace` on older kernels, `bpf`, `mount`), yet still leaves ~300 syscalls open. For a focused HTTP microservice, an allowlist profile (`SCMP_ACT_ERRNO`) shrinks the kernel attack surface dramatically:
+Docker's default seccomp profile blocks roughly 44 dangerous syscalls (`kexec_load`, `bpf`, `mount`, `keyctl`), leaving ~300 syscalls open. Under the hood, seccomp mode 2 attaches a classic BPF (`cBPF`) filter to `task_struct` that executes on every syscall entry *before* kernel subsystem dispatch. The filter inspects `struct seccomp_data`—syscall number `nr`, CPU architecture `arch`, instruction pointer, and up to six scalar register arguments (never user-space pointers, avoiding TOCTOU races).
+
+Notice the `archMap` block in an OCI seccomp profile: **architecture validation is mandatory**. On x86_64 kernels, omitting `arch` checks lets a malicious payload trigger 32-bit compatibility syscalls (`int 0x80` / `SCMP_ARCH_X86`) whose numbers map to completely different kernel handlers than 64-bit `syscall` numbers.
+
+An allowlist profile (`SCMP_ACT_ERRNO`) tailored for a small HTTP service rejects everything outside the service's verified footprint:
 
 ```json
 {
@@ -107,13 +141,13 @@ Docker's default seccomp profile blocks roughly 44 syscalls (`kexec_load`, `ptra
 }
 ```
 
-Any attempt to invoke `unshare`, `mount`, `ptrace`, `keyctl`, or `init_module` returns `-EPERM` immediately before reaching kernel subsystem handlers.
+When profiling an unfamiliar microservice before locking down production, avoid guessing syscall names by hand. Record real execution in staging with `strace -f -c ./webapi` or use `SCMP_ACT_LOG` temporarily alongside `auditd` / `journalctl -k` so missed edge-case syscalls (like `getdents64` on directory reads or `sched_yield` in newer Go runtimes) surface cleanly without crashing requests. Keep `execve` allowed if your entrypoint spawns subprocesses or wrapper scripts; OCI runtimes apply the seccomp filter right before `execve`-ing the container entrypoint, though `runc`/`crun` handle that initial transition specially while subsequent `execve` calls inside the container require the allowlist entry.
 
 ---
 
-## Runtime Verification & CI Gate
+## Runtime Verification & Kubernetes Admission Enforcement
 
-Launch the container in rootless Podman or Docker with `--cap-drop=ALL`, `--read-only`, `no-new-privileges`, a `noexec` `/tmp` tmpfs, and your custom seccomp profile, then verify the kernel boundary directly:
+Launch the hardened container with `--cap-drop=ALL`, `no-new-privileges`, read-only rootfs, `pids-limit`, and your seccomp JSON, then verify the kernel boundary directly:
 
 ```bash
 $ podman run -d --name webapi-hardened \
@@ -127,18 +161,22 @@ $ podman run -d --name webapi-hardened \
   --memory=128m \
   localhost/webapi:hardened
 
-$ podman exec webapi-hardened grep -E '^(Uid|NoNewPrivs|CapEff):' /proc/self/status
+$ podman exec webapi-hardened grep -E '^(Uid|NoNewPrivs|CapEff|Seccomp):' /proc/self/status
 Uid:    10001   10001   10001   10001
 NoNewPrivs:     1
 CapEff: 0000000000000000
+Seccomp:        2
 
 $ podman exec webapi-hardened sh -c 'unshare -Ur id'
 unshare: unshare failed: Operation not permitted
 ```
 
-- **Drop everything first:** Always pair `--cap-drop=ALL` with `--security-opt=no-new-privileges:true` so setuid binaries cannot re-acquire capabilities.
-- **Keep rootfs immutable:** Use `--read-only` and mount scratch paths as `noexec,nosuid,nodev` `tmpfs` so dropped payloads cannot execute from `/tmp`.
-- **Gate deployments in CI:** Scan images with Trivy/Grype and validate runtime flags (`nonRoot`, `readOnlyRootFilesystem`, `allowPrivilegeEscalation: false`, `seccompProfile: Localhost`) via Kubernetes admission policies.
+Notice `CapEff` is zeroed out, `NoNewPrivs` is `1`, `Seccomp` is `2` (filter mode), and `unshare` fails immediately with `-EPERM` before touching user-namespace allocation code.
+
+For production clusters, enforce these exact invariants automatically in CI and admission control:
+- Require Kubernetes **Pod Security Standards (`restricted`)**: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, and `seccompProfile.type: RuntimeDefault` or `Localhost` (referencing a profile distributed under `/var/lib/kubelet/seccomp/profiles/` on every node).
+- Pair image vulnerability scanning (`trivy image --severity HIGH,CRITICAL`) with Kyverno or OPA Gatekeeper policies so an unreviewed manifest can never quietly re-enable `NET_RAW` or mount a writable root filesystem.
+- Monitor host audit logs (`type=SECCOMP`) in production: unexpected seccomp rejections inside an immutable container are a high-signal indicator of active exploit probing.
 
 ---
 

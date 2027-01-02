@@ -10,32 +10,43 @@ difficulty: "Beginner"
 tags: ["portswigger", "web", "auth-bypass", "cookies-sessions", "burp-suite", "sql-injection"]
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Today we're digging into **PortSwigger Academy — Authentication Flows, MFA & Brute-Force Controls**. Broken login state machines and leaky error paths remain some of the fastest ways attackers turn weak credentials into full account takeovers, so let's examine how these flaws appear in labs and how to eliminate them cleanly in production.
+Spend twenty minutes reviewing login handlers in a busy codebase and you start seeing the same pattern: the password hashing uses Argon2id, the TLS configuration is spotless, and yet a four-line session state bug lets someone skip the second factor entirely. Broken authentication rarely comes down to weak crypto primitives—it happens in the transitions between login, MFA, password reset, and rate limiting.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
-## Architecture & Threat Model
+## Mapping the Authentication State Machine
 
-Authentication is rarely a single `POST /login` endpoint. A realistic pipeline spans credential verification, multi-factor challenge issuance, session promotion, password reset tokens, and abuse throttling. Every transition between these steps introduces a state boundary that an attacker can probe using tools like Burp Intruder or automated Python scripts:
+A real login pipeline is a multi-step state machine, not a single `POST /login` call. Every edge between states is a boundary attackers probe with Burp Intruder or custom Python scripts:
 
-1. **Pre-authentication reconnaissance:** Probing login and forgot-password forms to harvest valid usernames or emails via status codes, response sizes, or subtle timing differences.
-2. **Credential stuffing & brute-forcing:** Replaying leaked username/password pairs while evading naive IP-based rate limits via `X-Forwarded-For` header spoofing or multi-credential payloads.
-3. **Multi-factor state skipping:** Exploiting weak session tracking where step-1 login already grants access to `/my-account` or where client-editable cookies signal MFA completion.
+```text
+[UNAUTHENTICATED]
+       │  POST /login (valid password + Argon2id constant-work check)
+       ▼
+[MFA_PENDING]  ◀── Rotate session ID at creation; max 5 OTP attempts;
+       │           block access to /my-account & /api/* while in this state!
+       │  POST /login2 (valid TOTP / WebAuthn, single-use check)
+       ▼
+[AUTHENTICATED] ◀── Rotate session ID AGAIN on promotion (defeats fixation)
+```
+
+If step 1 issues a full session cookie and merely asks the frontend to redirect to `/login2`, or relies on a client-modifiable `mfa_verified=false` cookie, the entire second factor collapses to a single `GET /my-account` request.
 
 ---
 
-## Failure Modes in Real Auth Pipelines
+## Timing Oracles, Header Spoofing, and Rate-Limit Bypasses
 
-In PortSwigger's authentication labs, three recurring anti-patterns break otherwise solid cryptography:
+PortSwigger's authentication labs highlight five failure modes that routinely slip past unit tests:
 
-- **Timing and response-length oracles:** Returning `"Invalid username"` vs `"Incorrect password"` leaks accounts immediately. Even when messages match, skipping Argon2/bcrypt verification for unknown usernames causes a 1 ms response versus a 150 ms response for real accounts—an unmistakable signal over a 20-request sample.
-- **Trusting spoofable client headers:** Rate limiters keyed on `X-Forwarded-For` or `X-Client-IP` let an attacker reset their quota on every request simply by incrementing a fake IP header.
-- **Unbound or unthrottled MFA steps:** Issuing a 4-digit OTP (`0000`–`9999`) with no attempt counter, or letting a user pass `verify=alice` as a form parameter while logged in as `bob`, allows trivial lateral MFA bypass.
+- **Response-length and timing oracles:** Returning `"Invalid username"` versus `"Incorrect password"` leaks valid accounts immediately. Even when error strings match identically, skipping Argon2id/bcrypt hashing for missing users turns a ~150 ms response into a 1 ms response—an unmistakable side channel over a small sample. Keep lookup and normalization steps consistent too, since Unicode NFKC normalization or locale-dependent case folding (`ı` / `İ`) can create subtle collisions or differential DB errors.
+- **Spoofable forwarding headers:** Rate limiters keyed on `X-Forwarded-For` or `X-Client-IP` let a script reset its quota on every attempt simply by incrementing a fake header value (`203.0.113.1`, `203.0.113.2`, ...). Even behind a load balancer, reading the *leftmost* IP instead of the *rightmost* proxy-appended IP keeps the bypass alive.
+- **Dual-key gaps (spraying vs. NAT lockouts):** Limiting only by IP locks out entire corporate offices or mobile CGNAT pools when one user mistypes a password, whereas limiting only by username lets an attacker spray one common password across 10,000 accounts without ever tripping a per-user threshold. Enforce independent sliding-window buckets for *both* verified client IP and normalized account identifier.
+- **Batching and array payloads:** Endpoints accepting JSON arrays of passwords (`{"username":"carlos","password":["123456","password",...]}`) or GraphQL query aliases let an attacker test hundreds of candidates inside a single HTTP request, sidestepping per-request WAF thresholds.
+- **Unthrottled, lateral, or replayable OTPs:** A 4-digit MFA code has only 10,000 combinations (`0000`–`9999`), and a 6-digit TOTP remains valid for 30–90 seconds across clock-skew windows unless the server records used codes to stop replay. Worse, accepting a client-supplied `verify=alice` parameter during step 2 lets a logged-in attacker trigger or brute-force another user's OTP flow laterally.
 
 ```http
 POST /login HTTP/1.1
@@ -46,13 +57,11 @@ Content-Type: application/x-www-form-urlencoded
 username=carlos&password=password123
 ```
 
-If the edge proxy appends rather than overwrites `X-Forwarded-For`, or if the application reads the leftmost IP in the header chain, an attacker rotates `203.0.113.x` endlessly without ever hitting the IP lockout threshold.
-
 ---
 
-## Concrete Reference Implementation
+## Server-Side Stage Binding & Edge Throttling
 
-To make authentication transitions tamper-proof, bind every step to an opaque server-side session record. Never issue an authenticated session cookie until all required factors succeed, and always run the password hash verifier against a dummy digest when a username does not exist.
+Keep authentication progress strictly inside an opaque server-side session record. Always verify a dummy Argon2id digest when a username does not exist, enforce an atomic attempt counter on `MFA_PENDING`, and **rotate the session identifier** when promoting to `AUTHENTICATED` so a pre-auth cookie can never be reused. Never read the target account from a form field on `/login2`; bind the MFA challenge exclusively to `session.userId` stored at step 1, and revoke all existing active sessions whenever a password reset or MFA method change occurs:
 
 ```typescript
 import argon2 from "argon2";
@@ -77,10 +86,14 @@ export async function handlePasswordStep(
   userStore: UserRepo,
   sessions: SessionStore
 ): Promise<{ ok: boolean; sessionId?: string }> {
+  if (typeof password !== "string" || password.length > 256) {
+    return { ok: false };
+  }
+
   const user = await userStore.findByUsername(username.trim().toLowerCase());
   const targetHash = user ? user.passwordHash : DUMMY_HASH;
 
-  // Always execute Argon2id verification so unknown users take the same CPU time
+  // Always run Argon2id so unknown usernames burn equivalent CPU time
   const passwordValid = await argon2.verify(targetHash, password);
   if (!user || !passwordValid) {
     return { ok: false };
@@ -98,12 +111,12 @@ export async function handlePasswordStep(
 }
 ```
 
-When the user submits their TOTP or WebAuthn assertion, verify that `session.stage === "MFA_PENDING"`, increment `mfaAttempts` atomically before validation, and revoke the `MFA_PENDING` session after five failed guesses. Equally important: **rotate the session ID** upon promoting from `MFA_PENDING` to `AUTHENTICATED` to defeat session fixation.
+When validating the second factor, atomically increment `mfaAttempts` *before* comparing the TOTP or WebAuthn assertion, invalidate the `MFA_PENDING` session after five failures, and store the accepted TOTP time-step in Redis with a 90-second TTL so the same 6-digit code cannot be replayed. Treat **recovery and backup codes** with the same rigor: generate them with at least 8–10 high-entropy alphanumeric characters, store only salted hashes (never plaintext rows in SQL), and delete each code atomically upon single use. Whenever a user changes their password, rotates MFA devices, or redeems a recovery code, revoke all other active sessions immediately so stolen refresh cookies cannot outlive credential recovery.
 
-At the reverse proxy layer, enforce rate limiting using the real TCP peer address (or only trust `X-Forwarded-For` from explicitly declared upstream load balancer CIDRs):
+At the reverse proxy, trust `X-Forwarded-For` exclusively from your internal ingress CIDR so clients cannot spoof `$binary_remote_addr`:
 
 ```nginx
-# Only trust X-Forwarded-For from our internal ingress CIDR
+# Strip client-supplied X-Forwarded-For outside the trusted ingress subnet
 set_real_ip_from 10.20.0.0/16;
 real_ip_header X-Forwarded-For;
 real_ip_recursive on;
@@ -119,9 +132,9 @@ location ~ ^/(login|login2|forgot-password)$ {
 
 ---
 
-## Verification & Telemetry
+## Probing Timing & State Isolation Before Release
 
-Before shipping changes, run an automated check against your staging environment to confirm three invariants: unknown and valid usernames produce identical HTTP statuses, byte lengths, and comparable latencies; direct requests to protected routes with an `MFA_PENDING` cookie fail with `401` or `403`; and spoofed `X-Forwarded-For` headers do not reset rate-limit counters.
+Verify three invariants in staging before shipping auth changes: valid and missing usernames return identical HTTP status codes, body sizes, and median latencies; an `MFA_PENDING` cookie receives `401`/`403` on every protected route; and rotating `X-Forwarded-For` still triggers `429 Too Many Requests`:
 
 ```python
 import statistics
@@ -132,12 +145,12 @@ TARGET = "https://staging.example.internal/login"
 
 def sample_timing(username: str, rounds: int = 8) -> tuple[set[int], set[int], float]:
     statuses, lengths, timings = set(), set(), []
-    for _ in range(rounds):
+    for i in range(rounds):
         t0 = time.perf_counter()
         r = requests.post(
             TARGET,
             data={"username": username, "password": "DefinitelyWrongPassword!99"},
-            headers={"X-Forwarded-For": "198.51.100.77"},
+            headers={"X-Forwarded-For": f"198.51.100.{10 + i}"},
             timeout=5,
         )
         timings.append((time.perf_counter() - t0) * 1000)
@@ -149,21 +162,12 @@ print("Known user:", sample_timing("alice"))
 print("Missing user:", sample_timing("nonexistent_user_94821"))
 ```
 
-In production telemetry, alert on spikes in `429` responses, high ratios of `MFA_PENDING` sessions that never complete step 2, and repeated OTP failures across a single account.
+In production telemetry, alert on spikes in `429` responses on `/login` and `/login2`, high counts of `MFA_PENDING` sessions that expire without promotion, and repeated failed OTP checks targeting a single `userId` (indicating credential-stuffing success on step 1 followed by step-2 brute force). Prefer phishing-resistant WebAuthn/Passkeys wherever supported, and issue single-use, cryptographically random password reset tokens bound to the target user record. Crucially, construct password-reset URLs from a configured `APP_BASE_URL` environment variable rather than trusting client-supplied `Host` or `X-Forwarded-Host` headers, which otherwise let attackers poison reset emails with links pointing to their own servers.
+
+Also verify step-up state isolation directly with `curl` before releasing changes: authenticate through `/login` on an MFA-enabled account, capture the `MFA_PENDING` cookie, and assert that `GET /my-account` returns `401` or `403`—never `200`—until `/login2` completes and issues a rotated `AUTHENTICATED` session ID.
 
 ---
 
-## Production Checklist
-
-- Return uniform HTTP status codes, response bodies, and constant-work password verification regardless of whether an account exists.
-- Store authentication stage (`MFA_PENDING` vs `AUTHENTICATED`) exclusively server-side and regenerate the session identifier on privilege elevation.
-- Rate-limit login, OTP verification, and password-reset endpoints per account identifier **and** per verified client IP, stripping untrusted forwarding headers at the edge.
-- Prefer phishing-resistant WebAuthn/Passkeys or 6-digit TOTP with a strict 5-attempt cap and short challenge TTLs.
-
----
-
-## Thanks for reading!
-
-Until next time — **Otsumachi!!** 💙☄️✨
+Keep your state transitions airtight — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/images/ai/ai.gif)

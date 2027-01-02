@@ -10,59 +10,71 @@ difficulty: "Beginner"
 tags: ["portswigger", "web", "sql-injection", "burp-suite", "api-security"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Today we're examining **PortSwigger Academy — SQL Query Structure & Parameterized Defense**, focusing on how relational query parsers separate SQL grammar from user data—and why string concatenation destroys that boundary.
+Open a wire trace of a web application querying PostgreSQL and the difference between a vulnerable endpoint and a safe one jumps out before you even read the SQL text: one sends a single flat `Query` (`'Q'`) message, while the other splits SQL parsing and parameter binding into separate protocol frames.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
-## How SQL Parsers Read Code vs. Data
+## Flat Strings vs. Frozen Syntax Trees
 
-When a web backend builds a database query, it expects user input—such as a product category filter (`?category=Gifts`)—to behave strictly as a **scalar literal** inside a `WHERE` clause. However, if the application formats the SQL string manually before handing it to the database driver, the SQL engine receives a single flat stream of characters with zero metadata distinguishing template syntax from user-supplied bytes.
-
-Consider the classic PortSwigger product-catalog pattern:
+When an API builds a database query by concatenating strings—such as interpolating `?category=Gifts` into a `WHERE` clause—the SQL engine receives one undifferentiated stream of bytes. The lexer has no metadata marking where developer-written SQL stops and user-controlled input begins.
 
 ```sql
--- Expected query when category = 'Gifts'
+-- Intended query when category = 'Gifts'
 SELECT name, description, price
 FROM products
 WHERE category = 'Gifts' AND released = 1;
 
--- Altered AST when an unescaped single quote and comment token enter the stream
+-- Altered syntax tree when an unescaped quote and comment enter the stream
 SELECT name, description, price
 FROM products
 WHERE category = 'Gifts'--' AND released = 1;
 ```
 
-In the second query, the lexer closes the string literal immediately after `Gifts`, treats `--` as a single-line SQL comment, and silently drops `AND released = 1` from the abstract syntax tree (AST). Even worse, appending a `UNION SELECT` clause can reshape the result set itself when column counts and types align.
+In the second statement, the lexer terminates the string literal immediately after `Gifts`, interprets `--` as a single-line SQL comment, and drops `AND released = 1` from the abstract syntax tree (AST). Worse, injecting a `UNION SELECT` clause grafts extra rows onto the result set whenever column counts and data types line up.
+
+Here is how the wire boundary differs between string interpolation and true parameterization:
+
+```text
+[String Concatenation — Simple Query ('Q')]
+  App string: "SELECT ... WHERE category = '" + user_input + "'"
+  Driver ──('Q' raw text)──▶ DB Lexer ──▶ Parses user bytes as SQL AST!
+
+[Prepared Statement — Extended Query ('P' / 'B' / 'E')]
+  1. Driver ──('P' Parse: "SELECT ... WHERE category = $1")──▶ DB freezes AST
+  2. Driver ──('B' Bind:  $1 = "Gifts' OR 1=1--")───────────▶ Typed literal slot
+  3. Driver ──('E' Execute)──────────────────────────────────▶ Runs frozen plan
+```
+
+In PostgreSQL's extended query protocol, the `Parse` frame (`'P'`) transmits only the parameterized SQL text and optional type OIDs so the server builds and caches the query tree upfront. The `Bind` frame (`'B'`) then attaches raw parameter bytes—explicitly marked as text or binary format codes—into fixed slots, and `Execute` (`'E'`) runs the already-planned portal. Even if you inspect the TCP stream with `tshark -Y pgsql`, the user payload never appears inside a `Parse` or `Query` frame.
 
 ---
 
-## Why Escaping and Denylists Break
+## Why Escaping, Quote-Stripping, and Denylists Fail
 
-A common anti-pattern in legacy codebases is trying to "sanitize" SQL strings by stripping single quotes, blocking keywords like `UNION` or `SELECT`, or calling naive backslash-escaping helpers. Those defenses fail reliably for three reasons:
+Legacy codebases often try to "sanitize" SQL strings by stripping single quotes, blocking keywords like `UNION` or `SELECT`, or escaping quotes with backslashes. Those defenses fail predictably in production:
 
-1. **Numeric and unquoted contexts:** Parameters used outside quotes (e.g., `WHERE id = 42` or `LIMIT 10`) do not require a single quote to break out of data context.
-2. **Charset and parser mismatches:** Multi-byte encodings (such as GBK) or database-specific comment styles (`#`, `/* ... */`) can bypass regex filters that assume standard ASCII.
-3. **Mutating legitimate data:** Stripping quotes or apostrophes corrupts real user strings like `O'Reilly` or `Women's Shoes`.
+1. **Unquoted and numeric contexts:** Expressions like `WHERE id = 42`, `LIMIT 10`, or `OFFSET 0` never sit inside single quotes, so an attacker can append `OR 1=1` or subqueries without typing a single quote character.
+2. **Charset and parser mismatches:** Under multibyte encodings like GBK, legacy escaping functions (`addslashes`) prepend `0x5c` (`\`) before `0x27` (`'`). Sending `0xbf27` causes the escaping layer to emit `0xbf5c27`, which the database decodes as one valid two-byte character (`0xbf5c`) followed by an unescaped single quote (`0x27`).
+3. **Dialect comment and whitespace tricks:** Regexes checking for `--` and spaces miss MySQL `#` comments, inline `/*comment*/` token separators (`UNION/**/SELECT`), or case/whitespace variants.
+4. **Data corruption:** Stripping apostrophes mangles legitimate strings like `O'Reilly` or `Women's Shoes`.
 
 ---
 
-## Wire-Protocol Separation with Prepared Statements
+## Protocol-Level Separation with Prepared Statements
 
-Parameterized queries (prepared statements) solve the problem structurally rather than cosmetically. Instead of interpolating strings, the application sends the SQL **template** first so the database compiles its execution plan before any user value is evaluated.
-
-In PostgreSQL's extended query protocol (`Parse` -> `Bind` -> `Execute`) or MySQL's binary protocol (`COM_STMT_PREPARE`), placeholders (`$1`, `%s`, or `?`) are bound strictly as typed values:
+Parameterized queries fix the boundary structurally. In PostgreSQL's extended query protocol (`Parse` -> `Bind` -> `Execute`) and MySQL's binary protocol (`COM_STMT_PREPARE` -> `COM_STMT_EXECUTE`), placeholders (`$1`, `%s`, or `?`) are bound strictly as typed values after the AST is compiled.
 
 ```python
 import psycopg
 
 def list_released_products(conn: psycopg.Connection, category: str) -> list[tuple]:
-    # The query template is parsed independently of `category`.
-    # Even if `category` contains `' OR 1=1--`, PostgreSQL treats it as literal text.
+    # The SQL template is parsed independently of `category`.
+    # Even `' OR 1=1--` is evaluated strictly as literal text in $1.
     query = """
         SELECT name, description, price
         FROM products
@@ -74,7 +86,7 @@ def list_released_products(conn: psycopg.Connection, category: str) -> list[tupl
         return cur.fetchall()
 ```
 
-Under the hood, you can see the exact same two-phase separation using raw PostgreSQL SQL `PREPARE` and `EXECUTE`:
+You can observe the same two-phase lock directly in raw PostgreSQL SQL:
 
 ```sql
 PREPARE get_products (text) AS
@@ -86,15 +98,15 @@ PREPARE get_products (text) AS
 EXECUTE get_products('Gifts'' OR 1=1--');
 ```
 
-Because the AST is frozen during `PREPARE`, no character inside `$1` can ever introduce a keyword, comment, or `UNION` branch.
+**Watch out for emulated prepares and connection poolers:** Some database drivers default to *client-side* string interpolation unless configured otherwise. In PHP's PDO for MySQL, `PDO::ATTR_EMULATE_PREPARES` defaults to `true`, meaning PDO escapes and splices values locally before sending a flat query string rather than using `COM_STMT_PREPARE`. Always disable emulation (`PDO::ATTR_EMULATE_PREPARES => false`) so the database server enforces the AST boundary itself. Likewise, in Python `psycopg` 3, never pass untrusted strings to `cur.mogrify()` and execute the concatenated result manually. Note also that if you sit behind PgBouncer in `transaction` pooling mode, named server-side prepared statements can collide across pooled backend connections unless unnamed extended-query statements or PgBouncer's `max_prepared_statements` support are configured properly—teams sometimes disable server prepares to work around pooler errors without realizing they fell back to client-side string interpolation.
 
 ---
 
-## Where Parameterization Does Not Apply: Dynamic Identifiers
+## Edge Cases Parameterization Cannot Cover
 
-Database drivers only allow bound parameters in **expression value positions** (literals inside `WHERE`, `INSERT VALUES`, `SET`, or `LIMIT`). You **cannot** parameterize table names, column names, or `ORDER BY` directions (`ASC`/`DESC`).
+Database wire protocols only permit bound parameters in **expression value positions** (scalar literals inside `WHERE`, `SET`, `INSERT VALUES`, or `LIMIT`). Three common patterns require extra care:
 
-When an API supports user-driven sorting or column selection, enforce a strict **static allow-list dictionary** rather than interpolating the query parameter:
+1. **Dynamic identifiers (`ORDER BY`, table, or column names):** You cannot bind a column name or sort direction with `$1`. Map user keys through a static server-side dictionary with safe defaults:
 
 ```python
 ALLOWED_SORT_COLUMNS = {
@@ -105,7 +117,6 @@ ALLOWED_SORT_COLUMNS = {
 ALLOWED_DIRECTIONS = {"asc": "ASC", "desc": "DESC"}
 
 def list_sorted_products(conn, category: str, sort_key: str, direction: str):
-    # Fallback to safe static defaults if untrusted keys are not in the allow-list
     col = ALLOWED_SORT_COLUMNS.get(sort_key, "price")
     order = ALLOWED_DIRECTIONS.get(direction.lower(), "ASC")
 
@@ -120,34 +131,36 @@ def list_sorted_products(conn, category: str, sort_key: str, direction: str):
         return cur.fetchall()
 ```
 
-Notice that `col` and `order` come exclusively from hardcoded constants in server memory—user input never touches the SQL string directly.
+2. **Dynamic `IN (...)` lists:** Avoid building `f"WHERE id IN ({','.join(ids)})"`. In PostgreSQL, bind a single array parameter (`WHERE id = ANY(%s)`); in SQLite or MySQL, generate `(?, ?, ?)` placeholders matching `len(ids)` and bind the tuple of values separately.
+3. **Second-order SQLi and `LIKE` wildcards:** Data stored safely via `INSERT` can still cause injection later if a background job reads that column back out and interpolates it into a raw query. Separately, bound values inside `LIKE %s` still interpret `%` and `_` as wildcards unless escaped in application code.
 
 ---
 
-## Verification & Telemetry
+## Auditing, Testing & Production Controls
 
-During Burp Suite or automated integration testing, verify both functional lookups and hostile boundary inputs without exposing raw SQL exceptions to HTTP callers:
+In automated tests and code reviews, verify both literal handling on hostile inputs and the absence of dynamic SQL sinks across your codebase:
 
 ```python
 def test_category_injection_stays_literal(db_conn):
     rows = list_released_products(db_conn, "Gifts' OR 1=1--")
-    # Must behave as a literal string lookup returning 0 rows, not all rows
+    # Must query the literal string and return 0 rows, never dump all products
     assert rows == []
 ```
 
+Run a targeted Semgrep rule in CI to catch f-strings or `.format()` passed directly to `.execute()`, `.raw()`, or `.extra()`:
+
+```bash
+semgrep scan --config p/sql-injection src/
+```
+
+For production defense-in-depth:
+
+- **Enforce true server-side prepares** and ban raw string interpolation across ORM escape hatches (`.raw()`, `text()`, `Sequelize.literal()`).
+- **Restrict DB role privileges** so web application workers hold only `SELECT`/`INSERT`/`UPDATE` on application schemas—never `SUPERUSER`, `pg_read_file()`, or `xp_cmdshell`.
+- **Suppress driver exceptions** at the API boundary: log SQLSTATE codes internally, return generic `400`/`500` responses, and alert on sudden spikes in database syntax errors (`42601` in PostgreSQL).
+
 ---
 
-## Production Checklist
-
-- **Enforce bound parameters everywhere:** Audit ORM `.raw()` / `.extra()` calls and string-formatted SQL templates via SAST rules (e.g., Semgrep).
-- **Use allow-lists for identifiers:** Map sort fields, table partitions, and directions through static server dictionaries.
-- **Apply least-privilege DB roles:** Grant web workers `SELECT/INSERT/UPDATE` only on required schemas—never superuser or file-read privileges.
-- **Suppress raw database errors:** Log `psycopg.Error` internals centrally and return generic `400`/`500` responses to clients.
-
----
-
-## Thanks for reading!
-
-Until next time — **Otsumachi!!** 💙☄️✨
+Thanks for keeping your query boundaries at the wire protocol — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/images/suisei/chibi.gif)

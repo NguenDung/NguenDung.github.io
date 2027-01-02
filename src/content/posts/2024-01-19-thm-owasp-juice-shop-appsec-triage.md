@@ -11,51 +11,69 @@ tags: ["tryhackme","web","sql-injection","xss","idor"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **OWASP Juice Shop** room swaps legacy server-rendered PHP pages for a modern **Angular SPA backed by a Node.js/Express REST API and SQLite**. Triaging an SPA requires looking past what the browser hides in client-side navigation and inspecting the actual HTTP endpoints, JWT claims, and static asset handlers underneath.
+Open DevTools on an Angular single-page application and the login screen looks airtight—client-side route guards hide `#/administration`, forms validate inputs, and templates auto-escape text. Yet one `curl` command against the Express API underneath can bypass the entire frontend model. TryHackMe's **OWASP Juice Shop** turns that architectural split—an **Angular SPA paired with a Node.js/Express REST API and SQLite**—into a hands-on AppSec triage lab where every real trust boundary sits behind HTTP, JWTs, ORM calls, and static file handlers.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-## Application Architecture & Trust Boundaries
+## Where Trust Boundaries Live in an Angular + Express Stack
 
-In Juice Shop, the Angular frontend ships compiled JavaScript bundles (`main.js`) to every unauthenticated browser. Because client-side routing (`#/administration`, `#/score-board`) only controls which component renders in the DOM, hiding a link in the UI provides **zero** authorization. Every security boundary must live on the Express API endpoints (`/rest/...`, `/api/...`) and static file middleware (`/ftp`). Treating the SPA as a trusted gatekeeper is one of the most common architectural mistakes in modern JavaScript stacks, especially when backend routes assume "only the admin page calls this endpoint."
+In a traditional server-rendered app, the server decides which HTML views exist for a user. In an SPA, the server ships compiled JavaScript bundles (`main.js`) to every unauthenticated browser, and client-side routing (`#/score-board`, `#/administration`) merely toggles which Angular component mounts in the DOM:
 
----
-
-## Client-Side Bundle Inspection & Exposed `/ftp` Directories
-
-During reconnaissance, fetching the compiled frontend bundle or probing static directories frequently uncovers administrative routes, API schemas, and forgotten files:
-
-```bash
-# Inspect static /ftp directory exposure (often misconfigured with serve-index)
-$ curl -s -I http://10.10.90.12/ftp/ | head -n 5
-HTTP/1.1 200 OK
-Content-Type: text/html; charset=utf-8
-
-# List exposed files inside /ftp (backups, acquisition docs, quarantine archives)
-$ curl -s http://10.10.90.12/ftp/ | grep -oE 'href="[^"]+"' | head -n 8
-href="acquisitions.md"
-href="coupons_2013.md.bak"
-href="eastere.gg"
-href="package.json.bak"
+```text
+[Browser: Angular SPA (main.js)]
+   │  Client route guards (#/administration) = UX only, ZERO enforcement
+   ▼
+────────────────────── HTTP / JWT Trust Boundary ──────────────────────
+   │
+   ├──► [Express Router + JWT Middleware] ──► [Sequelize / SQLite]
+   │        (AuthN vs AuthZ: req.auth.bid?)       (Raw SQL vs ORM params)
+   └──► [Static Middleware (/ftp)]
+            (serve-index listing + extension parser mismatch)
 ```
 
-Notice two stacked mistakes here: directory indexing (`serve-index`) exposes sensitive internal documents, and naive extension checks (`endsWith('.md') || endsWith('.pdf')`) can be tricked by URL-encoded null bytes (`%2500.md`) when the underlying filesystem handler truncates at `0x00`. In practice, static asset directories should never store `.bak` archives, package manifests, or operational notes alongside downloadable customer documents; any artifact intended for internal review belongs behind authenticated object storage with pre-signed URLs.
+Because `main.js` executes on the client, every endpoint path, client-side validation rule, and hidden UI route is public source code. Any authorization check that only lives inside Angular (`CanActivate`) collapses the moment someone replays requests directly with `curl` or a proxy. In practice, extracting Angular route tables and `/rest/` paths directly from `main.js` (or shipped `.js.map` source maps left on production servers) is often faster than brute-forcing endpoints with a wordlist, because the frontend literally documents the exact HTTP verbs, parameter names, and expected JSON fields the backend accepts.
 
 ---
 
-## Triage 1: Authentication SQL Injection & Basket IDOR
+## Bundle Recon, Exposed `/ftp` Listings, and Null-Byte Truncation
 
-On `POST /rest/user/login`, concatenating `req.body.email` directly into a Sequelize raw SQL string lets an attacker short-circuit the `WHERE` clause (for example logging in as the first record in `Users`, `admin@juice-sh.op`). Meanwhile, on `GET /rest/basket/<id>`, the API checks that a valid JWT is present—but forgets to verify that the requested basket ID actually belongs to the authenticated user:
+AppSec triage on an Express target starts by inspecting static directories and checking how extension filters parse filenames:
+
+```bash
+# Check if /ftp exposes directory indexing via serve-index
+curl -s -I http://10.10.90.12/ftp/ | head -n 5
+
+# Enumerate exposed artifacts (backups, operational markdown, test manifests)
+curl -s http://10.10.90.12/ftp/ | grep -oE 'href="[^"]+"' | head -n 8
+```
+
+Typical output returns `HTTP/1.1 200 OK` alongside entries like `acquisitions.md`, `coupons_2013.md.bak`, and `package.json.bak`. Even when a middleware check attempts to restrict downloads to `.md` or `.pdf` files using `endsWith('.md')`, a double-encoded null byte (`%2500.md`) exposes a classic **parser differential**:
+
+1. Express URL-decodes `%2500.md` once into `%00.md` (or a downstream decoder turns `%00` into a literal `0x00` byte).
+2. The JavaScript allowlist checks the trailing characters (`.md`) and passes the request.
+3. The underlying C/POSIX filesystem layer treats `0x00` as a string terminator, truncating `package.json.bak%00.md` to `package.json.bak` and serving the backup anyway.
+
+Any internal artifact, `.bak` archive, or dependency manifest has no business sitting inside a public static root; move operational files to private object storage served via short-lived pre-signed URLs.
+
+---
+
+## SQLite Query Concatenation and Broken Object Level Authorization
+
+Two backend flaws in Juice Shop show how authentication and authorization fail independently in Express APIs.
+
+First, on `POST /rest/user/login`, concatenating `req.body.email` directly into a `sequelize.query()` string lets a payload like `' OR 1=1--` terminate the string literal and comment out the password check in SQLite. Because `findAll`/`query` returns the first matching row, the API logs the caller in as `admin@juice-sh.op` without knowing the password.
+
+Second, on `GET /rest/basket/:id`, the middleware validates the JWT signature—proving *who* sent the request—but never checks whether `:id` belongs to the caller's token claims:
 
 ```http
 GET /rest/basket/2 HTTP/1.1
 Host: 10.10.90.12
-Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9... (sub: user_id=1)
+Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9... (claims: bid=1)
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -63,15 +81,15 @@ Content-Type: application/json
 {"status":"success","data":{"id":2,"UserId":2,"Products":[{"name":"Apple Juice","BasketItem":{"quantity":1}}]}}
 ```
 
-Returning `UserId: 2` to a token issued for `UserId: 1` is textbook **Broken Object Level Authorization (BOLA / IDOR)**. Fix both classes cleanly at the Express/Sequelize layer with strict parameterization and server-side ownership enforcement:
+Returning `UserId: 2` to a token issued for `bid=1` is **Broken Object Level Authorization (BOLA / IDOR)**. Watch out for subtle JavaScript type-parsing bugs when fixing IDOR handlers, too: `Number.parseInt("2abc", 10)` silently parses to `2` instead of failing, and loose equality (`req.params.id == req.auth.bid`) coerces strings and empty values unexpectedly. Always validate strict integer syntax (`/^\d+$/`) before casting, or derive the basket ID directly from `req.auth.bid` without accepting a mutable path parameter at all. Fix both classes at the Express/Sequelize boundary using parameterized ORM queries and explicit ownership checks derived from verified token claims:
 
 ```javascript
-// Safe login lookup using Sequelize ORM parameterization
+// Parameterized ORM query prevents SQLi in login
 const user = await UserModel.findOne({
   where: { email: String(req.body.email || '') }
 });
 
-// Safe basket handler deriving ownership from verified JWT, never URL params alone
+// Enforce object ownership against verified JWT claims, never trust :id alone
 app.get('/rest/basket/:id', authenticateJwt(), async (req, res) => {
   const basketId = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(basketId) || basketId !== req.auth.bid) {
@@ -84,27 +102,29 @@ app.get('/rest/basket/:id', authenticateJwt(), async (req, res) => {
 
 ---
 
-## Triage 2: DOM XSS via `DomSanitizer` Bypass
+## Angular Escaping vs. `DomSanitizer` Opt-Outs
 
-Angular escapes template expressions (`{{ query }}`) automatically, so DOM XSS usually appears only when developers explicitly opt out of built-in sanitization with `DomSanitizer.bypassSecurityTrustHtml(...)` (as seen in Juice Shop's `#/search?q=` handler):
+Modern frameworks like Angular prevent most reflected and stored XSS automatically: `{{ query }}` HTML-encodes output, and `[innerHTML]` strips `<script>`, `<iframe>`, and inline event handlers. DOM XSS enters when a developer explicitly disables that safeguard with `DomSanitizer.bypassSecurityTrustHtml()`—for example, to render bold search highlights from `#/search?q=`:
 
 ```typescript
-// VULNERABLE: trusting URL query parameter as raw HTML
+// VULNERABLE: disables Angular's contextual DOM sanitizer on user-controlled query data
 this.searchValue = this.sanitizer.bypassSecurityTrustHtml(queryParam);
 
-// HARDENED: keep default Angular contextual escaping, or sanitize strictly via DOMPurify
-this.searchValue = queryParam; // rendered safely with {{ searchValue }} in template
+// HARDENED: rely on default interpolation, or pass untrusted HTML through DOMPurify
+this.searchValue = queryParam; // rendered via {{ searchValue }}
 ```
 
-If rich HTML formatting is genuinely required, run untrusted strings through a strict allowlist sanitizer like `DOMPurify.sanitize()` with an explicit `ALLOWED_TAGS` policy and enforce a strict `Content-Security-Policy` (`script-src 'self'`) to block inline script execution. Never rely on regex replacements for HTML tags, because browser parsers handle malformed attributes, SVG payloads, and nested tags very differently from simple string filters.
+If rich markup is genuinely needed, pass the string through `DOMPurify.sanitize(input, { ALLOWED_TAGS: ['b', 'em'], ALLOWED_ATTR: [] })` rather than writing custom regex filters. Regex stripping (`replace(/<script>/gi, '')`) reliably breaks on nested tags (`<scr<script>ipt>`), SVG payloads (`<svg onload=...>`), and unquoted attributes that browsers parse leniently.
 
 ---
 
-## AppSec Remediation Summary
+## AppSec Verification & Production Guardrails
 
-1. Remove `sequelize.query()` string interpolation across auth and search routes; enforce parameterized ORM queries everywhere.
-2. Bind every `/rest/basket/:id` and `/api/Users/:id` read/write to `req.auth` claims rather than trusting client-supplied IDs.
-3. Disable directory listings on `/ftp`, store backups outside public static paths, and never strip sanitization via `bypassSecurityTrustHtml`.
+To catch these exact patterns before code hits production, combine automated static checks with HTTP integration tests:
+
+- **Static code scanning:** Run `semgrep` or CI grep rules flagging `sequelize.query(` string concatenation, `serveIndex(` usage, and every call site of `bypassSecurityTrustHtml` / `bypassSecurityTrustResourceUrl`.
+- **Negative authorization tests:** Add automated API tests asserting that `GET /rest/basket/<otherUserId>` returns `403 Forbidden` even with a valid, non-expired JWT. Also verify that JWT verification enforces explicit algorithm allowlists (`algorithms: ['RS256']`) rather than accepting arbitrary `alg` headers (`none` or `HS256` symmetric key confusion).
+- **Defense-in-depth headers:** Serve the Angular app with `Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'` and `X-Content-Type-Options: nosniff` so even a missed DOM sanitizer call cannot execute arbitrary inline scripts, and ensure Express disables `X-Powered-By` and `serve-index` directory listings in every environment.
 
 ---
 

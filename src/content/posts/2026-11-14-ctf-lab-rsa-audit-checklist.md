@@ -10,18 +10,18 @@ difficulty: "Intermediate"
 tags: ["ctf-labs", "crypto", "rsa", "modular-arithmetic"]
 officialUrl: "https://ctftime.org/"
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
 # CTF Field Lab — RSA Weakness & Parameter Audit Checklist
 
-Halloo **SuiiKawaii** dessu!! Whenever a crypto CTF drops an RSA public key or an `(N, e, c)` tuple on your desk, launching straight into heavy general factoring is almost always the wrong first move. Auditing the relationships between `N`, `e`, and `c` first lets you spot textbook parameter bugs in seconds.
+Pulling a 2048-bit RSA modulus out of an API token signer or challenge script and immediately firing up `yafu` or `msieve` almost always burns time for nothing. Most broken RSA deployments fail at parameter-generation or padding time, not modulus bit-length—meaning a quick structural check across `(N, e, c)` solves them in milliseconds.
 
 ![Suisei](/assets/images/picoctf/suisei-1.gif)
 
-## Initial Key & Parameter Inspection
+## Inspecting Key Material & Mapping the Audit Tree
 
-Before writing an attack script, inspect the raw parameters. For PEM keys, `openssl` immediately exposes modulus bit length and public exponent:
+Start by extracting raw ASN.1/DER fields from any PEM key or X.509 certificate rather than trusting wrapper text:
 
 ```bash
 $ openssl rsa -pubin -in pubkey.pem -text -noout
@@ -29,21 +29,37 @@ Public-Key: (2048 bit)
 Modulus:
     00:c4:91:7e:2b:...
 Exponent: 3 (0x3)
+
+# Extract exact Python integers (n, e) directly from PEM
+$ python3 -c "
+from cryptography.hazmat.primitives import serialization
+k = serialization.load_pem_public_key(open('pubkey.pem', 'rb').read())
+nums = k.public_numbers()
+print('n_bits =', nums.n.bit_length(), 'e =', nums.e)
+"
 ```
 
-Walk a five-point triage checklist before touching heavy factoring tools:
+Run through this triage tree in order—each branch goes from $O(\log N)$ arithmetic up to lattice/factoring heuristics:
 
-1. **Modulus size (`N.bit_length()`):** Anything under ~300 bits factors locally in milliseconds (`ecm` / `factordb`), and 512-bit moduli are readily tractable.
-2. **Sanity GCD:** Check `math.gcd(c, N) == 1`; any non-trivial divisor leaks `p` immediately.
-3. **Exponent magnitude (`e`):** Tiny `e` (`3`, `5`) invites integer-root or broadcast attacks; huge `e` (`≈ N`) signals tiny private `d` (Wiener).
-4. **Sibling moduli:** Multiple `(N_i, c_i)` values enable batch GCD or Håstad's Broadcast Attack.
-5. **Prime structure:** Close primes fall to Fermat, while smooth `p - 1` falls to Pollard's `p - 1`.
+```text
+  Inputs: (N, e, c) [+ sibling keys / ciphertexts]
+    │
+    ├─► gcd(c, N) > 1 ──────────────► Instant factor p = gcd(c, N)
+    ├─► N.bit_length() <= 512 ──────► Local ECM / SIQS / FactorDB
+    ├─► Multiple (N_i, c_i) ────────► Batch GCD(N_i, N_j) or Håstad CRT
+    ├─► Same N, coprime (e_1, e_2) ─► Common Modulus Bezout (c1^u * c2^v mod N)
+    ├─► Small e (3, 5) & unpadded ──► Exact integer e-th root / small k*N
+    ├─► Close p, q or smooth p-1 ───► Fermat square search / Pollard p-1
+    └─► Huge e (~ N) ───────────────► Wiener continued fractions (d < N^0.25 / 3)
+```
 
-## Low Public Exponent & Broadcast Failure Modes
+One sanity check catches surprises early: `math.gcd(c, N) > 1` sounds rare, yet if an unpadded message happens to be a multiple of $p$, then $c \equiv m^e \equiv 0 \pmod p$, so $\gcd(c, N)$ drops $p$ right in your lap.
 
-When `e = 3` and plaintext `m` lacks randomized padding (like OAEP), `m^e` may never wrap modulo `N`. If `m^e < N`, ciphertext `c` equals exact integer `m^e`, and taking an integer `e`-th root recovers `m` without factoring `N`.
+## Low Public Exponent, Broadcast & Common Modulus Traps
 
-Avoid `round(c ** (1 / 3))`: IEEE-754 floats lose precision above 53 bits and corrupt 256-bit flags. Use exact integer binary search (or `gmpy2.iroot`):
+When $e = 3$ and plaintext $m$ is unpadded (no RSA-OAEP), $m^e$ frequently never wraps modulo $N$. A 40-byte secret is 320 bits wide; cubed, it reaches only 960 bits—less than half of a 2048-bit modulus. Consequently $c = m^3$ holds as an ordinary integer equality, letting an exact integer $e$-th root recover $m$ without touching $\phi(N)$.
+
+Never write `round(c ** (1 / 3))` in Python. IEEE-754 doubles carry only 53 bits of significand precision, so anything wider than 7 bytes gets silently rounded into garbage. Binary search on arbitrary-precision integers (or `gmpy2.iroot`) stays exact at any bit width:
 
 ```python
 def integer_nth_root(x: int, n: int) -> tuple[int, bool]:
@@ -64,15 +80,19 @@ if exact:
     print(m.to_bytes((m.bit_length() + 7) // 8, "big"))
 ```
 
-If `m^e` wraps a few times (`c + k*N = m^e`), testing small `k` values still works; if the same unpadded `m` is encrypted to `e` coprime moduli `N_1, ..., N_e`, Håstad's Broadcast Attack combines them via CRT into `m^e mod (N_1 ... N_e)` and applies the same root.
+Three adjacent low-exponent or multi-message traps appear constantly in audits:
 
-## Prime Generation Bugs: Shared, Close & Smooth Primes
+- **Small wrap-around ($m^e = c + kN$):** If $m^e$ exceeds $N$ by a small factor, testing $k = 0, 1, 2, \dots$ until `integer_nth_root(c + k * N, e)` returns `exact=True` works cleanly for small $k$.
+- **Håstad's Broadcast Attack:** If the same unpadded $m$ is encrypted under $e$ distinct coprime moduli $N_1, \dots, N_e$, the Chinese Remainder Theorem combines $c_i \equiv m^e \pmod{N_i}$ into a single $M \equiv m^e \pmod{\prod N_i}$. Since $m < \min(N_i)$, $m^e < \prod N_i$ holds unconditionally, and one $e$-th root over $\mathbb{Z}$ recovers $m$.
+- **Common Modulus Reuse:** If a system reuses one modulus $N$ with two coprime exponents $\gcd(e_1, e_2) = 1$ on the same $m$, the Extended Euclidean Algorithm finds integers $u, v$ with $u e_1 + v e_2 = 1$. Computing $c_1^u \cdot c_2^v \equiv m \pmod N$ recovers $m$ directly (remembering to invert $c_i$ modulo $N$ via `pow(c_i, -1, N)` when its Bezout coefficient is negative).
 
-When `e = 65537` and `N` is 2048 bits, check for defective prime generation:
+## Defective Prime Generation: Shared, Close & Smooth Primes
 
-- **Shared primes:** Weak PRNG seeding across two keys `N_1, N_2` lets `math.gcd(N_1, N_2)` factor both in `O(log N)`.
-- **Close primes (Fermat):** When `|p - q|` is small (`< N^(1/4)`), `N = a^2 - b^2` resolves quickly starting at `a = isqrt(N) + 1`.
-- **Smooth `p - 1` (Pollard's `p - 1`):** If `p - 1` factors into small primes `<= B`, `gcd(a^(B!) - 1, N)` reveals `p`.
+When $e = 65537$ and $N$ is 2048 bits, shift focus to how $p$ and $q$ were sampled:
+
+- **Shared primes across keys:** Entropy-starved boot environments (embedded devices, freshly cloned VMs) occasionally collide on one prime between two keys $N_1, N_2$. A single `math.gcd(N_1, N_2)` factors both in $O(\log N)$, and across thousands of public keys a remainder-tree **batch GCD** finds every colliding pair in $O(k \log^2 k)$.
+- **Fermat's close-prime factorization:** Writing $N = p q = \left(\frac{p+q}{2}\right)^2 - \left(\frac{p-q}{2}\right)^2 = a^2 - b^2$, notice that $a - \lceil\sqrt{N}\rceil \approx \frac{(p-q)^2}{8\sqrt{N}}$. Whenever $|p - q| \lesssim N^{1/4}$, stepping $a$ upward from `isqrt(N) + 1` hits a perfect square $b^2 = a^2 - N$ almost immediately.
+- **Pollard's $p - 1$ on smooth primes:** By Fermat's Little Theorem, $a^{p-1} \equiv 1 \pmod p$. If every prime power dividing $p - 1$ is bounded by $B$, then $B!$ is a multiple of $p - 1$, making $\gcd(a^{B!} - 1, N) = p$. Watch out for one subtle failure mode: if *both* $p - 1$ and $q - 1$ are smooth inside the same batch interval, `gcd(x - 1, N)` jumps straight to `N` instead of `p`. Check `gcd` more frequently or roll back to a smaller step if you hit `N`.
 
 ```python
 import math
@@ -93,14 +113,20 @@ def audit_factor_weaknesses(n: int, siblings: list[int] | None = None) -> tuple[
     x = 2
     for j in range(2, 50_000):
         x = pow(x, j, n)
-        if j % 256 == 0 and 1 < (g := math.gcd(x - 1, n)) < n:
-            return g, n // g
+        if j % 256 == 0:
+            g = math.gcd(x - 1, n)
+            if 1 < g < n:
+                return g, n // g
     return None
 ```
 
-## Huge Public Exponent & Wiener's Attack
+## Huge Public Exponents & Wiener's Continued Fractions
 
-If `e` is nearly as large as `N`, the private exponent `d` may have been chosen small (`d < (1/3) * N^(1/4)`). Since `e*d - k*phi(N) = 1`, `k/d` sits among the continued-fraction convergents of `e/N`. Each candidate yields `phi(N) = (e*d - 1) // k`, verified in `O(1)` by solving `x^2 - (N - phi(N) + 1)x + N = 0`:
+When $e$ has roughly the same bit length as $N$, developers often picked a tiny private key $d$ to speed up server-side decryption or signing. From $ed - k\phi(N) = 1$ and $\phi(N) = N - (p+q) + 1 \approx N$, dividing through by $dN$ yields:
+
+$$\left|\frac{e}{N} - \frac{k}{d}\right| < \frac{1}{2d^2} \quad \text{whenever } d < \frac{1}{3}N^{1/4}$$
+
+By Legendre's theorem on Diophantine approximation, $k/d$ is guaranteed to appear among the continued-fraction convergents of $e/N$. Each convergent $(k, d)$ proposes $\phi(N) = (ed - 1) / k$, which we verify in $O(1)$ by checking whether $x^2 - (N - \phi(N) + 1)x + N = 0$ has integer roots $p, q$:
 
 ```python
 import math
@@ -123,7 +149,7 @@ def wiener_attack(n: int, e: int) -> tuple[int, int, int] | None:
     return None
 ```
 
-Running this audit on a 1024-bit challenge key with a 200-bit `d` finishes instantly:
+On a 1024-bit challenge modulus with a 200-bit private exponent, iterating the convergents finishes before Python's startup overhead is even noticeable:
 
 ```text
 $ python3 rsa_audit.py --check wiener
@@ -131,11 +157,13 @@ $ python3 rsa_audit.py --check wiener
 [+] Verified p * q == N -> recovered flag: flag{w1en3r_l0ves_sm4ll_d}
 ```
 
+If Wiener comes back empty while $e$ is still huge, Boneh-Durfee lattice reduction extends the recoverable bound up to $d < N^{0.292}$. Also watch out for keys generated with $\gcd(e, \phi(N)) > 1$: encryption still runs forward, yet decryption is non-unique and requires extracting modular $e$-th roots modulo $p$ and $q$ before recombining with CRT.
+
 ## Production Cryptographic Hardening
 
-- **Never deploy textbook RSA (`pow(m, e, N)`):** Always pair encryption with **RSA-OAEP (SHA-256)** and signatures with **RSA-PSS** to defeat small-`e`, broadcast, and algebraic malleability attacks.
-- **Enforce standard key parameters:** Use 2048-bit+ (ideally 3072-bit) moduli from independent OS CSPRNG primes with `e = 65537`, never small `d`.
-- **Prefer modern curves on new systems:** Use **X25519** and **Ed25519** for new protocols to eliminate RSA parameter-generation hazards altogether.
+- **Ban textbook RSA (`pow(m, e, N)`):** Always pair encryption with **RSA-OAEP (SHA-256)** and signatures with **RSA-PSS**; randomized padding defeats low-$e$, broadcast, and algebraic malleability attacks in one stroke, and eliminates PKCS#1 v1.5 padding-oracle footguns.
+- **Lock down key generation:** Require at least 2048-bit (preferably 3072-bit) moduli sourced from an OS CSPRNG (`getrandom`), fix `e = 65537`, never share moduli across keypairs, and avoid custom small-$d$ optimizations.
+- **Prefer elliptic curves on new systems:** Standardize on **X25519** for key agreement and **Ed25519** for signatures—compact keys, constant-time primitives, and none of RSA's parameter-generation pitfalls.
 
 ---
 

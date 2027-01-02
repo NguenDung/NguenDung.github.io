@@ -10,22 +10,24 @@ difficulty: "Beginner"
 tags: ["tryhackme", "web", "recon", "command-injection", "linux"]
 officialUrl: "https://tryhackme.com/room/picklerick"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo, **SuiiKawaii** dessu!! ✨ **TryHackMe — Pickle Rick** looks like a silly Rick-and-Morty themed box on the surface, yet underneath it packs a textbook chain of web security mistakes: leftover source comments, `robots.txt` secrets, a broken command denylist, and an overly permissive `sudo` rule. Let's walk through the lab cleanly and extract every defensive lesson from it!
+Cartoony theming makes **TryHackMe — Pickle Rick** look lighthearted, yet its actual attack path mirrors a surprisingly common production post-mortem: leftover template comments leaking credentials, a secret tucked into `robots.txt`, a regex-style shell command blocklist, and `www-data` granted passwordless `sudo`. None of those four flaws require kernel exploits or clever memory corruption—they simply reinforce one another until an unauthenticated visitor holds `root`.
 
 ![Suisei Cheer](/assets/images/homelab/Suiw.gif)
 
-## Challenge Context
+```text
+Public HTTP              Auth Boundary          OS Shell Boundary        Root Boundary
+┌──────────────────┐     ┌──────────────┐       ┌──────────────────┐     ┌─────────────────────┐
+│ HTML comment +   │ ──► │ /login.php   │ ────► │ /portal.php      │ ──► │ sudo -l             │
+│ robots.txt creds │     │ session cookie       │ stripos() filter │     │ (ALL) NOPASSWD: ALL │
+└──────────────────┘     └──────────────┘       └──────────────────┘     └─────────────────────┘
+```
 
-The scenario drops us onto an Apache web server running PHP where Rick needs three hidden ingredients to turn himself back from a pickle. No exotic zero-days or kernel exploits exist here—just everyday misconfigurations that still appear in real-world internal tools and legacy PHP dashboards.
+## Unauthenticated Recon: What Crosses the Wire
 
-Understanding how four "minor" issues combine into complete root access is the real takeaway of this room.
-
-## Initial Recon & Surface Enumeration
-
-Starting from the web root (`/`), standard browser inspection (`View Page Source`) and light directory discovery immediately surface the authentication puzzle pieces:
+Inspecting the raw HTTP response from `/` alongside `robots.txt` and common PHP routes surfaces the login material immediately:
 
 ```bash
 # Inspect HTML source comments and robots.txt on the lab target
@@ -36,7 +38,7 @@ curl -s http://<TARGET_IP>/ | grep -i -C 2 "username"
 curl -s http://<TARGET_IP>/robots.txt
 # Wubbalubbadubdub
 
-# Probe common PHP paths and static directories
+# Enumerate PHP endpoints and static assets
 gobuster dir -u http://<TARGET_IP>/ -w /usr/share/wordlists/dirb/common.txt -x php,txt -q
 # /assets               (Status: 301)
 # /index.html           (Status: 200)
@@ -45,22 +47,22 @@ gobuster dir -u http://<TARGET_IP>/ -w /usr/share/wordlists/dirb/common.txt -x p
 # /robots.txt           (Status: 200)
 ```
 
-Notice two subtle traps here:
+Two common misunderstandings show up right here:
 
-1. **HTML comments travel to every client.** Stripping secrets from rendered DOM text is not enough; comments in server templates (`index.html` or `.php` views) are sent verbatim over the wire.
-2. **`robots.txt` is a public crawler hint, not an access control.** Putting a password, internal path, or API key inside `robots.txt` guarantees automated scanners will read it first.
+1. **HTML comments vs. server-side comments:** Developers occasionally leave reminder notes in `.html` or `.php` view templates thinking "it's commented out." Unlike `<?php /* ... */ ?>`, which stays inside the PHP bytecode on disk, `<!-- ... -->` travels verbatim in the HTTP body to every browser, curl probe, and search crawler—and once indexed or committed to git history, rotating the secret is mandatory.
+2. **`robots.txt` is an indexing hint, not an ACL:** Automated scanners fetch `/robots.txt` on their very first pass; placing internal admin paths, tokens, or passwords inside it turns a crawler file into a recon shortcut. Meanwhile, watching `gobuster -x php,txt` return `302` on `/portal.php` tells you an authenticated backend route exists and is worth revisiting the moment you obtain credentials.
 
-Authenticating at `/login.php` with `R1ckRul3s` and `Wubbalubbadubdub` issues a session cookie and redirects to `/portal.php`, which exposes a "Command Panel" form.
+Logging into `/login.php` with `R1ckRul3s` and `Wubbalubbadubdub` sets a PHP session cookie (`PHPSESSID`) and opens `/portal.php`, which exposes a web "Command Panel." Notice also why authentication guards on pages like `/portal.php` must execute and call `exit()` *before* any HTML or form-handling logic runs: if a `header("Location: /login.php")` redirect is sent without halting execution, an attacker sending a direct `POST` request via `curl` can still trigger backend actions behind the redirect. In production, pair that early `exit()` with `session_regenerate_id(true)` on login plus `HttpOnly` and `SameSite=Lax` cookie attributes.
 
-## Why the Command Denylist Fails
+## Why Shell Keyword Denylists Always Lose
 
-Submitting simple shell checks like `ls -la` inside `/portal.php` returns the directory listing, revealing a file for the first ingredient along with `clue.txt`. Attempting to read `clue.txt` with `cat` triggers a mocked error message (`"Command disabled to make it hard for future PICKLEEEE RICCCCK"`).
+Running `ls -la` inside `/portal.php` lists the webroot, revealing the first ingredient file alongside `clue.txt`. Trying `cat clue.txt`, however, triggers a warning (`"Command disabled to make it hard for future PICKLEEEE RICCCCK"`).
 
-The backend implements a classic **keyword denylist**—blocking a handful of commands such as `cat`, `more`, `less`, `head`, and `tail` before passing the input string straight to a shell interpreter:
+Under the hood, the backend validates input with a short substring denylist before handing the raw command string to `/bin/sh -c` via `shell_exec()`:
 
 ```php
 <?php
-// Vulnerable pattern: string blocklist + shell execution
+// Vulnerable pattern: case-insensitive substring blocklist + shell_exec
 $cmd = $_POST['command'] ?? '';
 $blocked = ['cat', 'more', 'less', 'head', 'tail'];
 
@@ -70,23 +72,19 @@ foreach ($blocked as $word) {
     }
 }
 
-// Passing raw user strings to /bin/sh -c invites trivial bypasses
 echo '<pre>' . htmlspecialchars(shell_exec($cmd), ENT_QUOTES, 'UTF-8') . '</pre>';
 ```
 
-Denylists fail because POSIX userlands offer dozens of ways to read files without naming `cat`:
+Filtering shell commands by banned words fails on two independent levels:
 
-- **Alternative line/file readers:** `nl`, `tac`, `strings`, `sort`, `grep .`, `awk '{print}'`, or `base64`
-- **Shell built-ins & I/O redirection:** `while read line; do echo "$line"; done < clue.txt` or `$(<clue.txt)`
-- **String evasion:** `c''at clue.txt` or `/bin/c?t clue.txt` defeats naive substring checks like `stripos` because the shell strips quotes and expands globs *after* PHP's check runs.
+- **POSIX userland breadth:** Blocking five pagers leaves dozens of standard utilities untouched (`nl`, `tac`, `strings`, `sort`, `grep .`, `awk '{print}'`, `base64`), as well as pure shell built-ins (`while IFS= read -r line; do printf '%s\n' "$line"; done < clue.txt` or `$(<clue.txt)`).
+- **Parse-order mismatch:** Internally, PHP's `shell_exec()` calls `popen()`, which spawns `/bin/sh -c` with the entire raw string. Because PHP runs `stripos()` *before* `/bin/sh` performs quote removal, backslash unescaping, `$IFS` field splitting, and pathname globbing, strings such as `c''at clue.txt`, `c\at clue.txt`, or `/bin/c?t clue.txt` never match `"cat"` yet still resolve cleanly to `/bin/cat` at execution time.
 
-In the lab, running `nl Sup3rS3cretPickl3Ingred.txt` or `strings` cleanly prints the first ingredient, while `clue.txt` hints to check the host filesystem for the remaining two.
+In the lab, `nl Sup3rS3cretPickl3Ingred.txt` or `strings` displays the first ingredient cleanly, while `clue.txt` directs us to check the wider host filesystem.
 
-## Privilege Boundary: `www-data` and `sudo`
+## Collapsing Privilege Boundaries with `sudoers`
 
-Enumerating `/home/` turns up a user directory containing the second ingredient (`second ingredients`), readable directly by `www-data`. The third ingredient sits inside `/root/3rd.txt`, which normally requires root privileges.
-
-Checking the web service user's identity and `sudo` policy inside the panel reveals the final misconfiguration:
+Browsing `/home/` locates the second ingredient (`second ingredients`), already readable by `www-data`. The third sits inside `/root/3rd.txt`. Checking the current user and `sudo` policy explains why `www-data` can reach it:
 
 ```bash
 id
@@ -97,24 +95,21 @@ sudo -l
 #     (ALL) NOPASSWD: ALL
 ```
 
-Granting `NOPASSWD: ALL` to `www-data` collapses the boundary between the internet-facing web process and full root administration. From that point, `sudo nl /root/3rd.txt` reads the final file without ever prompting for a password.
+`sudo` is a root-owned SUID broker designed to enforce fine-grained delegation via `/etc/sudoers`—normally resetting environment variables (`env_reset`), locking `PATH` (`secure_path`), and prompting for a password. Granting `(ALL) NOPASSWD: ALL` to an internet-facing web worker completely erases the isolation between Apache and `root`, allowing `sudo nl /root/3rd.txt` to succeed without a password prompt and hiding subsequent commands behind a privileged shell. Even narrower `sudoers` entries become risky if they allow wildcards (`*` traversing directories), interactive pagers or editors (`less`, `vi`), or interpreters (`python`, `find`), any of which can break out to a root shell unless constrained with `NOEXEC` and exact argument matching.
 
-## Hardening & Key Takeaways
+## Hardening Web Workers and Detecting Abuse
 
-Fixing a server like this requires addressing the root architecture rather than adding more words to `$blocked`:
+Securing a host like this means removing the execution primitive and isolating the worker rather than expanding `$blocked`:
 
-1. **Eliminate arbitrary shell invocation:** If an admin dashboard genuinely needs diagnostics (like disk usage or service status), map fixed action IDs to hardcoded non-shell invocations (`proc_open` with `bypass_shell => true` or native PHP functions like `disk_free_space()`), and disable dangerous functions globally in `php.ini`.
-2. **Isolate the web service account:** `www-data` should never appear in `/etc/sudoers` with `NOPASSWD: ALL`. Enforce systemd sandboxing around Apache or PHP-FPM so even a compromised worker cannot escalate.
-3. **Automate secret and comment linting:** Run pre-commit or CI checks to fail builds containing credential comments or stray debug pages before deployment.
+1. **Remove shell invocation:** Replace `shell_exec()` with native language APIs (`disk_free_space()`, `scandir()`) or fixed action IDs mapped to `proc_open(..., ['bypass_shell' => true])` with hardcoded argument arrays, and disable dangerous functions globally in `php.ini`.
+2. **Sandbox the web service:** Remove `www-data` from `/etc/sudoers`, and run PHP-FPM/Apache under a systemd unit with `NoNewPrivileges=yes`, `ProtectSystem=strict`, and `PrivateTmp=yes`. At the kernel level, `NoNewPrivileges=yes` sets `PR_SET_NO_NEW_PRIVS` on the worker process so `execve()` refuses to honor SUID bits on `sudo` or any other binary—blocking elevation even if a misconfiguration slips in.
+3. **Detect and prevent earlier:** Add CI secret/comment scanning (`gitleaks`, pre-commit hooks) to catch hardcoded credentials in templates, and monitor `auditd` `execve` logs for web worker UIDs (`uid=33`) spawning shells (`/bin/sh`, `/bin/bash`) or invoking `sudo`.
 
 ```ini
 ; /etc/php/8.2/fpm/conf.d/99-hardening.ini
-; Disable shell-spawning primitives when the application has no CLI dependency
 disable_functions = exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec
 expose_php = Off
 ```
-
-Small hygiene gaps rarely stay isolated—HTML comments, weak credential storage, denylist validation, and unrestricted `sudo` form a straight line from recon to `root`.
 
 Until next time — **Otsumachi!! 💙☄️✨**
 

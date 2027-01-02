@@ -11,26 +11,53 @@ tags: ["portswigger", "web", "serialization", "auth-bypass"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Native binary and object serialization formats were built for trusted RPC peers, not browser cookies or public APIs. When an application feeds untrusted bytes into Java `ObjectInputStream`, PHP `unserialize()`, or Ruby `Marshal.load`, attackers do not need custom code execution bugs—they simply assemble classes already sitting on your classpath into a gadget chain. Let's break down why native streams fail and how to replace them with signed, strictly typed JSON.
+Spotting `rO0AB` (`0xAC 0xED 0x00 0x05`) or `TzoxMToi` (`O:11:"...`) inside a browser cookie or API header is one of the fastest ways to tell that an application trusts client-supplied object graphs. Native binary and text object serialization formats—Java `ObjectInputStream`, PHP `unserialize()`, Ruby `Marshal.load`, and Python `pickle`—were engineered for trusted RPC peers sharing identical codebases, not untrusted HTTP traffic. When exposed to the public internet, an attacker does not need to inject new code; they recombine classes already sitting on your classpath or autoloader path into a gadget chain that fires before your application ever gets a chance to reject the type.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
-## Why Native Object Streams Are Unsafe by Design
+## The Execution-Order Trap in Polymorphic Hydration
 
-The core flaw in polymorphic object deserialization is **execution order**. Before your application can inspect whether a deserialized object has the expected class (`if (!(obj instanceof UserSession))`), the deserializer has already instantiated arbitrary classes from the stream and invoked lifecycle hooks—Java's `readObject()`, PHP's `__wakeup()` and `__destruct()`, or Python's `__reduce__()`.
+Developers often assume an explicit cast or type check after deserialization keeps them safe:
 
-That means an `instanceof` check **after** `readObject()` runs too late. As long as an attacker can choose the class names inside the serialized blob, any gadget library on disk (Commons Collections, Spring, Monolog, Guzzle) can be chained during object hydration.
+```java
+Object obj = ois.readObject();
+if (!(obj instanceof UserSession)) {
+    throw new SecurityException("Unexpected type");
+}
+```
+
+That guard arrives too late. In polymorphic deserializers, **instantiation and lifecycle callbacks happen inside `readObject()`**, long before the return value reaches `instanceof`. Attackers do not write arbitrary bytecode into the stream; instead, they stitch together a **POP (Property-Oriented Programming) gadget chain** from three reusable pieces already present in your dependencies: an **entry-point** class whose deserialization hook runs automatically, intermediate **trampoline** classes that forward method calls based on attacker-controlled fields, and a **sink** class that executes commands, writes files, or opens network sockets.
+
+- **Java `ObjectInputStream`:** Deserializing a `HashMap` or `PriorityQueue` invokes its `readObject()`, which immediately calls `hashCode()`, `compareTo()`, or `equals()` on nested keys to rebuild bucket hashes or heap order. From there, trampolines such as `AnnotationInvocationHandler`, dynamic proxies, or `BadAttributeValueExpException` (`toString()`) pivot into sinks like `TemplatesImpl.newTransformer()` (loading attacker bytecode via `defineClass`), `Runtime.exec()`, or JNDI lookups.
+- **PHP `unserialize()`:** Rebuilds objects with arbitrary private/protected properties (encoded with null-byte prefixes like `\x00ClassName\x00prop`) and triggers `__wakeup()` during hydration. When the request ends—or immediately when a temporary reference goes out of scope or an exception unwinds the stack—PHP invokes `__destruct()`. Chains built from Composer packages (`Monolog`, `Guzzle`, `Symfony`, `Laravel`) pivot from `__destruct()` into `__toString()`, `__call()`, or `call_user_func()` sinks even if your route throws a type-error exception right after `unserialize()`.
+- **Ruby `Marshal.load`:** Reconstructs arbitrary Ruby objects and leverages `ERB`, `Gem::StubSpecification`, `Gem::Requirement`, or `Net::WriteAdapter` chains during method dispatch (`to_s`, `each`, `marshal_load`, or garbage-collection finalization). Because Ruby's standard library ships rich metaprogramming primitives (`send`, `instance_eval`), a universal gadget chain often needs zero third-party gems.
+
+```text
+Unsafe:  Cookie (rO0AB / O:11:...) ──▶ readObject() / unserialize()
+                                          │
+                                          ├─▶ Instantiates GadgetClass A (Entry)
+                                          ├─▶ Fires readObject() / __wakeup() / __destruct()
+                                          ├─▶ Trampoline invokes hashCode() / __toString()
+                                          └─▶ RCE / File Write BEFORE `instanceof` runs!
+
+Safe:    Cookie (payloadB64.hmacB64) ──▶ hash_equals(HMAC) ──▶ json_decode() ──▶ DTO Schema
+                                          │                     │
+                                    Rejects tampering      Pure data only;
+                                    before parsing         zero class hooks
+```
+
+Even when an attacker targets a custom gadget rather than a public library chain, blind exploitation works reliably: DNS/HTTP callbacks (`URL.openConnection` or `curl` inside a sink) confirm code execution on a server that returns a generic HTTP `500` on type mismatch.
 
 ---
 
-## Failure Modes: Unsigned Tokens, Magic Methods, and Gadget Chains
+## Wire Signatures & Data-Tampering Risks Beyond RCE
 
-Spotting native serialization across web traffic is straightforward once you recognize the wire signatures:
+Recognizing native streams in HTTP traffic makes audits much faster:
 
 ```http
 # 1. Java ObjectInputStream (0xAC 0xED 0x00 0x05 -> "rO0AB" in Base64)
@@ -43,13 +70,15 @@ Cookie: prefs=TzoxMToiVXNlclByb2ZpbGUiOjI6e3M6NDoidXNlciI7czo1OiJhbGljZSI7czo1Oi
 Cookie: session=eyJ1aWQiOiJ1XzQ5MjEiLCJyb2xlIjoidmlld2VyIiwiZXhwIjoxNzM4NTQwODAwfQ.9k3mF8...
 ```
 
-Even without code-execution gadgets, unsigned serialized objects allow trivial privilege escalation: flipping `b:0` to `b:1` in PHP or modifying `role` in an unsigned JSON/Base64 cookie bypasses authorization checks immediately.
+Note that Java streams are also frequently compressed (`0x1F 0x8B` gzip, appearing as `H4sI` in Base64) or wrapped inside ViewState/RMI/JMX payloads, while .NET legacy apps expose `BinaryFormatter` (`AAEAAAD/////`) and Ruby Rack cookies historically shipped Base64-encoded `Marshal.dump` blobs prior to JSON migration.
+
+Even in a minimal codebase with zero RCE gadgets installed, an unsigned serialized token is still an authorization vulnerability. Flipping `b:0` (`false`) to `b:1` (`true`) in PHP's `UserProfile` string, or changing `s:6:"viewer"` to `s:5:"admin"` (updating the byte-length prefix cleanly), grants instant privilege escalation. In older PHP versions (prior to PHP 8), loose-comparison quirks (`==`) could also turn a deserialized integer `0` into a match against a non-numeric string password or reset token—meaning an attacker could change `s:32:"<token>"` to `i:0;` inside a serialized cookie and bypass authentication without knowing the secret at all.
 
 ---
 
-## Migrating to Typed JSON with HMAC Integrity
+## Replacing Native Streams with HMAC-Signed Typed JSON
 
-The cleanest architecture removes native object streams entirely. Store state server-side behind a CSPRNG session token, or—when stateless tokens are genuinely required—serialize a **flat data-transfer object (DTO)** as JSON and wrap it in an authenticated envelope (HMAC-SHA256 or AEAD) using constant-time signature verification:
+Whenever possible, store session state server-side behind a 128-bit+ CSPRNG opaque token. When stateless client-side state is genuinely warranted (such as short-lived preferences or signed handoff tokens), serialize a **flat Data Transfer Object (DTO)** as JSON and protect it with Verify-Then-Parse HMAC-SHA256 (or AEAD like AES-GCM):
 
 ```php
 <?php
@@ -73,6 +102,9 @@ function decodeSignedPrefs(string $token, string $secret): array {
         throw new RuntimeException('Invalid token signature');
     }
     $raw = base64_decode($payload, true);
+    if ($raw === false) {
+        throw new RuntimeException('Invalid payload encoding');
+    }
     $data = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
     if (!is_array($data)) {
         throw new RuntimeException('Expected JSON object');
@@ -81,13 +113,21 @@ function decodeSignedPrefs(string $token, string $secret): array {
 }
 ```
 
-Two details matter here: `hash_equals()` prevents timing side channels on the MAC, and `json_decode(..., depth: 16, JSON_THROW_ON_ERROR)` parses pure data without instantiating classes or firing `__wakeup()`.
+Three implementation details keep this envelope solid:
+1. **Verify before decoding:** `hash_hmac` runs on the encoded `$payload` string and is compared via constant-time `hash_equals()` *before* `json_decode()` touches a single byte.
+2. **Depth and strict decoding:** `json_decode(..., depth: 16, JSON_THROW_ON_ERROR)` blocks deeply nested JSON DoS and never instantiates PHP classes or triggers `__wakeup()`.
+3. **Key rotation readiness:** For multi-key zero-downtime rotation, prepend a small `kid` inside the authenticated envelope or verify against both the current and previous active secret before rejecting.
 
 ---
 
-## Legacy Compatibility: Strict Type Allowlists & Look-Ahead Filters
+## Avoiding Polymorphic Traps in JSON/YAML and Legacy Java
 
-When migrating a legacy Java service away from binary streams takes multiple sprints, enforce a strict **look-ahead filter** using JEP 290 `ObjectInputFilter` before any byte instantiates a class. Also verify that JSON mappers like Jackson do not reintroduce polymorphism via `enableDefaultTyping()` or `@JsonTypeInfo(use = Id.CLASS)`:
+Switching to JSON or YAML does not automatically make deserialization safe if the parser re-enables polymorphic class instantiation:
+- **Jackson (Java):** Never use `ObjectMapper.enableDefaultTyping()` or `@JsonTypeInfo(use = JsonTypeInfo.Id.CLASS)` on untrusted endpoints; if polymorphism is required for known subtypes, use `JsonTypeInfo.Id.NAME` paired with a strict `BasicPolymorphicTypeValidator` allowlist.
+- **Python YAML / Pickle:** Always call `yaml.safe_load()` instead of `yaml.load()` (which supports `!!python/object/apply`), and never pass client cookies or cache keys to `pickle.loads()`.
+- **PHP `unserialize()` fallback:** If legacy data forces temporary `unserialize()` usage during migration, always pass `['allowed_classes' => false]` so any serialized object becomes an inert `__PHP_Incomplete_Class` without firing magic methods.
+
+For legacy Java services that cannot retire `ObjectInputStream` in one release, attach a **JEP 290 `ObjectInputFilter`** before `readObject()` runs—and never omit the trailing `!*` deny-all rule, without which the filter acts only as a soft allow-check that permits unlisted classes by default:
 
 ```java
 import java.io.ByteArrayInputStream;
@@ -111,15 +151,23 @@ public final class SafeLegacyDeserializer {
 }
 ```
 
-The trailing `!*` acts as a hard fail-closed deny rule: any class not explicitly named—whether `java.util.PriorityQueue` or a reflection proxy—is rejected before `readObject()` ever executes.
+You can also set a JVM-wide safety net via `-Djdk.serialFilter="maxdepth=5;maxbytes=4096;!*"` on services that should never deserialize arbitrary graphs.
 
 ---
 
-## Verification Output & Deployment Guardrails
+## Codebase Auditing, Verification & Detection
 
-Test both tampered tokens and disallowed classes automatically so regressions fail in CI:
+Sweep repositories for dangerous deserialization sinks, confirm wire payloads during testing, and enforce automated CI checks:
 
 ```bash
+# 1. Inspect a suspected Base64 cookie for Java serialization magic bytes (AC ED 00 05)
+$ printf '%s' 'rO0ABXNyAA1Vc2VyU2Vzc2lvbg==' | base64 -d | xxd -l 8
+00000000: aced 0005 7372 000d                      ....sr..
+
+# 2. Scan polyglot codebases for unsafe deserialization sinks
+$ rg -n "ObjectInputStream|enableDefaultTyping|unserialize\(|Marshal\.load|pickle\.loads|yaml\.load\(" src/
+
+# 3. Run JEP 290 filter regression suite
 $ mvn test -Dtest=SafeLegacyDeserializerTest
 [INFO] Running com.example.session.SafeLegacyDeserializerTest
 [INFO] ObjectInputFilter status: com.example.session.SessionDto -> ALLOWED
@@ -127,10 +175,16 @@ $ mvn test -Dtest=SafeLegacyDeserializerTest
 [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
 ```
 
-- **Eliminate native object streams** (`ObjectInputStream`, `unserialize()`, `Marshal.load`, `pickle.loads`, `yaml.load`) on every untrusted input channel.
-- **Authenticate client-side state** with HMAC-SHA256 or AES-GCM, rotating keys cleanly and refusing unsigned payloads.
-- **Disable polymorphic type hints** in JSON/YAML parsers (`Jackson`, `Gson`, `PyYAML safe_load`) so JSON never becomes an object-instantiation gadget.
-- **Apply JEP 290 `ObjectInputFilter` allowlists** (`maxdepth`, `maxbytes`, `!*`) as an interim containment control during legacy migrations.
+In production monitoring, wire SIEM and WAF detections to flag inbound cookies or parameters starting with `rO0AB` (raw Java stream), `H4sI` (gzipped Java stream), or `O:[0-9]+:` (PHP object notation), and alert on spikes in `java.io.InvalidClassException` from `ObjectInputFilter` rejections.
+
+---
+
+## Production Migration Checklist
+
+- Retire `ObjectInputStream`, `unserialize()`, `Marshal.load`, and `pickle.loads` on every external or cross-trust-boundary channel.
+- Authenticate stateless client tokens with HMAC-SHA256 or AES-GCM (`hash_equals` / constant-time verification *before* parsing).
+- Disable polymorphic type resolution in Jackson, Gson, and YAML parsers (`safe_load`, no `Id.CLASS` or `enableDefaultTyping`).
+- Enforce JEP 290 `ObjectInputFilter` (`maxdepth`, `maxbytes`, `!*`) and `-Djdk.serialFilter` during phased Java migrations.
 
 ---
 

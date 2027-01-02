@@ -10,24 +10,33 @@ difficulty: "Beginner"
 tags: ["hackthebox", "web", "sql-injection", "auth-bypass"]
 officialUrl: "https://app.hackthebox.com/starting-point"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! ✨ Hack The Box Starting Point's **Appointment** and **Sequel** are great companion labs because they show database security from opposite ends of the stack: one breaks at the **application SQL parser**, and the other breaks at the **network socket and credential layer**. Even as a beginner box pair, the exact same two mistakes show up constantly in real production audits.
+In a typical PHP-and-MariaDB stack, database security breaks in one of two places: either the application concatenates untrusted HTTP input straight into an SQL command string, or the database daemon leaves an unauthenticated TCP socket listening on every interface. **Appointment** and **Sequel** isolate those exact two failure modes back-to-back, making them an ideal pair for studying the boundary between query parsing and socket/identity hygiene.
 
 ![Suisei Pad](/assets/images/bandit/suipad.gif)
 
-## Lab Context: Two Sides of Database Exposure
+## Two Failure Modes on the Same Data Path
 
-In **Appointment**, the HTTP login form appears straightforward, yet the backend glues raw POST fields straight into an SQL string. In **Sequel**, there is no web exploit required at all — MariaDB listens openly on `3306/tcp`, and `root` authenticates without a password. Together, they reinforce a core defensive lesson: securing a database requires both **safe query construction** inside your app code and **strict network/identity isolation** at the database daemon.
+Tracing a login request from the browser down to storage shows where each control belongs:
 
-## Appointment — Tracing SQL String Interpolation
+```text
+[HTTP POST Form] ---> [PHP App / SQL Driver] ---> [TCP 3306 / Unix Socket] ---> [MariaDB Engine]
+                             ^                                ^
+                      Appointment fails here           Sequel fails here
+                     (string interpolation)          (0.0.0.0 + blank root)
+```
 
-When an application builds SQL statements by concatenating user input, the database engine cannot distinguish between query structure (keywords, operators, comment tokens) and user-supplied data. Consider a classic vulnerable PHP login check:
+Securing the SQL parser does nothing if port `3306/tcp` accepts unauthenticated remote connections, and firewalling `3306/tcp` does nothing if the web application itself hands attackers arbitrary SQL execution over `localhost`.
+
+## Appointment: SQL Lexing vs. Native Prepared Statements
+
+When PHP builds a query via string interpolation, the MariaDB SQL parser receives one flat character stream and cannot distinguish developer-written grammar from user-supplied characters:
 
 ```php
 <?php
-// VULNERABLE: raw string interpolation lets input alter SQL syntax
+// VULNERABLE: raw string interpolation allows input to reshape the SQL AST
 $username = $_POST['username'] ?? '';
 $password = $_POST['password'] ?? '';
 
@@ -35,15 +44,19 @@ $sql = "SELECT id, username FROM users WHERE username = '$username' AND password
 $result = $mysqli->query($sql);
 ```
 
-If a client submits `admin' OR 1=1-- -` as `username`, the database parses `SELECT id, username FROM users WHERE username = 'admin' OR 1=1-- -' AND password = ''`.
+Submitting `admin'#` or `admin' OR 1=1-- -` closes the opening single quote around `$username` and injects new syntax tokens:
 
-Because `-- -` comments out the trailing `AND password = ''` clause and `1=1` always evaluates to true, the query returns the first row in `users` regardless of password.
+```sql
+SELECT id, username FROM users WHERE username = 'admin' OR 1=1-- -' AND password = ''
+```
 
-The architectural fix is **parameterized queries (prepared statements)** paired with modern password hashing (`password_verify`), never input blacklisting:
+Notice a small MySQL/MariaDB parser detail that trips up many beginners: `--` alone is *not* treated as a comment in MariaDB unless followed by whitespace (such as `-- -` or `-- `), whereas `#` starts a comment immediately without trailing space. Either way, `1=1` forces the `WHERE` predicate to evaluate true and returns the first user record regardless of `$password`.
+
+Switching to **native prepared statements** fixes this structurally at the wire protocol level. Instead of sending one interpolated SQL string via `COM_QUERY`, the driver sends the SQL template first (`COM_STMT_PREPARE`) so MariaDB compiles the abstract syntax tree (AST) in advance, and then transmits user values separately (`COM_STMT_EXECUTE`) as typed scalar parameters:
 
 ```php
 <?php
-// SECURE: query structure is pre-compiled; input binds strictly as scalar data
+// SECURE: AST compiled separately; bound parameters never re-enter the SQL lexer
 $pdo = new PDO($dsn, $dbUser, $dbPass, [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_EMULATE_PREPARES   => false,
@@ -60,28 +73,36 @@ if ($user && password_verify($_POST['password'] ?? '', $user['password_hash'])) 
 }
 ```
 
-Setting `PDO::ATTR_EMULATE_PREPARES => false` ensures MySQL/MariaDB natively compiles the SQL AST separately from bound parameters, eliminating multi-byte encoding edge cases in emulated prepares.
+Why does `PDO::ATTR_EMULATE_PREPARES => false` matter? By default in many PHP builds, PDO *emulates* prepared statements client-side by quoting strings inside PHP before sending `COM_QUERY`. Disabling emulation forces the database engine to perform real parameter binding natively, eliminating character-set quoting edge cases (such as legacy multi-byte GBK sequences) and preserving clean query-plan caching. Pairing it with `password_verify()` (bcrypt or Argon2id) ensures that even a separate read-only leak does not expose plaintext user passwords.
 
-## Sequel — Network Binding & Root Credential Hygiene
+One critical real-world caveat: prepared statements only bind **literal values** (`WHERE`, `INSERT VALUES`, `SET`). They cannot parameterize structural SQL identifiers such as table names, column names, or `ORDER BY` directions. Whenever an endpoint lets users sort or filter by column name, map the input against an explicit server-side allowlist array before interpolating the validated identifier. Also verify a dummy bcrypt/Argon2id hash when `$user` is missing so failed logins do not leak valid usernames via response timing differences, and configure `PDO::ERRMODE_EXCEPTION` to write full stack traces only to internal server logs while returning a generic `401` or `500` response to the browser—raw SQL syntax errors handed back to HTTP clients leak table schemas immediately.
 
-In **Sequel**, scanning the lab host reveals port `3306/tcp` reachable over the network:
+## Sequel: Socket Exposure, Auth Plugins & File Primitives
+
+**Sequel** skips HTTP entirely. Scanning the target shows MariaDB listening directly on `3306/tcp`:
 
 ```bash
-# Non-destructive lab service check on port 3306
 nmap -sV -p 3306 10.129.x.x
 # PORT     STATE SERVICE VERSION
 # 3306/tcp open  mysql   MariaDB (unauthorized / open access)
-
-# On the host itself, inspect listening sockets and database account grants
-ss -tlnp | grep 3306
-mysql -e "SELECT user, host, plugin FROM mysql.user;"
 ```
 
-If `ss` shows `0.0.0.0:3306` (or `*:3306`) and `mysql.user` lists `root@%` with `mysql_native_password` and an empty authentication string, any host on the network segment can connect directly and dump every schema.
+On a Linux host, two commands reveal how a misconfiguration like this happens:
 
-## Locking Down MariaDB Configuration & Privileges
+```bash
+# Inspect listening addresses and inspect MariaDB account authentication plugins
+ss -tlnp | grep 3306
+mysql -e "SELECT User, Host, plugin, authentication_string FROM mysql.user;"
+```
 
-A production-ready database tier follows three rules: bind only to loopback or a private backend VLAN, enforce strong per-application credentials, and disable filesystem/local-infile primitives unless explicitly required.
+Three dangerous defaults often combine in lab or rushed staging deployments:
+1. **Wildcard TCP binding (`0.0.0.0:3306`):** When `bind-address` is commented out or set to `0.0.0.0`, MariaDB accepts connections across every network interface instead of loopback or a dedicated backend VLAN.
+2. **Remote `root@%` without `unix_socket`:** Modern Debian/Ubuntu MariaDB packages configure `root@localhost` to authenticate via the `unix_socket` plugin (requiring local OS `root` UID via `SO_PEERCRED` on `/run/mysqld/mysqld.sock`). Creating `root@%` with `mysql_native_password` and an empty `authentication_string` bypasses that OS check over TCP, whereas stronger plugins like `ed25519` or `caching_sha2_password` require explicit cryptographic verification.
+3. **Enabled file I/O primitives:** When `local_infile` is left enabled (`ON`) or `secure_file_priv` is unset (`""`), an attacker with SQL access can read arbitrary local files (`LOAD DATA LOCAL INFILE`) or drop web shells (`SELECT ... INTO OUTFILE`) wherever the `mysql` user can write. Check those runtime variables directly during host audits (`SHOW VARIABLES WHERE Variable_name IN ('local_infile', 'secure_file_priv', 'bind_address');`).
+
+## Hardening MariaDB & Verifying Socket Isolation
+
+Lock down the daemon configuration so single-host web apps communicate only over `127.0.0.1` (or `/run/mysqld/mysqld.sock`) and disable dangerous file-transfer directives:
 
 ```ini
 # /etc/mysql/mariadb.conf.d/50-server.cnf
@@ -89,30 +110,23 @@ A production-ready database tier follows three rules: bind only to loopback or a
 bind-address            = 127.0.0.1
 skip-name-resolve       = 1
 local_infile            = 0
+secure_file_priv        = /var/lib/mysql-files
 skip-symbolic-links     = 1
 ```
 
-Then replace shared `root` access with a dedicated, least-privilege application account scoped to `127.0.0.1` (or the app server's private IP):
+Next, strip anonymous users, drop remote `root` grants, and create a least-privilege application account restricted to the exact database schema and client host:
 
 ```sql
--- Remove anonymous accounts and remote root logins
 DELETE FROM mysql.global_priv WHERE User = '';
 DELETE FROM mysql.global_priv WHERE User = 'root' AND Host NOT IN ('localhost', '127.0.0.1', '::1');
 
--- Create a scoped application role instead of granting ALL PRIVILEGES
 CREATE USER IF NOT EXISTS 'booking_app'@'127.0.0.1'
-  IDENTIFIED BY 'Use-A-Long-Generated-Secret-Here!';
+  IDENTIFIED BY 'Replace-With-32Byte-Random-Secret!';
 GRANT SELECT, INSERT, UPDATE ON appointments_db.* TO 'booking_app'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```
 
-After restarting MariaDB (`systemctl restart mariadb`), re-run `ss -tlnp | grep 3306` to verify the socket listens solely on `127.0.0.1:3306`, and confirm that `mysql -h <EXTERNAL_IP> -u root` is rejected at the TCP layer.
-
-## Key Takeaways
-
-- **Separate code from data:** Native prepared statements (`ATTR_EMULATE_PREPARES => false`) ensure SQL keywords cannot be injected through form fields.
-- **Hash credentials properly:** Even if read access leaks via another bug, `password_hash()` (bcrypt/Argon2id) prevents instant plaintext credential compromise.
-- **Close unnecessary DB sockets:** Keep `3306/tcp` bound to `127.0.0.1` or an isolated private subnet behind host firewall rules, and never run application workloads as database `root`.
+After `systemctl restart mariadb`, confirm the change from both sides—verify `ss -tlnp | grep 3306` prints `127.0.0.1:3306` (never `0.0.0.0:3306`), verify `SHOW GRANTS FOR 'booking_app'@'127.0.0.1';` lists only schema-scoped DML privileges, and test from a remote host that `mysql -h <SERVER_IP> -u root` fails with connection refused at the TCP layer before any MariaDB handshake occurs. For multi-tier deployments where the database must live on a separate host, bind to the private interface IP, enforce TLS (`require_secure_transport = ON`), and restrict `3306/tcp` via `nftables` or cloud security groups exclusively to the app server's private IP.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

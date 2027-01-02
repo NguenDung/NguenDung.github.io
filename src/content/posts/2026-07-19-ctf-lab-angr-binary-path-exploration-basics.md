@@ -11,26 +11,63 @@ tags: ["ctf-labs", "reverse-engineering", "symbolic-execution", "automation"]
 officialUrl: "https://ctftime.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
-Konmachi! **SuiiKawaii** here! ☄️✨ Have you ever opened a reverse-engineering binary in Ghidra only to be greeted by 40 nested `if` statements mixing bit-rotations, affine transforms, and opaque predicates? Hand-inverting spaghetti math wastes hours, whereas **symbolic execution** with `angr` lets Z3 solve the input constraints for you—provided you keep state explosion under control.
+Open a stripped crackme in Ghidra and find a `validate()` routine made of thirty nested `if` blocks—byte rotations, `imul` constants, XOR feedback loops—and inverting every operation by hand turns into an evening of off-by-one arithmetic errors. Point **angr** at the binary instead, and Z3 can solve the exact input bytes in seconds—unless you leave one symbolic loop or libc call unguarded, in which case Python quietly balloons to 16 GB of RAM and dies with zero solutions.
 
 ![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## When Symbolic Execution Shines (and When It Melts RAM)
+## Inside angr's Execution Pipeline
 
-`angr` lifts machine code into VEX IR, executes paths symbolically using `claripy` bitvectors instead of concrete bytes, and queries an SMT solver (Z3) whenever a state reaches a target branch. That works brilliantly for license key validators, VM bytecode dispatchers, and obfuscated arithmetic checks.
+Understanding why `angr` either finishes in two seconds or stalls indefinitely requires looking at how a state moves through its engine:
 
-However, symbolic execution hits a wall on cryptographic hashes (SHA-256, AES), unbounded `for` loops whose trip count depends on symbolic input, or unconstrained `malloc` sizes. In those cases, the simulation manager forks thousands of active states until Python exhausts memory. Success with `angr` comes from three habits: **constraining input tightly**, **pruning dead branches early**, and **hooking noisy functions**.
+```text
+  ELF Binary
+      │
+      ▼
+  CLE Loader (maps main_opts={"base_addr": 0x400000}, stubs imports via SimProcedures)
+      │
+      ▼
+  PyVEX Lifter ──► VEX IRSB (machine code -> SSA temporaries, explicit side effects)
+      │
+      ▼
+  SimEngineVEX ──► SimState (registers + CoW paged memory + claripy AST constraints)
+      │
+      ├──► Unambiguous branch ──► continue single active state
+      └──► Symbolic branch (c and !c both SAT) ──► fork state (2x path growth)
+                                                        │
+                                                        ▼
+                                                   Z3 SMT Solver (QF_BV bitvectors)
+```
+
+Instead of interpreting raw x86-64 or ARM64 instructions directly, `angr` lifts each basic block into **VEX Intermediate Representation Superblocks (IRSBs)** via `pyvex`. Every register read, flag calculation (`cc_op`, `cc_dep1`), and memory access becomes explicit operations on `claripy` bitvector ASTs (`BVS` for symbolic variables, `BVV` for concrete constants). Whenever execution hits a conditional jump whose condition depends on symbolic input, `SimEngineVEX` asks Z3 whether both branches are satisfiable. If they are, `SimulationManager` forks the `SimState`, sharing untouched memory pages via copy-on-write (`SimPagedMemory`).
+
+That copy-on-write design keeps individual forks cheap, but **k** independent symbolic branches still yield up to **2^k** active states. Cryptographic hash functions (`SHA-256`, `AES`), unconstrained `malloc(sym_len)` allocations, and loops whose iteration count is symbolic (`for (i = 0; i < input[0]; i++)`) trigger exponential forking or massive Z3 AST formulas.
 
 ---
 
-## Setting Up Symbolic Stdin with Claripy Bitvectors
+## Pre-Flight ELF Reconnaissance Before Writing Python
 
-First, always inspect the binary statically inside an isolated sandbox (`file`, `checksec`, `objdump` or Ghidra) to confirm architecture, PIE status, and expected input length. When loading a PIE ELF, pin `base_addr` (`0x400000`) so addresses match your disassembler offsets cleanly, and disable `auto_load_libs` unless a libc function genuinely matters.
+Never launch `angr` blind. Confirm architecture, PIE status, entry point, and imported functions inside an isolated triage shell first so your script mirrors the actual binary layout:
+
+```bash
+file ./license_check
+readelf -h ./license_check | grep -E 'Type:|Entry point address:'
+objdump -d -M intel ./license_check | grep -E '<(main|validate|ptrace|puts)@?.*>:' | head -n 12
+
+# Verify whether PIE (ET_DYN) is enabled so base_addr matches Ghidra/objdump offsets
+```
+
+When `readelf -h` reports `Type: DYN (Position-Independent Executable file)`, `CLE` defaults to loading the main binary at `0x400000`. Pinning `main_opts={"base_addr": 0x400000}` explicitly guarantees your script addresses stay aligned with your disassembler even across `angr` updates. Setting `auto_load_libs=False` skips mapping the host's `libc.so.6` and `ld-linux` (which add thousands of CRT initialization instructions), falling back to `angr`'s lightweight `SimProcedure` stubs for standard calls like `strlen`, `strcmp`, and `fgets`.
+
+---
+
+## Constraining Symbolic Stdin vs. Jumping Straight to `call_state`
+
+Model the tightest input domain the target program allows. If the binary reads a 32-byte line from `stdin`, build a `claripy.Concat` of 8-bit `BVS` bytes terminated by a concrete newline (`BVV(b"\n")`), and immediately restrict characters to printable ASCII (`0x20..0x7E`):
 
 ```python
 import angr
@@ -43,10 +80,9 @@ proj = angr.Project(
     main_opts={"base_addr": BASE},
 )
 
-# Model a 32-byte flag on stdin: flag{...} + newline
 flag_len = 32
 flag_bytes = [claripy.BVS(f"c_{i}", 8) for i in range(flag_len)]
-sym_stdin = claripy.Concat(*flag_bytes + [claripy.BVV(b"\n")])
+sym_stdin = claripy.Concat(*flag_bytes, claripy.BVV(b"\n"))
 
 state = proj.factory.entry_state(
     stdin=angr.SimFile("/dev/stdin", content=sym_stdin),
@@ -56,18 +92,36 @@ state = proj.factory.entry_state(
     },
 )
 
-# Constrain characters to printable ASCII so Z3 avoids control-byte solutions
 for ch in flag_bytes:
     state.solver.add(ch >= 0x20, ch <= 0x7E)
 ```
 
-Notice `angr.options.LAZY_SOLVES`: instead of invoking Z3 at every conditional branch to check feasibility, `angr` defers expensive constraint checks until necessary, dramatically speeding up linear validation chains.
+Two practical nuances matter here:
+
+- **`angr.options.LAZY_SOLVES`:** By default, `angr` invokes Z3 on every symbolic conditional jump to prune unsatisfiable paths immediately. On linear chains of 40 checks, deferring solver checks until a state finishes or hits a target (`LAZY_SOLVES`) cuts runtime dramatically—though if the binary has deep dead-end loops, eager pruning can be faster.
+- **`ZERO_FILL_UNCONSTRAINED_MEMORY` hazard:** Filling uninitialized stack or heap reads with zeros prevents unconstrained-symbol warnings, **but** it can let Z3 produce false-positive solutions that only work because an unmodeled buffer happened to read `0x00`. Always re-test recovered inputs against the real ELF.
+
+When `main()` spends hundreds of blocks parsing CLI flags, initializing buffers, or calling `setvbuf`, skip `entry_state` altogether and start directly at `validate(const char *buf)` using `call_state`:
+
+```python
+buf_addr = 0x500000
+validate_addr = BASE + 0x1260
+
+state = proj.factory.call_state(
+    validate_addr,
+    buf_addr,
+    add_options={angr.options.LAZY_SOLVES},
+)
+state.memory.store(buf_addr, claripy.Concat(*flag_bytes, claripy.BVV(0, 8)))
+```
+
+Bypassing CRT startup and `fgets` buffer plumbing removes an entire class of spurious memory forks before exploration even starts.
 
 ---
 
-## Find/Avoid Addresses, Output Lambdas & State Explosion Control
+## Guiding Exploration Without Blowing Up Memory
 
-Next, guide `simgr.explore()` with explicit `find` and `avoid` conditions. Hardcoded addresses work well when you have identified the `puts("Access Granted")` block and `puts("Wrong")` blocks in Ghidra; alternatively, inspecting `state.posix.dumps(1)` avoids address drift across minor rebuilds.
+Default `SimulationManager` steps breadth-first (`BFS`), keeping every live fork in RAM simultaneously. Even with copy-on-write `SimPagedMemory`, holding a thousand active states quickly saturates Python heap memory because each state accumulates its own `claripy` constraint history. On deep validation trees, switching to depth-first search (`DFS()`) paired with `LengthLimiter` keeps active memory nearly constant while preventing infinite loops from starving sibling branches:
 
 ```python
 def is_success(s):
@@ -78,68 +132,79 @@ def is_failure(s):
 
 simgr = proj.factory.simulation_manager(state)
 simgr.use_technique(angr.exploration_techniques.DFS())
+simgr.use_technique(angr.exploration_techniques.LengthLimiter(max_length=600))
 simgr.explore(find=is_success, avoid=is_failure)
 
 if simgr.found:
-    solved_state = simgr.found[0]
-    recovered = solved_state.solver.eval(claripy.Concat(*flag_bytes), cast_to=bytes)
-    print(f"[+] Recovered input: {recovered.decode('ascii', errors='replace')}")
+    solved = simgr.found[0]
+    candidate = solved.solver.eval(claripy.Concat(*flag_bytes), cast_to=bytes)
+    # Check if constraints allow multiple valid solutions (under-constrained model)
+    alternatives = solved.solver.eval_upto(claripy.Concat(*flag_bytes), 2, cast_to=bytes)
+    print(f"[+] Candidate ({len(alternatives)} solution(s) sampled): {candidate!r}")
 else:
-    print(f"[-] No path found. Deadended={len(simgr.deadended)}, Errored={len(simgr.errored)}")
-
-# Output:
-# WARNING | angr.storage.memory_mixins.default_filler_mixin | Filling register rbp ...
-# [+] Recovered input: flag{symb0l1c_prun1ng_s4v3s_r4m}
+    print(f"[-] Empty. deadended={len(simgr.deadended)} errored={len(simgr.errored)}")
 ```
 
-Switching the default breadth-first search to `DFS()` keeps memory flat when diving down deep nested checks, though if one branch contains an infinite loop you should cap path depth with `angr.exploration_techniques.LengthLimiter(max_length=500)`.
+Calling `eval_upto(..., 2)` catches subtle modeling bugs early: if two different inputs satisfy `is_success`, either the binary genuinely accepts collisions or your `stdin` length / hook skipped a check. You can also inspect individual bit slices cleanly with `claripy.Extract` or constrain known prefix bytes (`flag_bytes[:5]`) up front so Z3 never wastes solver cycles proving prefix characters you already know from `strings` or `rodata`.
+
+For binaries with short symbolic loops (for example, counting matching characters or transforming a fixed 16-byte block where paths re-converge after each `if`), `angr.exploration_techniques.Veritesting()` merges equivalent states statically via if-then-else (`ITE`) expressions so branches do not multiply downstream. Keep in mind that `Veritesting` trades fewer states for larger single Z3 expressions, so test it selectively rather than leaving it on for every crackme.
 
 ---
 
-## Bypassing Expensive Checks with `@proj.hook` and SimProcedures
+## Surgical Hooks, SimProcedures & State Inspection
 
-Real binaries rarely hand you pure math—they call `sleep(10)`, check `ptrace(PTRACE_TRACEME, ...)` for anti-debugging, or seed a PRNG with `time(0)`. Leaving those unhooked either stalls symbolic execution or injects unconstrained external symbols. You can patch instructions inline with `@proj.hook` or replace entire imported symbols with custom `SimProcedure` classes.
+Real targets routinely mix validation logic with anti-debugging calls (`ptrace(PTRACE_TRACEME, ...)`), `sleep()` delays, or PRNG seeding (`srand(time(0))`). Left unhooked, `time(0)` injects an unconstrained 64-bit symbol and `sleep` stalls or errors. Replace either specific instruction ranges or imported symbol names:
 
 ```python
-# Skip a 5-byte `call anti_debug` instruction at BASE + 0x11F4 and force RAX = 0
+# Skip a 5-byte x86-64 `call anti_debug` (E8 xx xx xx xx) at BASE + 0x11F4
 @proj.hook(BASE + 0x11F4, length=5)
 def skip_ptrace(state):
     state.regs.rax = 0
 
-# Replace rand() with deterministic return value matching our test harness
-class DeterministicRand(angr.SimProcedure):
+# Deterministic replacement for libc rand()
+class FixedRand(angr.SimProcedure):
     def run(self):
         return 0x1337
 
-proj.hook_symbol("rand", DeterministicRand())
+proj.hook_symbol("rand", FixedRand())
 ```
 
-Keep hooks surgical: if you skip a `call` instruction (`length=5` on x86-64 `E8 xx xx xx xx`), ensure you also mimic any register or stack side effects the caller expects (`rax = 0` for a clean return code).
+Two rules keep hooks from corrupting execution:
+1. Match the exact instruction byte length (`objdump -d` confirms whether a `call` is 5 bytes, a `call qword ptr [rip+...]` is 6 bytes, or a `syscall` is 2 bytes).
+2. Restore ABI expectations—on System V AMD64, skipping a `call` means setting `rax` (and avoiding clobbering caller-saved registers the caller relies on if it broke ABI conventions).
+
+When a script forks unexpectedly and you cannot tell which instruction caused it, attach a `SimInspect` breakpoint before calling `explore()`:
+
+```python
+def log_fork(state):
+    print(f"[fork] rip={hex(state.addr)} active_constraints={len(state.solver.constraints)}")
+
+state.inspect.b("fork", when=angr.BP_BEFORE, action=log_fork)
+```
 
 ---
 
-## Diagnosing Stalled or Unsatisfiable Runs
+## Debugging Stalls & Validating Against the Real Binary
 
-When `simgr.found` comes back empty, never guess—inspect `simgr.errored` and trace where states died:
+When `simgr.found` returns empty, inspect `simgr.errored` and `simgr.deadended` instead of tweaking timeouts blindly:
 
-```bash
-python3 - <<'EOF'
-import angr
-p = angr.Project("./license_check", auto_load_libs=False)
-print("Entry:", hex(p.entry), "PIE:", p.loader.main_object.pic)
-print("Unresolved imports:", list(p.loader.main_object.imports.keys())[:8])
-EOF
+```python
+for err in simgr.errored[:3]:
+    print(f"Errored at {hex(err.state.addr)}: {err.error}")
+
+for dead in simgr.deadended[:3]:
+    print(f"Deadended at {hex(dead.addr)} | stdout={dead.posix.dumps(1)!r}")
 ```
 
-Always validate any candidate input recovered by `angr` directly against the real binary inside a non-networked container (`printf '%s\n' "$FLAG" | ./license_check`), because `ZERO_FILL_UNCONSTRAINED_MEMORY` can occasionally produce an optimistic solution that relies on unmodeled side effects.
+Check whether `proj.loader.main_object.imports` contains custom shared-library symbols that `angr` had to stub with `ReturnUnconstrained`—those silently return fresh symbolic values unless hooked. Finally, validate every Z3-recovered payload directly against the real binary inside a networkless container (`printf '%s\n' "$CANDIDATE" | ./license_check`) to rule out `ZERO_FILL_UNCONSTRAINED_MEMORY` artifacts.
 
 ---
 
-## Engineering & Defensive Takeaways
+## What Symbolic Execution Means for Binary Defense & Fuzzing
 
-- **Obfuscation is not authorization:** Client-side binary checks—even heavily flattened or VM-protected ones—can be systematically inverted once an analyst hooks anti-debug stubs and models input constraints. Move secret verification server-side.
-- **Pair symbolic execution with fuzzing:** In security testing, use `angr` to solve magic-byte comparisons that block coverage-guided fuzzers (hybrid fuzzing), then feed recovered inputs back into `AFL++` or `libFuzzer` seeds.
-- **Sandbox every unknown sample:** Never load untrusted ELF samples on a host with live credentials; `angr` only emulates VEX IR, yet static inspection scripts and dynamic verification runs should still live inside an ephemeral container.
+- **Client-side checks cannot hold secrets:** Control-flow flattening, opaque predicates, and custom arithmetic VMs slow down human reading, yet once an analyst hooks anti-debug stubs and models the input buffer, Z3 solves the constraints mechanically. Enforce license, auth, and entitlement checks server-side.
+- **Hybrid fuzzing for defensive testing:** Coverage-guided fuzzers (`AFL++`, `libFuzzer`) mutate inputs quickly but stall on exact 32-bit or 64-bit magic comparisons (`if (hdr == 0x4D5A9000)`). Pairing a fuzzer with symbolic execution (or concolic tracers like QSYM) solves those branch guards and feeds new seeds straight back into the fuzzing corpus.
+- **Contain untrusted samples:** Even though `angr` executes VEX IR in Python rather than running native instructions on your CPU, parsing malformed ELF headers, custom loader scripts, and final dynamic verification should still stay inside an isolated, read-only container.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

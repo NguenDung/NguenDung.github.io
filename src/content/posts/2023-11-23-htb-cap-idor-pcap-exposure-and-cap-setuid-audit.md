@@ -11,70 +11,80 @@ tags: ["hackthebox", "forensics", "idor", "wireshark"]
 officialUrl: "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Konmachi~! **SuiiKawaii** here! 💙✨ **HTB — Cap** is a classic beginner challenge with a sharp lesson for both web developers and Linux sysadmins: an innocent network-diagnostic dashboard leaks plaintext credentials via an Insecure Direct Object Reference (IDOR), and an overly generous Linux capability (`cap_setuid`) on the Python interpreter turns a standard shell into instant `root`.
+Network diagnostic portals are often built as "temporary" internal helpers—just a quick Flask route wrapping `ifconfig`, `netstat`, and a five-second `tcpdump`. The problem is that even five seconds of raw Ethernet capture can hold more plaintext secrets than a database table, and giving the web runtime elevated Linux capabilities to sniff packets turns an authorization bug directly into `root`. That two-part chain is the core engineering lesson in **HTB — Cap**.
 
 ![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
-## Case Overview: Diagnostic Portal Meets Over-Privileged Runtime
+## From "Harmless" Diagnostics to Root: The Two-Step Chain
 
-In **Cap**, a Flask web application gives users a quick interface to view `ifconfig`/`netstat` snapshots and trigger short packet captures (`tcpdump`), saving each capture sequentially as `0.pcap`, `1.pcap`, `2.pcap`, and so on under routes like `/data/<id>` and `/download/<id>`.
+In **Cap**, a diagnostic web dashboard triggers packet captures on demand and stores each `.pcap` sequentially (`0.pcap`, `1.pcap`, `2.pcap`) behind routes such as `/data/<id>` and `/download/<id>`. Two independent shortcuts turn convenience into full host compromise:
 
-Two separate engineering mistakes combine into a full host compromise:
-1. **Unauthenticated sequential IDOR:** Capture IDs increment deterministically from `0`, and `/data/0` or `/download/0` never verifies *who* owns that capture. Anyone visiting the dashboard can step backward from their newly generated capture ID (say, `/data/5`) to `/data/0` and download an administrator's earlier session capture.
-2. **Stray `cap_setuid` on Python:** Because the Flask backend needed privileges to run packet captures directly, someone granted `cap_setuid+ep` to `/usr/bin/python3.8` instead of isolating packet capture into a dedicated helper. Any local user who can invoke that Python binary can call `os.setuid(0)` to become `root`.
+```text
+GET /data/5 (new capture) ─▶ step back to /data/0 (no ownership check)
+                                     │
+                 download 0.pcap ◀───┘
+                        │
+          tshark shows cleartext FTP USER/PASS ─▶ SSH user shell
+                                                       │
+                             /usr/bin/python3.8 has cap_setuid+ep ─▶ uid=0
+```
+
+First, capture IDs increment predictably from `0` and lack any server-side ownership verification, letting any visitor step backward through earlier captures belonging to an administrator or automated service. Second, because someone wanted Flask to invoke packet capture directly without running the web worker as `root`, they applied `cap_setuid+ep` directly onto `/usr/bin/python3.8`—effectively handing `setuid(0)` to any local user who can launch Python. Even on internal networks, combining passive network recording with over-privileged language runtimes turns a minor broken-access-control bug into full host compromise.
 
 ---
 
-## Inspecting Packet Captures with `tshark`
+## Triaging Cleartext Exposure Inside Packet Captures
 
-When triaging a leaked or archived `.pcap` in a lab, `tshark` quickly reveals why unencrypted protocols inside diagnostic captures are so sensitive. Checking protocol hierarchy and filtering for cleartext auth headers immediately surfaces exposed sessions:
+Why treat `.pcap` files with the same sensitivity as credential vaults? Because `libpcap` records full link-layer frames—including unencrypted application-layer payloads such as FTP logins, HTTP `Authorization: Basic` headers, internal cookies, SNMP community strings, and legacy admin RPCs. Even a brief five-second capture catches background health checks, automated batch transfers, or an operator authenticating over an unencrypted management channel. During lab triage, `tshark` surfaces protocol distribution, cleartext auth sequences, and server response codes (`230 Login successful` vs `530 Login incorrect`) in seconds:
 
 ```bash
-# Integrity hash and protocol summary for a lab capture
+# Integrity hash and protocol hierarchy summary for a lab capture
 sha256sum capture_0.pcap
 tshark -r capture_0.pcap -q -z io,phs
 
-# Check for cleartext FTP credentials or HTTP Basic/Authorization headers
+# Filter for cleartext FTP credentials or HTTP Authorization headers
 tshark -r capture_0.pcap \
   -Y "ftp.request.command == USER || ftp.request.command == PASS || http.authorization" \
   -T fields -e frame.number -e ip.src -e ip.dst -e ftp.request.command -e ftp.request.arg
+
+# Reconstruct the full TCP stream once a sensitive frame is spotted
+tshark -r capture_0.pcap -q -z follow,tcp,ascii,0
 ```
 
-Sample output from a lab triage run:
+Sample output from inspecting an archived capture:
 
 ```text
 14  192.168.196.1   192.168.196.16   USER    nathan
-15  192.168.196.16  192.168.196.1    
+15  192.168.196.16  192.168.196.1
 16  192.168.196.1   192.168.196.16   PASS    Buck3tH4TF0RM3!
 ```
 
-Even a 5-second diagnostic capture can record cleartext FTP logins, internal API tokens, or session cookies—which is why `.pcap` artifacts must be treated as highly confidential data, never exposed via guessable URLs.
+Even without a zero-day or brute force, a single historical capture reveals reusable credentials—especially in environments where operators reuse passwords across FTP, SSH, and local sudo accounts. Notice also why `tcpdump` captures on loopback or primary interfaces are uniquely sensitive: management scripts, health probes, and legacy batch jobs often run on short timers right as a diagnostic capture is triggered.
 
 ---
 
-## Fixing Sequential PCAP IDOR in Flask
+## Closing Sequential IDOR and Cache Leaks in Flask
 
-To close the IDOR permanently, replace predictable integers with cryptographically random UUIDs, bind every capture metadata record to `session["user_id"]`, and enforce authorization on both metadata views and file downloads:
+Replacing `0`, `1`, `2` with random UUIDs stops trivial enumeration, **but UUIDs alone are not authorization**. Sequential integer IDs also leak operational cadence (how many captures were taken and when), and if a UUID URL ever lands in proxy logs or browser history, anyone holding it could still download the file unless the route verifies ownership. Bind every capture to `session["user_id"]`, validate path canonicalization with `.resolve()`, disable intermediary caching (`Cache-Control: no-store, private`), and enforce short retention TTLs (`systemd-tmpfiles` or scheduled cleanup) so stale captures are purged automatically after triage:
 
 ```python
 import uuid
 from pathlib import Path
-from flask import Flask, abort, send_from_directory, session
+from flask import Flask, abort, make_response, send_from_directory, session
 
 app = Flask(__name__)
 CAPTURE_DIR = Path("/var/lib/netdiag/captures").resolve()
 
-# In-memory/DB mapping of capture_uuid -> owner_user_id
+# Production should persist capture_id -> owner_user_id in a database table
 CAPTURE_OWNERS: dict[str, str] = {}
 
 
 def create_capture_id(user_id: str) -> str:
-    # Unpredictable UUIDv4 eliminates sequential enumeration (/data/0, /data/1...)
     capture_id = str(uuid.uuid4())
     CAPTURE_OWNERS[capture_id] = user_id
     return capture_id
@@ -95,34 +105,42 @@ def download_capture(capture_id: uuid.UUID):
     if target.parent != CAPTURE_DIR or not target.is_file():
         abort(404)
 
-    return send_from_directory(CAPTURE_DIR, filename, as_attachment=True)
+    response = make_response(send_from_directory(CAPTURE_DIR, filename, as_attachment=True))
+    response.headers["Cache-Control"] = "no-store, private"
+    return response
 ```
 
-Using Flask's `<uuid:capture_id>` converter alongside a strict ownership check and `.resolve()` parent verification stops both horizontal enumeration and path traversal in one clean handler.
+Watch out for a common edge case: authorizing `/download/<id>` while leaving `/data/<id>` or `/api/captures/<id>` unprotected. Every HTML view, JSON metadata endpoint, and raw file route must run through the exact same ownership check before touching disk.
 
 ---
 
-## Auditing Python & Linux Capabilities (`cap_setuid`)
+## How `cap_setuid+ep` Turns Interpreters Into SUID Binaries
 
-Linux capabilities break `root` power into fine-grained privileges (`CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`, `CAP_SETUID`, etc.). Unfortunately, granting `cap_setuid+ep` to a general-purpose scripting runtime (`python3`, `perl`, `ruby`, `node`) is functionally identical to making that interpreter SUID-root—any user able to launch it can switch their UID to `0` in one line.
+Linux capabilities split traditional root omnipotence into discrete kernel checks stored in file extended attributes (`security.capability`). When `getcap` prints `=ep`, the capability is both **Permitted (`p`)**—the process is allowed to hold it—and **Effective (`e`)**—it is active immediately upon `execve()`.
 
-Audit your host regularly with `getcap` and strip dangerous capabilities immediately:
+Granting `cap_setuid+ep` to `/usr/bin/python3.8` means any user able to execute Python can call `os.setuid(0)` before spawning `/bin/sh`, bypassing PAM, `sudo`, and password prompts completely while leaving zero `sudo` audit trail. The same structural risk applies whenever `cap_setgid`, `cap_dac_override`, `cap_dac_read_search`, or `cap_sys_admin` is assigned to a language runtime (`python`, `perl`, `ruby`, `node`) or text editor (`vim`, `nano`). During host audits, you can also check `/proc/self/status` (`CapEff`, `CapPrm`, `CapBnd`) or run `capsh --print` to confirm which capabilities are active inside a process tree.
+
+Audit the entire filesystem with `getcap` and clear stray capabilities immediately:
 
 ```bash
-# 1. Enumerate all files with Linux capabilities across the filesystem
+# 1. Enumerate every file carrying Linux capabilities across the host
 getcap -r / 2>/dev/null
 
-# Example risky finding:
+# Example dangerous finding:
 # /usr/bin/python3.8 cap_setuid,cap_net_bind_service=eip
 
-# 2. Remove stray capabilities from the Python interpreter
+# 2. Strip extended capability attributes from the Python binary
 sudo setcap -r /usr/bin/python3.8
 
-# 3. Verify capabilities are cleared
+# 3. Confirm the capability attribute is gone
 getcap /usr/bin/python3.8
 ```
 
-If a diagnostic service legitimately needs packet capture without full root, isolate `tcpdump` (not Python) via a dedicated `pcap` group and narrow network capabilities—or better, delegate capture to a separate daemon with `AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN` inside a locked-down systemd unit:
+---
+
+## Production Hardening & Capability Drift Monitoring
+
+If a diagnostic service legitimately needs packet capture, separate the web tier from the sniffer. Never give `python3` raw socket or UID capabilities; instead, delegate packet collection to `dumpcap` (owned by `root:pcap`, mode `0750`, carrying only `cap_net_raw,cap_net_admin=eip`) or run a dedicated capture worker under systemd with tight bounding sets and `NoNewPrivileges=yes`. Setting `NoNewPrivileges=yes` guarantees that even if a process or one of its children executes a SUID or file-capability binary later, the kernel refuses to grant elevated effective capabilities across `execve()`:
 
 ```ini
 # /etc/systemd/system/netdiag-capture.service
@@ -136,13 +154,11 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/netdiag/captures
 ```
 
----
+Finally, harden detection, retention, and transport hygiene across your fleet:
 
-## Remediation Checklist
-
-- **Replace sequential IDs on sensitive resources:** Never expose auto-incrementing database keys or filenames for PCAPs, invoices, or logs; use UUIDs plus server-side ownership checks.
-- **Audit `getcap -r /` in baseline configuration management:** Alert whenever `cap_setuid`, `cap_setgid`, `cap_dac_override`, or `cap_sys_admin` appears on any shell, editor, or language interpreter.
-- **Retire cleartext protocols:** Replace FTP and unencrypted HTTP admin endpoints with SFTP/FTPS and TLS so passive network captures cannot harvest plaintext credentials.
+- **Retire cleartext protocols:** Replace FTP, Telnet, and unencrypted HTTP admin tools with SFTP/FTPS and TLS so passive network captures cannot expose plaintext credentials or session cookies.
+- **Lock down capture directory permissions:** Store `.pcap` files in a `0700` directory owned by the dedicated capture user (`netdiag`), never inside a world-readable temp path, shared mount, or static web asset folder.
+- **Monitor `setxattr` / `setcap` drift:** Add an `auditd` rule (`-a always,exit -F arch=b64 -S setxattr,lsetxattr,fsetxattr -k cap_change`) and run scheduled `getcap -r /` diff checks in configuration management to catch unexpected privilege changes on system interpreters or editors.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

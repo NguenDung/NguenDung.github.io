@@ -10,32 +10,47 @@ difficulty: "Intermediate"
 tags: ["hackthebox", "active-directory", "crypto", "aes", "blue-team", "windows-logs"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Halloo — **SuiiKawaii** here! 💙✨ Today we're examining **Hack The Box — Auditing SYSVOL & Eliminating Legacy GPP Passwords**, unpacking the cryptography behind `cpassword`, why `SYSVOL` remains a classic Active Directory credential leak vector, and how **Windows LAPS** eliminates static local administrator reuse.
+Few Windows design flaws aged as poorly as storing AES-256-encrypted passwords inside a world-readable domain share using a key published right inside the protocol specification. Group Policy Preferences (**GPP**) stopped accepting new `cpassword` entries after Microsoft shipped **MS14-025** in May 2014, yet that update never scrubbed existing XML files already sitting in `SYSVOL`. More than a decade later, unlinked GPOs, stale `SYSVOL` backups, and DFSR conflict folders still turn up in Active Directory assessments and Hack The Box labs.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
-## Why Legacy Group Policy Preferences Still Bite
+## Why `SYSVOL` Must Stay Readable—and Where GPP Collided
 
-Group Policy Preferences (**GPP**) introduced XML-based policy items in Windows Server 2008 so administrators could push local user accounts, scheduled tasks, mapped drives, and printer configs across domain-joined hosts. Because every domain-joined machine needs to fetch GPOs at boot and user logon, the `\\<DOMAIN>\SYSVOL` share grants **Read** access to all `Authenticated Users` by design.
+Every domain-joined Windows host pulls Group Policy Objects at startup and periodic background refresh (`gpupdate`). During machine boot, the Group Policy Client service (`gpsvc`) authenticates over SMBv2/v3 using the computer account's Kerberos ticket and reads policy manifests before any user logs on. Because every workstation and standard domain user needs to evaluate applicable policies, `\\<DOMAIN>\SYSVOL` grants **Read** access to `Authenticated Users` by architecture—meaning trying to "fix" GPP leaks by stripping Read permissions off `SYSVOL` itself will break domain policy processing across your fleet.
 
-That design collided fatally with credential storage. When an administrator set a local account password inside GPP, the Group Policy Management Console encrypted the password into a `cpassword` XML attribute inside `SYSVOL`. Although Microsoft patched the UI with **MS14-025** in May 2014 to stop admins from creating new `cpassword` entries, the patch did **not** retroactively purge existing XML files from `SYSVOL`—meaning forgotten GPOs from years ago still surface in AD audits and HTB labs today.
+```text
+Domain Controller (SYSVOL\Policies\{GPO-GUID}\Machine\Preferences\Groups\Groups.xml)
+   │
+   ├── Read ACL: Authenticated Users (required for GPO evaluation)
+   │
+   ▼  Any domain user reads cpassword="j1UWhYQHh8a9..."
++-------------------------------------------------------------------+
+| Base64 (unpadded) --> AES-256-CBC (Static Key, Zero IV)           |
+|                   --> PKCS#7 Unpad --> UTF-16LE Plaintext         |
++-------------------------------------------------------------------+
+   │
+   ▼  Identical local admin password reused across every workstation
+Lateral movement across all domain endpoints in the OU
+```
+
+When administrators configured a local user, scheduled task, mapped drive, or service account via GPP in Windows Server 2008/2012, the Group Policy Management Console wrote the password into a `cpassword` attribute inside XML files such as `Groups.xml`, `Services.xml`, `Scheduledtasks.xml`, `DataSources.xml`, `Printers.xml`, or `Drives.xml`.
 
 ---
 
-## Cryptographic Breakdown of `cpassword`
+## Cryptographic Autopsy of `cpassword` (`[MS-GPPREF]`)
 
-From a cryptography standpoint, GPP `cpassword` is a textbook example of **broken key management** undermining a strong primitive (AES-256):
+From a cryptographic engineering perspective, `cpassword` is a textbook demonstration that **AES-256 offers zero confidentiality when key management and IV uniqueness are broken**:
 
-1. **Publicly documented static key:** Microsoft published the 32-byte AES-256 key directly inside the `[MS-GPPREF]` protocol specification (`4e 99 06 e8 fc b6 6c c9 fa f4 93 10 62 0f fe e8 f4 96 e8 06 cc 05 79 90 20 9b 09 a4 33 b6 6c 1b`).
-2. **All-zero static IV:** Every `cpassword` value uses a fixed 16-byte zero initialization vector (`0x00 * 16`) in AES-256-CBC mode, removing semantic security.
-3. **Unauthenticated ciphertext:** No HMAC or AEAD tag protects integrity, and the Base64 string omits trailing `=` padding, which decoders must restore before base64-decoding.
+1. **Public static key:** Microsoft documented the exact 32-byte AES-256 key in section 2.2.1.1.4 of `[MS-GPPREF]` (`4e 99 06 e8 fc b6 6c c9 fa f4 93 10 62 0f fe e8 f4 96 e8 06 cc 05 79 90 20 9b 09 a4 33 b6 6c 1b`). Because every Active Directory forest used the same hardcoded key, there is no per-domain or per-GPO secret.
+2. **All-zero static IV:** Encryption ran in AES-256-CBC mode with a fixed 16-byte null IV (`0x00 * 16`). In CBC mode, the first ciphertext block is computed as $C_1 = E_K(P_1 \oplus IV)$, which simplifies to $E_K(P_1)$ when the IV is all zeros. Even without the public key, two GPOs sharing the same 8-character UTF-16LE password prefix emit identical leading ciphertext blocks—violating semantic security and exposing password reuse immediately.
+3. **Unauthenticated, unpadded Base64:** No HMAC or AEAD tag validates integrity, and GPP strips trailing `=` padding characters before saving the Base64 string into XML. Meanwhile, encoding the plaintext as `UTF-16LE` doubles its byte length (a 10-character ASCII password becomes 20 bytes, spanning two 16-byte AES blocks with 12 bytes of `0x0c` PKCS#7 padding).
 
-Here is what an orphaned `Groups.xml` entry inside `SYSVOL\Policies\{GUID}\Machine\Preferences\Groups\` looks like:
+Here is the structure of a legacy `Groups.xml` artifact inside `SYSVOL`:
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -50,14 +65,14 @@ Here is what an orphaned `Groups.xml` entry inside `SYSVOL\Policies\{GUID}\Machi
 </Groups>
 ```
 
-Because the key is constant across every Active Directory forest on Earth, any domain user who can read the XML file can reverse the UTF-16LE plaintext immediately. The Python snippet below demonstrates this exact flaw on a synthetic lab string using `cryptography`:
+Decoding `cpassword` requires restoring the missing `=` padding to a multiple of 4 bytes, running AES-256-CBC with the 16-byte null IV, stripping PKCS#7 padding, and decoding the resulting bytes as `UTF-16LE` (Windows wide-character string encoding):
 
 ```python
 import base64
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives import padding
 
-# Public 32-byte key from Microsoft [MS-GPPREF] documentation (lab verification only)
+# Public 32-byte key from Microsoft [MS-GPPREF] specification (lab verification only)
 GPP_KEY = bytes.fromhex(
     "4e9906e8fcb66cc9faf49310620ffee8f496e806cc057990209b09a433b66c1b"
 )
@@ -73,53 +88,60 @@ def decrypt_gpp_cpassword(cpassword: str) -> str:
     return plaintext.decode("utf-16-le")
 ```
 
+Notice a subtle edge case in real audits: `cpassword=""` (empty string) can appear in `Groups.xml` when an admin changed an account's description without setting a password. Always filter out empty attributes before passing values to a decoder.
+
 ---
 
-## Auditing SYSVOL Read-Only & Inspecting XML Artifacts
+## Auditing `SYSVOL` Beyond `cpassword`
 
-During a blue-team review, never stop at `cpassword`. Legacy environments frequently store plaintext passwords inside `.bat`, `.ps1`, `.vbs`, and `.ini` logon scripts under `SYSVOL\scripts` as well. Run a non-destructive read-only sweep from a domain-joined workstation:
+A complete blue-team sweep checks both `Policies\` XML files and legacy logon scripts under `SYSVOL\scripts\`, where admins frequently left `net use` commands or encoded PowerShell credentials. Also watch out for **unlinked GPOs**: unlinking a GPO in GPMC removes its OU link, **not** its folder under `SYSVOL\Policies\{GUID}`—every authenticated user can still read it!
 
 ```powershell
-# 1. Locate any legacy GPP XML files still containing cpassword
-$sysvolPath = "\\$env:USERDNSDOMAIN\SYSVOL\$env:USERDNSDOMAIN"
+$domain = $env:USERDNSDOMAIN
+$sysvolPath = "\\$domain\SYSVOL\$domain"
+
+# 1. Sweep all GPO XMLs (including unlinked GUID folders) for non-empty cpassword
 Get-ChildItem -Path "$sysvolPath\Policies" -Recurse -Filter *.xml -ErrorAction SilentlyContinue |
-    Select-String -Pattern 'cpassword\s*=' |
+    Select-String -Pattern 'cpassword\s*=\s*"[^"]+"' |
     Select-Object Path, LineNumber
 
-# 2. Sweep SYSVOL scripts for hardcoded credential patterns
+# 2. Check legacy logon scripts for hardcoded secrets or net use credentials
 Get-ChildItem -Path "$sysvolPath\scripts" -Recurse -Include *.bat,*.cmd,*.ps1,*.vbs -ErrorAction SilentlyContinue |
     Select-String -Pattern '(password|passwd|net use .* /user:|ConvertTo-SecureString)' -CaseSensitive:$false |
     Select-Object Path, LineNumber, Line
 ```
 
+On the domain controller itself, also inspect `C:\Windows\SYSVOL\domain\DfsrPrivate\ConflictAndDeleted` if DFSR replication conflicts ever occurred; old XML copies can linger there outside normal GPO cleanup. Likewise, check legacy offline domain backups and configuration-management repositories, since teams sometimes exported GPO XML backups into Git or shared IT file servers before deleting them from live `SYSVOL`.
+
 ---
 
-## Migrating to Windows LAPS & Credential Hygiene
+## Replacing Static Local Admins with Encrypted Windows LAPS
 
-Deleting the XML files is only half the fix—you must also break the **shared local administrator password** model that motivated GPP in the first place. Modern **Windows LAPS** (built natively into Windows 11, Windows 10 22H2+, and Windows Server 2019+/2025) solves this cleanly:
+Deleting orphaned XML files removes the leak, yet leaves the underlying operational problem unresolved: sharing one local administrator password across hundreds of endpoints. Native **Windows LAPS** (built into Windows 11, Windows 10 22H2+, and Windows Server 2019+/2025) replaces static credentials with per-host, automatically rotated passwords stored safely in Active Directory.
 
-- Every endpoint generates a unique, high-entropy local administrator password on a defined rotation schedule.
-- Passwords can be encrypted directly in Active Directory (`msLAPS-EncryptedPassword`) using CNG/DPAPI so only authorized security groups can decrypt them.
-- Password history and DSRM rotation are natively supported without third-party agents.
+Unlike legacy Microsoft LAPS—which wrote passwords into the cleartext `ms-Mcs-AdmPwd` LDAP attribute and forced admins to audit every OU for inherited `All Extended Rights` grants held by `Account Operators` or over-privileged helpdesk groups—modern Windows LAPS supports **AD password encryption** (`msLAPS-EncryptedPassword`) backed by CNG/DPAPI-NG. With encryption enabled, only the explicitly authorized security principal (a dedicated Tier-0/Tier-1 recovery group) can decrypt the password blob, while password history (`msLAPS-EncryptedPasswordHistory`) and automatic DSRM rotation on Domain Controllers work natively without third-party agents.
 
-Verify LAPS deployment and ACL hygiene across your domain OUs:
+Audit LAPS coverage and read-permission ACLs across computer OUs before retiring old GPP accounts:
 
 ```powershell
-# Check which computer objects have populated Windows LAPS attributes
+# Identify domain computers lacking Windows LAPS enrollment
 Get-ADComputer -Filter * -Properties msLAPS-PasswordExpirationTime, msLAPS-EncryptedPassword |
     Select-Object Name,
-        @{N='LapsConfigured';E={$null -ne $_.'msLAPS-PasswordExpirationTime'}} |
-    Where-Object { -not $_.LapsConfigured }
+        @{N='LapsEncrypted';E={$null -ne $_.'msLAPS-EncryptedPassword'}},
+        @{N='Expiration';E={$_.'msLAPS-PasswordExpirationTime'}} |
+    Where-Object { -not $_.LapsEncrypted }
+
+# Verify which principals hold LAPS decryption rights on a target OU
+Find-LapsADExtendedRights -Identity "OU=Workstations,DC=corp,DC=local"
 ```
 
 ---
 
-## Remediation Checklist
+## Hardening & Detection Playbook
 
-- **Purge orphaned GPP XMLs:** Remove `Groups.xml`, `Services.xml`, `Scheduledtasks.xml`, `DataSources.xml`, and `Drives.xml` items containing `cpassword`, then verify replication across all Domain Controllers.
-- **Rotate exposed accounts:** Reset any local administrator or service account password that ever appeared in `SYSVOL`—even if the GPO was unlinked years ago, backups or DFSR conflict folders (`ConflictAndDeleted`) may still hold copies.
-- **Enforce Windows LAPS:** Deploy encrypted AD-backed Windows LAPS with strict read ACLs (`Set-LapsADReadPasswordPermission`) limited to Tier-1 helpdesk/IR principals.
-- **Monitor SYSVOL enumeration:** Alert on bulk `SYSVOL` reads (`Event ID 5145`) from non-administrative endpoints targeting `*.xml` under `Policies\`.
+- **Purge every `cpassword` XML and verify replication:** Delete legacy `Groups.xml`, `Services.xml`, `Scheduledtasks.xml`, `DataSources.xml`, and `Drives.xml` items, then verify clean DFSR sync across all Domain Controllers (`dfsrdiag pollad`).
+- **Rotate any exposed credential:** Assume any password that ever touched `SYSVOL` is compromised, even if the GPO was unlinked years ago; reset both local accounts and any domain service accounts found in scripts.
+- **Monitor `SYSVOL` enumeration and LAPS reads:** Enable Advanced Audit Policy **Audit File Share** (`Event ID 5145`) on Domain Controllers and alert when non-GPO clients or unprivileged endpoints enumerate `*.xml` across multiple `{GUID}` folders in `SYSVOL\Policies\`, as well as unauthorized reads (`Event ID 4662`) targeting `msLAPS-EncryptedPassword`. Correlating anomalous `SYSVOL` share reads with subsequent SMB admin-share logins (`ADMIN$` / `C$`) catches post-exploitation lateral movement early.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

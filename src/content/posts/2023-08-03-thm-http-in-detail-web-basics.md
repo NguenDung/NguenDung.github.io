@@ -10,18 +10,18 @@ difficulty: "Beginner"
 tags: ["tryhackme", "web", "http", "cookies-sessions"]
 officialUrl: "https://tryhackme.com/room/httpindetail"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! ✨ Before touching any web vulnerability scanner or proxy tool, you want total fluency in raw **HTTP**. TryHackMe's **HTTP in Detail** room strips away browser UI abstractions so you can read every request line, header, status code, and cookie attribute directly off the wire.
+Open a raw TCP socket to an HTTP/1.1 server and send `GET / HTTP/1.1` followed by a single newline—nothing happens until you supply a `Host` header and the terminating blank `\r\n` line. Browsers smooth away those framing details, which is convenient for browsing and terrible for debugging security bugs. TryHackMe's **HTTP in Detail** room strips off the UI layer so you can read request lines, headers, status codes, and cookies directly off the wire.
 
 ![Suisei Book](/assets/images/aboutme/suisei.gif)
 
 ---
 
-## Dissecting an HTTP Request and Response on the Wire
+## Wire Framing: Start Lines, Headers, and CRLF Boundaries
 
-HTTP follows a simple text-based request/response pattern over TCP (or TLS for HTTPS). Every exchange begins with a start line, followed by `Key: Value` headers, a blank line (`\r\n\r\n`), and an optional body:
+HTTP/1.1 is a plaintext framing protocol running over TCP (or inside a TLS record stream for HTTPS). Every message consists of a start line, `Key: Value` headers separated by `\r\n`, an empty `\r\n\r\n` boundary, and an optional body whose byte length is governed by `Content-Length` or `Transfer-Encoding: chunked`:
 
 ```http
 GET /account/profile?tab=security HTTP/1.1
@@ -40,16 +40,27 @@ Content-Length: 48
 {"user":"suiikawaii","role":"student","mfa":true}
 ```
 
-Two details matter immediately during security reviews: the `Host` header (which virtual-hosted servers use to route requests) and response caching headers (`Cache-Control: no-store` prevents sensitive JSON responses from lingering in shared browser or proxy caches).
+Reverse proxies and multi-tenant servers route traffic primarily using the `Host` header:
+
+```text
+Client ──(TLS + HTTP/1.1)──► Reverse Proxy ──(reads Host header)──► Backend App
+                                 │                                      │
+                                 └── strips/sets X-Forwarded-*          └── emits Set-Cookie &
+                                     & checks Content-Length                Cache-Control headers
+```
+
+Two framing details matter immediately in security reviews:
+1. **Virtual host & framing alignment:** Applications must validate `Host` (and ignore untrusted client `X-Forwarded-Host` / `X-Forwarded-For` headers unless stripped by an upstream proxy) so password-reset links or access rules cannot be spoofed. Because HTTP/1.1 reuses a single TCP socket across multiple requests (`Connection: keep-alive`), reverse proxies and backend workers must also agree strictly on `Content-Length` versus `Transfer-Encoding: chunked` boundaries, or one parser's leftover body bytes become the next request's headers.
+2. **Cache boundaries:** Authenticated JSON endpoints need `Cache-Control: no-store` (not merely `no-cache`, which still permits storing a copy and revalidating) so sensitive payloads do not linger in shared proxy or browser disk caches.
 
 ---
 
-## HTTP Methods, Query Parameters, and Request Bodies
+## Method Semantics and Idempotency Gaps
 
-While browsers visibly highlight URLs and query strings (`?tab=security`), HTTP defines distinct verbs for how the client intends to interact with a resource:
+HTTP verbs express intent, though servers ultimately decide what code runs behind each method:
 
-- **`GET`:** Retrieves a resource; parameters travel in the URL query string and should never carry passwords or secrets because URLs land in server access logs and browser history.
-- **`POST`:** Submits data inside the request body—commonly formatted as `application/x-www-form-urlencoded` or `application/json`:
+- **`GET`:** Reads a resource. Parameters sit in the URL query string (`?tab=security`), which lands in web server access logs, proxy logs, browser history, and `Referer` headers—so tokens or passwords never belong in query strings.
+- **`POST`:** Sends state-changing data in the body (`application/x-www-form-urlencoded`, `multipart/form-data`, or `application/json`):
 
 ```http
 POST /api/v1/login HTTP/1.1
@@ -60,43 +71,45 @@ Content-Length: 47
 {"username":"suiikawaii","token":"lab-demo-01"}
 ```
 
-- **`PUT` / `PATCH` / `DELETE`:** Updates or removes resources in REST APIs. Authorization checks must enforce permissions consistently across every supported method, not just `GET` or `POST`.
-- **`HEAD` / `OPTIONS`:** `HEAD` returns only headers without the body; `OPTIONS` advertises allowed HTTP methods and CORS rules.
+- **`PUT` / `PATCH` / `DELETE`:** Modify or delete REST resources. A classic authorization oversight occurs when middleware restricts `GET` or `POST` on `/api/users/42` while leaving `DELETE` or `PATCH` unprotected.
+- **`HEAD` / `OPTIONS`:** `HEAD` returns status and headers with zero body; `OPTIONS` advertises allowed methods and Cross-Origin Resource Sharing (CORS) rules. Misconfigured auth filters that only match `GET` can sometimes be bypassed with `HEAD` or unexpected verb overrides.
 
 ---
 
-## Reading Status Codes & Response Headers Like a Security Analyst
+## Status Codes That Lie (or Leak)
 
-Status codes tell you how the server handled a request, though you should always inspect the full response rather than trusting the three-digit number blindly:
+Status codes summarize how the server handled the request, yet analysts never trust the three digits without inspecting headers and body bytes:
 
 | Status Family | Meaning | Security & Debugging Signal |
 |---|---|---|
-| `2xx` | Success (`200 OK`, `204 No Content`) | Request succeeded; verify `Content-Type` matches expected format |
-| `3xx` | Redirection (`301`, `302`, `307`) | Inspect `Location`; broken auth redirects sometimes still render body content |
-| `4xx` | Client Error (`400`, `401`, `403`, `404`) | `401` means unauthenticated; `403` means authenticated but forbidden |
-| `5xx` | Server Error (`500`, `502`, `503`) | Backend crash or proxy failure; ensure stack traces stay suppressed in production |
+| `2xx` | Success (`200 OK`, `204 No Content`) | Confirm `Content-Type` matches expected data, not unexpected HTML |
+| `3xx` | Redirection (`301`, `302`, `307`) | Check `Location` **and** body length; broken redirects still leak HTML |
+| `4xx` | Client Error (`400`, `401`, `403`, `404`) | `401` = unauthenticated; `403` = authenticated but unauthorized |
+| `5xx` | Server Error (`500`, `502`, `503`) | Backend crash or upstream timeout; stack traces must stay off in prod |
+
+A subtle real-world bug hides in `302 Found`: if a backend calls `header("Location: /login")` in PHP or `res.redirect("/login")` in Node without immediately returning or exiting, it sends `HTTP/1.1 302 Found` **with the entire protected admin HTML still sitting in the response body**. Browsers follow the redirect visually, while `curl` or any intercepting proxy displays the leaked page directly.
 
 ---
 
-## Cookies, Session Attributes, and Transport Security
+## Cookie Scope, Flags, and Transport Hardening
 
-Because HTTP itself is **stateless**, every request arrives independently unless the client sends an identifier back to the server. Servers issue `Set-Cookie` response headers so browsers automatically attach matching `Cookie` headers on subsequent requests. A session cookie's resilience depends heavily on three protective flags—plus an explicit `Expires` or `Max-Age` lifetime so stale tokens do not remain valid forever:
+Because HTTP is stateless, servers persist identity across requests using `Set-Cookie`. A session cookie's security depends on explicit lifetime (`Max-Age` / `Expires`) plus three protective flags:
 
-1. **`HttpOnly`:** Blocks client-side JavaScript (`document.cookie`) from reading the session token, limiting token theft if an XSS bug occurs.
-2. **`Secure`:** Instructs the browser to transmit the cookie exclusively over encrypted `HTTPS` connections, preventing plaintext exposure on untrusted networks.
-3. **`SameSite=Lax` (or `Strict`):** Restricts whether the browser attaches the cookie on cross-site requests, mitigating Cross-Site Request Forgery (CSRF) attacks.
+1. **`HttpOnly`:** Blocks JavaScript (`document.cookie`) from reading the cookie, raising the bar against session theft via XSS.
+2. **`Secure`:** Restricts transmission to encrypted `HTTPS` connections (note: modern browsers still treat `http://localhost` as trustworthy for local dev, so test against real hostnames).
+3. **`SameSite=Lax` (or `Strict`):** Prevents browsers from sending cookies on cross-site `POST` requests, mitigating CSRF. Remember the edge case: `SameSite=Lax` *still* sends cookies on cross-site top-level `GET` navigations, so state-changing actions must never run on `GET`.
 
-Beyond cookies, modern web servers also emit hardening headers such as `X-Content-Type-Options: nosniff` (stopping browsers from MIME-sniffing uploads as executable scripts) and `Strict-Transport-Security` (HSTS) to enforce HTTPS automatically.
+Pay attention to `Domain` and `Path` as well: setting `Domain=.example.com` exposes a session cookie to every sibling subdomain (`blog.example.com`), whereas omitting `Domain` binds a host-only cookie—or using the `__Host-` cookie prefix forces `Secure`, `Path=/`, and no `Domain` attribute at the browser level. Pair cookies with `X-Content-Type-Options: nosniff` and `Strict-Transport-Security: max-age=31536000; includeSubDomains` so browsers refuse MIME-sniffing and plaintext HTTP downgrades.
 
 ---
 
-## Practical Verification Lab with `curl`
+## Verifying Wire Behavior with `curl` & Production Checks
 
-You can verify headers, redirect behavior, and cookie flags against any authorized lab target in seconds using `curl`. Passing `-i` prints the response headers above the body, while `-c` and `-b` save and replay a cookie jar cleanly across requests:
+You can audit headers, redirect bodies, and cookie attributes against any authorized target in seconds with `curl`:
 
 ```bash
-# 1. Inspect headers and redirect target without following automatically
-curl -i -s "http://10.10.10.50/admin" | head -n 12
+# 1. Inspect raw status, headers, and whether a 302 leaks body bytes
+curl -i -s "http://10.10.10.50/admin" | head -n 15
 ```
 
 ```text
@@ -108,12 +121,12 @@ Content-Length: 0
 ```
 
 ```bash
-# 2. Save cookies to a jar file and replay an authenticated session request
-curl -i -c cookies.txt -X POST "http://10.10.10.50/login" -d "user=demo&pass=demo"
-curl -s -b cookies.txt "http://10.10.10.50/api/profile"
+# 2. Inspect TLS handshake + HTTP/1.1 wire exchange, then replay cookies
+curl -v --tlsv1.2 -c cookies.txt -X POST "https://lab.example.local/login" -d "user=demo&pass=demo"
+curl -i -s -b cookies.txt "https://lab.example.local/api/profile"
 ```
 
-Using `curl -i` alongside your browser's Network DevTools tab builds the habit of checking both what rendered on screen and what actually crossed the wire—making missing security headers, accidental `302` body leaks, or weak cookie flags jump out immediately.
+In production, add automated header assertions in CI (verifying `HttpOnly`, `Secure`, `SameSite`, `nosniff`, and HSTS on auth responses) and alert in web access logs when `302` responses carry non-zero `Content-Length` or unexpected `PUT`/`DELETE` traffic hits legacy endpoints.
 
 ---
 

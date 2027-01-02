@@ -11,28 +11,52 @@ tags: ["portswigger", "web", "prototype-pollution", "xss"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ JavaScript's prototype chain makes object composition effortless, right up until a recursive merge helper lets an untrusted JSON payload rewrite `Object.prototype` across an entire process or browser tab. In this field note, we dissect how client-side and server-side prototype pollution take root and how to eliminate them structurally using `Map`, strict JSON schemas, frozen prototypes, and Node's `--disable-proto=throw` flag.
+A single `JSON.parse()` payload hitting an unremarkable user-preferences endpoint should not be able to hijack `child_process.spawn` in an unrelated background worker ten routes away. Yet in Node.js and browser JavaScript alike, that is exactly what happens when recursive object merging lets untrusted keys cross from instance data into `Object.prototype`. Once a shared prototype carries an attacker-chosen property, every plain `{}` allocated in that V8 isolate inherits it on lookup—turning seemingly harmless defaults like `options.shell`, `config.scriptUrl`, or `opts.outputFunctionName` into live execution gadgets.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Why Prototype Chains Leak Across Merge Boundaries
+## Inside `[[Get]]`, `[[Set]]`, and the `JSON.parse()` Trap
 
-Every plain object created with `{}` inherits properties from `Object.prototype` unless explicitly detached with `Object.create(null)`. When an application copies keys dynamically via `target[key] = source[key]`, three special property names—`__proto__`, `constructor`, and `prototype`—cross the boundary between instance data and language metadata.
+Every plain object created with `{}` has an internal `[[Prototype]]` slot pointing to `Object.prototype` unless explicitly detached with `Object.create(null)`. During normal property access (`obj.isAdmin`), the ECMAScript `[[Get]]` operation checks own properties on `obj` first; if absent, it walks up the `[[Prototype]]` chain until it either finds a match or reaches `null`.
 
-The subtle trap in web applications is `JSON.parse()`. Unlike an inline JavaScript object literal `{ "__proto__": { "isAdmin": true } }` (where the engine treats `__proto__` as a prototype setter), `JSON.parse` creates an **own enumerable property** literally named `"__proto__"`. When a naive `deepMerge(target, payload)` iterates over `Object.keys(payload)` and recursively assigns `target["__proto__"]`, it resolves `target.__proto__`, which is `Object.prototype`. Any downstream object lacking an own `isAdmin` property now inherits `true` through prototype lookup.
+Why does `JSON.parse()` make prototype pollution so effortless compared to ordinary JavaScript literals? In source code, `{ "__proto__": { "isAdmin": true } }` triggers the special object-literal `__proto__` syntax, which mutates the literal's own prototype rather than creating a string-keyed own property. `JSON.parse()`, by contrast, strictly defines an **own enumerable data property** literally named `"__proto__"`. When a recursive helper iterates `Object.keys(payload)` and executes `target[key] = ...`, JavaScript's `[[Set]]` semantics invoke the setter `Object.prototype.__proto__` on `target` (or resolve `target["__proto__"]` directly to `Object.prototype`), allowing subsequent assignments to write properties onto the global prototype object itself.
+
+```text
+HTTP JSON body: {"__proto__": {"shell": "/bin/sh", "env": {"NODE_OPTIONS": "..."}}}
+        │
+        ▼  JSON.parse() creates own key "__proto__"
+  parsedPayload ──▶ unsafeMerge(target, parsedPayload)
+                          │
+                          ▼  target["__proto__"] resolves to Object.prototype
+                  Object.prototype
+                    ├── shell: "/bin/sh"
+                    └── env: { NODE_OPTIONS: "..." }
+                          │
+        ┌─────────────────┴─────────────────┐
+        ▼                                   ▼
+  reqA: const opts = {};              reqB: spawn("git", ["status"], {})
+  opts.isAdmin / opts.role            reads opts.shell & opts.env via [[Get]]!
+```
+
+Blocking only the literal string `"__proto__"` is not enough. Every constructor's prototype is equally reachable through `constructor.prototype`: reading `target["constructor"]` walks up to `Object.prototype.constructor` (`Object`), and reading `["prototype"]` on `Object` lands right back on `Object.prototype`. Worse, if an application merges arrays or nested instances, `constructor.prototype` can target `Array.prototype` or `Function.prototype` just as easily.
 
 ---
 
-## Tracing Client-Side and Server-Side Sinks
+## Client-Side DOM Gadgets vs. Server-Side Node Gadgets
 
-On the browser side, prototype pollution rarely ends at the merge itself; it becomes dangerous when a DOM gadget reads an undefined configuration key from an options object. Common client gadgets include `innerHTML`, script `src` URLs, `transport_url`, or `data-*` attribute builders that check `if (config.scriptUrl)` before injecting a `<script>` element.
+Prototype pollution by itself only plants a dormant property; exploitation depends on a **gadget**—downstream code that reads an unset property from an object and feeds it into a dangerous sink. Finding gadgets is mostly an exercise in tracing where an application trusts `opts.foo || defaultFoo` on an object that might not own `foo`.
 
-On Node.js servers, the impact shifts from DOM XSS to authorization bypass, denial of service, and gadget chains inside template engines or `child_process` wrappers:
+In the browser, gadgets routinely hide inside analytics loaders, router query-string parsers (`?__proto__[transport_url]=data:,alert(1)`), and third-party widgets that merge URL parameters into a global config object. Even frameworks that sanitize HTML can lose ground if a pollution gadget alters sanitizer configuration before sanitization runs. Common DOM sinks include:
+- **Script and iframe loaders:** `if (config.transport_url) { s.src = config.transport_url; }` or dynamic `srcdoc` builders that check an optional `config.frameUrl` property.
+- **Template and sanitizer options:** Passing `{}` options into libraries that check `options.ALLOWED_TAGS`, `options.WHOLE_DOCUMENT`, or `options.allowScript` via bare property lookup rather than `Object.hasOwn`.
+- **Fetch/XHR wrappers and event bridges:** Reading `headers`, `credentials`, or `targetOrigin` from an inherited `Object.prototype` property when a caller passes a sparse options literal, letting an attacker leak `Authorization` headers or loosen `postMessage` origin checks.
+
+On Node.js servers, the blast radius spans the entire process because a single V8 isolate serves all concurrent requests. Even if your own endpoint rejects `__proto__`, a single unpatched utility dependency in `node_modules` can poison `Object.prototype` for every route in the worker:
 
 ```javascript
 // Vulnerable recursive merge and downstream gadget pattern
@@ -49,26 +73,38 @@ function unsafeMerge(target, source) {
 }
 
 // Attacker-controlled JSON parsed from an HTTP request body
-const userPrefs = JSON.parse('{"theme":"dark","__proto__":{"env":{"NODE_OPTIONS":"--require /tmp/hook.js"},"shell":"/bin/sh"}}');
+const userPrefs = JSON.parse(
+  '{"theme":"dark","constructor":{"prototype":{"env":{"NODE_OPTIONS":"--require /tmp/hook.js"},"shell":"/bin/sh"}}}'
+);
 unsafeMerge({}, userPrefs);
 
-// Later, an unrelated object missing own `shell` or `isAdmin` inherits the polluted value
-const check = {};
-console.log(check.shell); // "/bin/sh"
+// Later, an unrelated object missing own `shell` or `env` inherits the polluted values
+const spawnOpts = {};
+console.log(spawnOpts.shell); // "/bin/sh"
 ```
 
-Notice that `target[key]` evaluates `Object.prototype` even before the recursive call finishes, so every newly allocated `{}` in the same V8 isolate sees the injected keys.
+Notice the dual-layer failure here: first, `if (!target[key])` reads `target["constructor"]` from `Object.prototype` (which is truthy—it is `Function Object()`), so the helper does not allocate a fresh `{}` and instead recurses directly into `Object`. Second, downstream Node internals such as `child_process.spawn` / `fork` options (`shell`, `env`, `execArgv`, `cwd`), Express `res.status` / CORS middleware flags, and template engines like EJS (`outputFunctionName`, `escapeFunction`, `client`), Pug (`self`, `compileDebug`), or Handlebars (`allowProtoPropertiesByDefault`) historically checked optional fields directly on plain option objects. Polluting `Object.prototype.outputFunctionName` with a JavaScript snippet turns an ordinary `ejs.render()` call on static data into remote code execution inside the template compiler.
 
 ---
 
-## Hardening Object Cloning, Schemas, and Node Runtime Flags
+## Subtle Edge Cases That Break Half-Measures
 
-Patching prototype pollution reliably requires layered defenses so neither a third-party dependency nor a newly added endpoint reintroduces the sink:
+Teams that try to patch prototype pollution piecemeal often hit three subtle traps:
 
-1. **Use `Map` or `Object.create(null)` for dynamic dictionaries:** Keys stored in a `Map` never touch `Object.prototype`, and `Object.create(null)` has no prototype chain at all.
-2. **Validate payloads before merging:** Enforce strict JSON Schema rules (`additionalProperties: false`) with Ajv so unexpected keys like `__proto__` or `constructor` are rejected at the HTTP edge.
-3. **Filter prototype-walking keys inside utility helpers:** Explicitly skip `__proto__`, `constructor`, and `prototype`, and use `Object.hasOwn(source, key)` rather than `in` or bare truthy lookups.
-4. **Lock down the runtime:** Boot Node.js with `--disable-proto=throw` (or `delete` mode) and freeze `Object.prototype` early during application startup where third-party polyfills permit.
+1. **Freezing `Object.prototype` in sloppy vs. strict mode:** Calling `Object.freeze(Object.prototype)` prevents new properties from being added to `Object.prototype`, and in ES modules (`"use strict"`), assigning to a frozen prototype throws a `TypeError`. However, in non-strict CommonJS scripts, failed writes to frozen properties silently no-op—masking an attempted attack—while legacy polyfills (`core-js`, older `lodash`, or test runners that patch `Object.prototype` or `Array.prototype`) may crash at startup if you freeze prototypes before all trusted shims load.
+2. **Assuming `structuredClone()` strips dangerous keys:** `structuredClone()` preserves own data properties, rejects functions/symbols with `DataCloneError`, and produces plain objects—meaning it will not *execute* a prototype setter during cloning itself. Yet if you pass the cloned object afterward into an unsafe `merge(target, cloned)` loop, `"__proto__"` and `"constructor"` still survive inside the cloned object as own keys!
+3. **Validating with Ajv after `Object.prototype` is already tainted:** Even `additionalProperties: false` only protects the endpoint it guards. If another route lacks schema validation and pollutes `Object.prototype`, downstream code calling `for (const k in obj)` or checking `if (req.user.isAdmin)` can still read the polluted prototype key.
+
+---
+
+## Layered Defense: `Map`, Strict Schemas, Safe Cloning & `--disable-proto=throw`
+
+Eliminating prototype pollution permanently requires defense across data structures, ingress validation, utility helpers, and runtime flags:
+
+- **Use `Map` or `Object.create(null)` for arbitrary key-value dictionaries:** `Map.prototype.set("__proto__", ...)` never interacts with `Object.prototype`, and null-prototype objects have no `constructor` or `__proto__` accessor to traverse.
+- **Enforce strict JSON Schemas at the API boundary:** Configure Ajv with `additionalProperties: false` and explicit property allowlists so unexpected keys fail closed before business logic touches them.
+- **Sanitize recursive helpers:** Skip `["__proto__", "constructor", "prototype"]`, verify own properties with `Object.hasOwn()`, and avoid truthy checks like `if (!target[key])` that fall through to `Object.prototype`.
+- **Harden the Node runtime:** Pass `--disable-proto=throw` (or `delete`) via `NODE_OPTIONS` so any dependency attempting to touch `Object.prototype.__proto__` raises an immediate `TypeError`.
 
 ```javascript
 import Ajv from "ajv";
@@ -82,7 +118,7 @@ const prefsSchema = {
   },
   additionalProperties: false
 };
-const validatePrefs = ajv.compile(prefsSchema);
+export const validatePrefs = ajv.compile(prefsSchema);
 
 const BLOCKED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -92,7 +128,10 @@ export function safeCloneAndMerge(base, untrusted) {
     if (BLOCKED_KEYS.has(key) || !Object.hasOwn(untrusted, key)) continue;
     const val = untrusted[key];
     if (val && typeof val === "object" && !Array.isArray(val)) {
-      const current = Object.hasOwn(out, key) && typeof out[key] === "object" ? out[key] : {};
+      const current =
+        Object.hasOwn(out, key) && out[key] && typeof out[key] === "object"
+          ? out[key]
+          : {};
       out[key] = safeCloneAndMerge(current, val);
     } else {
       out[key] = val;
@@ -102,15 +141,17 @@ export function safeCloneAndMerge(base, untrusted) {
 }
 ```
 
-Note that `structuredClone()` also avoids copying prototype links and throws on non-cloneable function values, making it a safer baseline than ad-hoc recursive object spreaders.
-
 ---
 
-## Regression Tests & Verification Output
+## Auditing, Runtime Verification & Detection
 
-Always verify runtime flags and merge helpers in CI so an upgrade to Node or a dependency change cannot silently re-expose `Object.prototype`.
+Before shipping, sweep your repository for bracket-notation assignments and verify both the Node CLI flag and unit-level invariants in CI:
 
 ```bash
+# Audit codebase for dynamic bracket assignments and recursive merge patterns
+$ rg -n '\[\s*(key|prop|k)\s*\]\s*=' src/
+
+# Verify Node runtime blocks __proto__ setter/getter access
 $ node --disable-proto=throw -e '
 const payload = JSON.parse("{\"__proto__\":{\"isAdmin\":true}}");
 const dst = {};
@@ -125,7 +166,7 @@ TypeError: Accessing Object.prototype.__proto__ has been disallowed
     at [eval]:6:15
 ```
 
-Alongside the CLI check, maintain a unit test asserting both `Object.freeze(Object.prototype)` invariants and nested `constructor.prototype` rejection:
+Keep an automated regression test covering both `__proto__` and `constructor.prototype` payloads:
 
 ```javascript
 import test from "node:test";
@@ -143,14 +184,17 @@ test("blocks __proto__ and constructor.prototype pollution", () => {
 });
 ```
 
+For production telemetry, alert on unexpected `TypeError: Accessing Object.prototype.__proto__ has been disallowed` crashes in Node logs (which immediately pinpoints an attempted exploit or a vulnerable dependency), and deploy WAF/ingress rules that log or block JSON bodies and query strings containing `"__proto__"` or `"constructor"` paired with `"prototype"`.
+
 ---
 
 ## Production Hardening Checklist
 
-- Launch production Node services with `NODE_OPTIONS="--disable-proto=throw"` to fail closed on any dependency touching `__proto__`.
-- Replace custom deep-merge utilities with `structuredClone` plus explicit key allowlists or `Map` collections for user-controlled keys.
-- Enforce `additionalProperties: false` in JSON schema validators at every API ingress boundary.
-- Freeze `Object.prototype` in security-critical workers after initializing trusted modules, and run `npm audit` alongside prototype-pollution regression tests in CI.
+- Boot production Node services with `NODE_OPTIONS="--disable-proto=throw"` so legacy dependencies fail closed on `__proto__` access.
+- Store user-controlled key maps in `Map` or `Object.create(null)`, never plain `{}` dictionaries.
+- Enforce `additionalProperties: false` in JSON schema validators at every HTTP/WebSocket ingress boundary.
+- Replace ad-hoc recursive extenders with `structuredClone` plus explicit `BLOCKED_KEYS` and `Object.hasOwn` guards.
+- Freeze `Object.prototype` in security-critical workers after module initialization, and enforce Semgrep/CI checks for dynamic `target[key] = ...` writes.
 
 ---
 

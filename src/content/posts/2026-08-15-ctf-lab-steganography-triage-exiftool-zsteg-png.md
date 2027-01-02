@@ -11,104 +11,104 @@ tags: ["ctf-labs", "forensics", "steganography", "polyglot"]
 officialUrl: "https://ctftime.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Konmachi! **SuiiKawaii** here! ☄️✨ Steganography challenges get a bad reputation when players skip straight to brute-forcing `steghide` with `rockyou.txt` on every image they see. In reality, 90% of CTF stego and polyglot artifacts yield quickly when you inspect media files **layer by layer**—starting at container metadata, moving through chunk structure, and only then checking bit planes or audio spectrograms.
+Brute-forcing `steghide` with `rockyou.txt` against a `.png` file is a rite of passage—mostly because `steghide` doesn't even support PNG, and half the time the file named `cover.jpg` actually starts with `89 50 4E 47`. Media forensics becomes fast and predictable the moment you stop guessing tools and inspect containers from the outer bytes inward: signature, chunk structure, spatial bit planes, and finally frequency transforms.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
-## A Four-Layer Stego Triage Workflow
+## Container Structure Dictates Where Data Can Survive
 
-Treating media files as structured binary containers saves huge amounts of time. Work outward-in:
+Every image or audio format enforces strict rules about what a parser reads and what it silently ignores:
 
-1. **Container & metadata:** Magic bytes, EXIF/XMP comments, trailing data past EOF (`IEND` or `EOI`), and embedded ZIP/PDF polyglots.
-2. **Format structure:** PNG chunk order, CRC mismatches, and tampered `IHDR` canvas dimensions.
-3. **Spatial/bit-plane:** Least Significant Bit (LSB) channels in lossless formats (PNG, BMP, WAV).
-4. **Frequency/transform domain:** Audio spectrograms (STFT) and JPEG DCT coefficient embeds (`steghide`, `outguess`).
-
----
-
-## Layer 1: Metadata, Magic Bytes & Trailing Polyglots
-
-Never trust file extensions. Check true magic bytes with `file`, dump all metadata groups (including unknown or duplicate tags) with `exiftool -a -u -g1`, and scan offsets read-only with `binwalk`—avoiding `binwalk -e` blindly on untrusted files until you review what signatures exist.
-
-```bash
-file mystery.png
-exiftool -a -u -g1 mystery.png | grep -iE 'comment|author|software|warning|description'
-binwalk mystery.png
-
-# Sample output:
-# mystery.png: PNG image data, 800 x 450, 8-bit/color RGBA, non-interlaced
-# Comment                         : Q2hlY2sgdGhlIElFTkQgY2h1bms=
-# DECIMAL       HEXADECIMAL     DESCRIPTION
-# --------------------------------------------------------------------------------
-# 0             0x0             PNG image, 800 x 450, 8-bit/color RGBA, non-interlaced
-# 91            0x5B            Zlib compressed data, default compression
-# 412890        0x64CDA         Zip archive data, at least v2.0 to extract, name: note.txt
+```text
+  PNG Binary Layout:
+  ┌──────────────┬───────────────┬────────────┬───────────────┬──────────┬─────────────────┐
+  │ 8B Magic     │ IHDR (13B)    │ tEXt/zTXt  │ IDAT (zlib)   │ IEND     │ Trailing Bytes  │
+  │ 89 50 4E 47  │ W, H, CRC32   │ Comments   │ Pixels (DEFL) │ AE 42 .. │ (ZIP/PDF/Blob)  │
+  └──────────────┴───────────────┴────────────┴───────────────┴──────────┴─────────────────┘
 ```
 
-Here, two clues popped in under a second: a base64 `Comment` tag (`Check the IEND chunk`) and an appended ZIP polyglot sitting right after the PNG `IEND` footer (`49 45 4E 44 AE 42 60 82`). Carve the ZIP cleanly with `dd` using the exact decimal offset (`412890`) rather than letting automated extractors overwrite local paths.
+- **Metadata & trailing polyglots:** Parsers stop decoding PNGs at `IEND` (`49 45 4E 44 AE 42 60 82`) and JPEGs at `EOI` (`FF D9`), whereas `unzip` reads the End of Central Directory from the **end** of a file. Appending a ZIP archive after `IEND` produces a valid polyglot that opens cleanly in both an image viewer and `unzip`.
+- **Lossless LSB vs. Lossy JPEG DCT:** Flipping the Least Significant Bit (bit 0) of RGB channels or 16-bit PCM audio samples survives lossless compression (`PNG`, `BMP`, `WAV`, `FLAC`). JPEG, by contrast, converts RGB to YCbCr, runs 8x8 Discrete Cosine Transforms, quantizes coefficients, and Huffman-encodes them—wiping out spatial pixel LSBs. JPEG stego tools (`steghide`, `outguess`) modify the quantized DCT coefficients instead.
 
 ---
 
-## Layer 2: PNG Chunk Integrity & LSB Bit-Plane Inspection
+## Step 1: Signatures, Extended Metadata & Surgical Carving
 
-PNG files consist of sequential tagged chunks (`IHDR`, `PLTE`, `IDAT`, `IEND`, plus optional ancillary chunks like `tEXt` or `zTXt`). `pngcheck` verifies every chunk length and CRC32 checksum—catching both hidden text chunks and classic "cropped height" tricks where an author lowers the `IHDR` height so a viewer hides the bottom half of the image without breaking `IDAT` decompression.
+Verify true magic bytes with `file` and `xxd` before trusting any filename extension. Then dump every metadata group (`-a` duplicates, `-u` unknown tags, `-g1` group names) with `exiftool`, and run a read-only `binwalk` scan to map embedded offsets before extracting anything:
 
 ```bash
-pngcheck -vtp7 mystery.png | head -n 20
-zsteg -a mystery.png | head -n 15
-
-# Sample output:
-# File: mystery.png (413210 bytes)
-#   chunk IHDR at offset 0x0000c, length 13
-#     800 x 450 image, 32-bit RGB+alpha, non-interlaced
-#   chunk tEXt at offset 0x00025, length 37, keyword: Comment
-#     Q2hlY2sgdGhlIElFTkQgY2h1bms=
-#   chunk IDAT at offset 0x00056, length 65536
-#     zlib: deflated, 32K window, default compression
-#   ADDITIONAL DATA after IEND chunk (320 bytes)
-# b1,rgb,lsb,xy       .. text: "flag{lsb_rgb_interleaved}"
+file mystery.bin
+xxd -l 16 mystery.bin
+exiftool -a -u -g1 mystery.bin | grep -iE 'comment|author|software|warning|description|xp'
+binwalk mystery.bin
 ```
 
-For lossless RGB/RGBA PNGs and BMPs, `zsteg -a` sweeps common bit-orderings (`b1`, `b2`, `rgb`, `bgr`, `xy`, `yx`) automatically. Just remember that `zsteg` skips lossy JPEGs because JPEG recompression destroys raw spatial LSBs.
+Avoid running `binwalk -e` blindly on untrusted challenge files—automated extraction scripts can hit path-traversal or symlink edge cases on crafted archives. Instead, read the decimal offset reported by `binwalk` (say `412890`) and carve the trailing payload cleanly with `dd`:
+
+```bash
+dd if=mystery.bin of=carved_tail.zip bs=1 skip=412890 status=none
+unzip -l carved_tail.zip
+```
 
 ---
 
-## Layer 3: Audio Spectrograms & PCM LSB Extraction
+## Step 2: PNG Chunk Validation, Cropped `IHDR` & `zsteg`
 
-When a challenge hands you a `.wav` or `.flac` file containing eerie buzzes or high-pitched chirps, render a spectrogram before writing custom decoders. Both `sox` and `ffmpeg` generate crisp frequency-vs-time plots from the CLI:
+`pngcheck -vtp7` walks every PNG chunk, prints `tEXt`/`zTXt`/`iTXt` contents, flags trailing bytes after `IEND`, and verifies each chunk's CRC32 checksum:
+
+```bash
+pngcheck -vtp7 mystery.png | head -n 25
+zsteg -a mystery.png | head -n 20
+```
+
+Watch out for two classic PNG tricks when reading `pngcheck` output:
+1. **CRC mismatch on `IHDR`:** Image height lives in bytes 20–23 (`>I` big-endian) of the `IHDR` chunk. If an author shrinks the height to hide the bottom third of an image without updating `IHDR`'s 4-byte CRC32, strict parsers (`pngcheck`, Chrome) reject the file while lenient viewers still render the cropped top. Conversely, if the author updated the `IHDR` CRC after shrinking height, `pngcheck` reports `OK` while `IDAT` still decompresses extra scanlines that viewers discard! Note that every decompressed PNG scanline starts with a 1-byte filter type (`0..4` for None, Sub, Up, Average, Paeth), so computing the expected raw scanline width (`1 + width * channels * bit_depth / 8`) lets you deduce the true height from `len(zlib.decompress(idat))` and fix `IHDR` (`struct.pack(">I", new_height)` + `zlib.crc32(...)`).
+2. **Bit-plane interleaving:** `zsteg -a` sweeps single and multi-bit LSB combinations (`b1,rgb,lsb,xy`, `b2,bgr`, etc.) across PNGs and BMPs automatically, but ignore noisy random-looking hits unless printable text or recognizable magic headers (`PK`, `%PDF`, `89 50 4E 47`) appear. Remember that `zsteg` will not inspect JPEGs—for `.jpg` files, inspect `FF D9` trailing bytes with `binwalk`/`xxd` and check transform-domain embeds with `steghide info`.
+
+---
+
+## Step 3: Audio Spectrograms & Little-Endian PCM Bits
+
+For `.wav` or `.flac` files with unnatural metallic chirps or high-frequency hiss, generate a Short-Time Fourier Transform (STFT) spectrogram first using `sox` or `ffmpeg`:
 
 ```bash
 sox signal.wav -n spectrogram -x 1600 -y 600 -o spectrogram.png
-# Alternative with ffmpeg if sox is unavailable:
+# Or with ffmpeg:
 ffmpeg -v error -i signal.wav -lavfi showspectrumpic=s=1600x600:legend=1 ffmpeg_spec.png
 ```
 
-If the spectrogram shows clean speech or music with no visual text, inspect the raw PCM sample LSBs using Python's standard-library `wave` module—no external DSP heavyweights needed:
+When a spectrogram looks clean, check raw PCM sample LSBs via Python's built-in `wave` module. Remember an essential audio detail: standard 16-bit PCM `.wav` frames are **signed little-endian** (`int16`), meaning the **even byte** (`raw[0]`, `raw[2]`, ...) holds the least-significant byte of each sample, while `raw[1]` holds the MSB:
 
 ```python
 import wave
 
 with wave.open("signal.wav", "rb") as w:
+    sampwidth = w.getsampwidth()
     raw = w.readframes(w.getnframes())
 
-# Extract 1 LSB per byte and pack MSB-first into ASCII bytes
-bits = "".join(str(b & 1) for b in raw[:4096])
+# Step by sampwidth (e.g., 2 bytes for 16-bit PCM) so we read each sample's true LSB byte
+sample_lsb_bytes = raw[0::sampwidth]
+bits = "".join(str(b & 1) for b in sample_lsb_bytes[:4096])
 decoded = bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits) - 7, 8))
 print(decoded[:64])
 ```
 
+Sampling every byte blindly (`raw[:4096]`) instead of stepping by `sampwidth` corrupts the bit stream on 16-bit or 24-bit audio because half the bits come from upper sample bytes.
+
 ---
 
-## Layer 4: JPEG DCT Stego & Defensive Upload Sanitization
+## Step 4: Hardening Media Upload Pipelines Against Polyglots
 
-On JPEGs, inspect trailing bytes past the `FF D9` End-Of-Image marker (`xxd` or `binwalk`), and check classic DCT embedding signatures with `steghide info photo.jpg`.
+Outside CTFs, attackers abuse image containers to smuggle HTML/JS XSS payloads inside `tEXt`/EXIF fields, append ZIP archives past `IEND`, or upload oversized `IHDR` dimensions (decompression bombs) that exhaust server RAM during thumbnailing.
 
-From a blue-team perspective, stego and polyglot files pose a real risk in user-upload pipelines (for example, hiding malicious JS/ZIP payloads inside valid PNG/GIF headers to bypass naive extension checks). Production services neutralize both hidden metadata and polyglot payloads by **decoding and re-encoding** every uploaded image server-side inside an isolated worker (via `libvips` or `Pillow`), discarding all EXIF/ancillary chunks and trailing bytes while enforcing strict pixel-dimension caps against decompression bombs.
+- **Re-encode every untrusted upload:** Never serve raw user-uploaded bytes directly. Decode pixels inside an isolated worker (`libvips` or `Pillow`) with strict dimension limits (`Image.MAX_IMAGE_PIXELS`) and re-encode to a fresh file—automatically stripping EXIF, ancillary chunks, LSB stego, and post-EOF trailing payloads.
+- **Isolate serving origin & headers:** Serve user media from a separate sandboxed domain with `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment` for non-inline assets so browsers never MIME-sniff polyglot content as HTML or JavaScript.
+- **Detect anomalous tails at ingestion:** Flag uploads whose byte size exceeds EOF (`IEND` / `FF D9`) by more than a few padding bytes or whose magic header disagrees with the HTTP `Content-Type`.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

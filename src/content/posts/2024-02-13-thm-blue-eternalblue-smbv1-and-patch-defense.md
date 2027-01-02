@@ -11,24 +11,41 @@ tags: ["tryhackme","networking","blue-team","windows-logs","nmap"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **Blue** revisits one of the most consequential vulnerabilities in enterprise history: **MS17-010 (EternalBlue)** against an unpatched Windows 7 SP1 host. Beyond getting the shell in the lab, understanding *why* SMBv1 (`NT LM 0.12`) allowed wormable kernel-mode code execution—and how to verify SMBv1 eradication and spot probe traffic on the wire—is essential defensive telemetry.
+In 1996, Microsoft shipped the `NT LM 0.12` SMBv1 dialect so Windows workstations could share printers and files across trusting LANs. Two decades later, that legacy C parser was still sitting inside Ring-0 kernel memory (`srv.sys`) on Windows 7 and Server 2008 R2—listening anonymously on `445/tcp` via `IPC$`. That combination is why **MS17-010 (EternalBlue)** turned into WannaCry and NotPetya instead of staying a routine file-server patch. Revisiting TryHackMe's **Blue** room as a defender is really an exercise in understanding how `srv.sys` broke, how to verify exposure safely, and how to strip SMBv1 out of both servers and endpoints.
 
 ![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
-## Incident Profile: Why MS17-010 Was Wormable
+## Anatomy of the `srv.sys` Kernel Pool Overflow
 
-EternalBlue combined two deadly properties: it required **no valid credentials** (reaching `IPC$` anonymously during protocol negotiation), and it executed inside **Ring 0 (`srv.sys`)** rather than user space. That meant a single exposed TCP `445` port allowed WannaCry and NotPetya to jump directly from host to host across flat internal networks without user interaction. Even years after Microsoft's emergency March 2017 patches—including out-of-band updates for end-of-life Windows XP and Server 2003—MS17-010 still appears in internal penetration tests wherever legacy lab VMs, medical equipment, or manufacturing controllers remain unpatched on shared subnets.
+EternalBlue does not touch SMBv2 or SMBv3 (`srv2.sys`); it lives entirely inside the legacy **SMBv1 `srv.sys`** kernel driver. Three bugs chain together before authentication even finishes:
+
+```text
+[1] SMB_COM_TRANSACTION2 (OS/2 FEA list)
+       │  srv!SrvOs2FeaListSizeToNt truncates DWORD size ──► 16-bit WORD
+       ▼
+[2] Undersized Non-Paged Pool Buffer
+       │  Mixed TRANS2_SECONDARY + NT_TRANSACT_SECONDARY writes past chunk end
+       ▼
+[3] Adjacent SrvNet Kernel Buffer Header
+       │  Overwritten handler / function pointer ──► Ring-0 SYSTEM execution
+```
+
+1. **Integer truncation (`SrvOs2FeaListSizeToNt`):** When converting an OS/2 File Extended Attributes (`FEA`) list into an NT `FEA` list inside `SMB_COM_TRANSACTION2`, a `DWORD` length calculation is cast down to a 16-bit `WORD`, allocating a much smaller non-paged kernel pool buffer than the incoming payload requires.
+2. **State-machine confusion:** `srv.sys` lets a client begin a `TRANS2` request and follow up with `SMB_COM_NT_TRANSACT_SECONDARY` packets, bypassing bounds checks meant for single-type transactions and writing past the allocated chunk.
+3. **Pool grooming:** Careful alignment of `SrvNet` allocations places target structures immediately after the overflowing chunk, overwriting a function pointer in kernel space.
+
+Because all of this runs over an unauthenticated `IPC$` tree connect in Ring 0, any reachable `445/tcp` listener running unpatched SMBv1 becomes wormable without user clicks or stolen credentials.
 
 ---
 
-## Non-Invasive Exposure Verification in the Lab
+## Safe Verification Without Crashing Legacy Hosts
 
-During a vulnerability assessment or lab verification, defenders check whether SMBv1 is still negotiated and whether the `IPC$` transaction check indicates missing MS17-010 patches using Nmap NSE scripts—without sending crash-inducing shellcode:
+Before touching an exploit module—or when validating remediation across a fleet—check negotiated SMB dialects and the non-destructive `IPC$` transaction check with Nmap:
 
 ```bash
 $ nmap -p 445 --script smb-protocols,smb-vuln-ms17-010 10.10.77.203
@@ -47,44 +64,45 @@ Host script results:
 |     IDs:  CVE:CVE-2017-0143
 ```
 
-Seeing `NT LM 0.12 (SMBv1)` in the dialect list is already a compliance failure. The `smb-vuln-ms17-010` probe safely sends an unauthenticated `SMB_COM_TRANSACTION` (`PeekNamedPipe`) request to `IPC$` and checks whether the server returns `STATUS_INSUFF_SERVER_RESOURCES` (unpatched) versus `STATUS_ACCESS_DENIED` or `STATUS_INVALID_HANDLE` (patched).
+Under the hood, `smb-vuln-ms17-010` opens an anonymous `IPC$` session and sends a malformed `SMB_COM_TRANSACTION` (`PeekNamedPipe`) with FID `0x0000`. Unpatched Windows hosts respond with `STATUS_INSUFF_SERVER_RESOURCES`, whereas patched systems return `STATUS_ACCESS_DENIED` or `STATUS_INVALID_HANDLE`.
+
+One crucial operational edge case: **never test active MS17-010 shellcode against fragile production boxes, medical devices, or ICS controllers**. Kernel pool layouts shift across service packs, CPU architectures, and available RAM, so mismatched grooming routinely triggers an instant **BSOD (`BAD_POOL_HEADER`)** instead of a clean shell. Checking `NT LM 0.12` in `smb-protocols` is already enough evidence to justify disabling SMBv1. Also note a common scanner quirk: Samba hosts or hardened Windows endpoints with SMBv1 disabled sometimes cause older detection scripts to return ambiguous timeout or `UNKNOWN` states rather than `NOT VULNERABLE`. Pair Nmap probes with local OS-level verification (`Get-SmbServerConfiguration` and `Get-HotFix`) so asset inventories do not rely on a single network check.
+
+Why did SMBv1 survive for so long even on newer Windows 10 and Server 2016 builds before version 1709? Backwards compatibility for legacy network scanners, multi-function printers, and Computer Browser service discovery kept `SMB1Protocol` installed by default until Microsoft finally stopped shipping it on clean installs in 2017. Even today, enabling SMBv1 on a single host to support an old warehouse label printer re-exposes `srv.sys` across every subnet that can reach `445/tcp`.
 
 ---
 
-## Inside the `srv.sys` Kernel Pool Overflow
+## Eradicating SMBv1 Across Server, Client, and Firewall
 
-Why did disabling SMBv1 neutralize EternalBlue even on hosts awaiting reboot or patch windows? The flaw resides strictly in the legacy **SMBv1 `srv.sys`** driver—not SMBv2 or SMBv3:
-
-1. **Integer truncation in `srv!SrvOs2FeaListSizeToNt`:** When translating an OS/2 File Extended Attributes (`FEA`) list into an NT `FEA` list inside `SMB_COM_TRANSACTION2` (`TRANS2_SESSION_SETUP`), a `DWORD` size calculation is erroneously truncated into a `WORD` (`16-bit`), under-allocating the non-paged kernel pool buffer.
-2. **Mixed `Trans2` / `NT_Trans` state machine confusion:** The driver permits switching mid-transaction between `SMB_COM_TRANSACTION2_SECONDARY` and `SMB_COM_NT_TRANSACT_SECONDARY`, writing far more bytes into the undersized pool chunk than allocated.
-3. **Heap grooming to `SYSTEM`:** Careful alignment of `SrvNet` non-paged pool allocations overwrites function pointers in adjacent kernel structures, yielding Ring-0 code execution.
-
----
-
-## Eradicating SMBv1 & Segmenting TCP `445`
-
-Patching via **KB4012212 / KB4012215** closes the specific `srv.sys` bug, but **removing SMBv1 entirely** eliminates the whole legacy parser class. Check both server settings and the SMBv1 client driver (`mrxsmb10`) via PowerShell:
+Installing **KB4012212 / KB4012215** (or **KB4012598** on legacy systems) patches the `SrvOs2FeaListSizeToNt` bug, yet leaving SMBv1 enabled keeps the entire legacy parser exposed to future bugs. Disable both the SMBv1 server configuration *and* the `mrxsmb10` client driver so the host refuses both inbound and outbound `NT LM 0.12` negotiation:
 
 ```powershell
-# Inspect SMBv1 server state, hotfix status, and disable SMBv1 server + client driver
+# Inspect current SMB dialects and MS17-010 hotfix status
 Get-SmbServerConfiguration | Select-Object EnableSMB1Protocol, EnableSMB2Protocol, RequireSecuritySignature
 Get-HotFix -Id KB4012212, KB4012215, KB4012598 -ErrorAction SilentlyContinue
 
+# Disable SMBv1 server, remove optional feature, and unlink the mrxsmb10 client driver
 Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force
 Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart
 sc.exe config lanmanworkstation depend= bowser/mrxsmb20/nsi
 sc.exe config mrxsmb10 start= disabled
 ```
 
-At the host firewall layer, block peer-to-peer workstation SMB (`TCP 445`) so lateral scanning cannot traverse client subnets even if an unpatched printer or legacy NAS appliance still speaks SMBv1. Workstations rarely have any legitimate reason to accept inbound SMB connections from other workstations; restricting inbound `445` exclusively to managed administrative jump hosts and patch infrastructure shrinks the worm propagation graph dramatically.
+Workstations also have almost no legitimate reason to accept inbound `TCP 445` connections from peer workstations. Blocking lateral workstation-to-workstation SMB with Windows Defender Firewall (`New-NetFirewallRule`) stops worm propagation even when an unpatchable legacy NAS or printer on another subnet still speaks SMBv1:
 
-Equally important for incident responders is checking for secondary persistence immediately after remediating an MS17-010 host. Because EternalBlue yields `SYSTEM` execution directly in kernel memory, automated payloads frequently follow up by enabling SMB/RDP backdoors, creating hidden local administrators, or implanting kernel implants such as DoublePulsar—so verifying SMBv1 removal must always be paired with driver, service, and scheduled-task forensics.
+```powershell
+# Block inbound peer SMB on client subnets while allowing domain/admin ranges via separate GPO rules
+New-NetFirewallRule -DisplayName "Block Inbound Workstation SMB" `
+  -Direction Inbound -Protocol TCP -LocalPort 445 -Action Block -Profile Domain,Private
+```
 
 ---
 
-## Network Telemetry: Suricata & Zeek Detection Signatures
+## Post-Exploitation Forensics and Sensor Signatures
 
-Forensics and SOC teams need immediate alerting whenever SMBv1 (`NT LM 0.12`) negotiation or malformed `Trans2` packets cross internal sensors. A lightweight Suricata rule catches anomalous `SMB_COM_TRANSACTION2` (`0x32`) requests carrying suspiciously large `FEA` parameters on TCP `445`:
+Because EternalBlue executes directly inside Ring 0, automated payloads rarely stop at a single shell. Immediately after isolating or patching a suspected MS17-010 host, inspect common secondary persistence channels: newly created services (`Get-Service`), unexpected members in `Administrators` (`Get-LocalGroupMember Administrators`), scheduled tasks (`Get-ScheduledTask`), and abnormal listeners on `445` or `3389` (`netstat -ano`). Kernel implants such as DoublePulsar hook `srv.sys` dispatch pointers (`SrvTransaction2DispatchTable`) entirely in memory without dropping a binary on disk, which means standard file-hash antivirus scans miss the implant completely—making network telemetry and volatile memory inspection essential for catching initial exploitation.
+
+On the wire, Suricata flags `SMB_COM_TRANSACTION2` (`0x32`) probes carrying anomalous parameter offsets on port `445`:
 
 ```text
 alert smb any any -> $HOME_NET 445 (msg:"ET EXPLOIT Possible MS17-010 SMBv1 Trans2 Probe"; \
@@ -92,7 +110,7 @@ alert smb any any -> $HOME_NET 445 (msg:"ET EXPLOIT Possible MS17-010 SMBv1 Tran
   content:"|00 00|"; distance:20; within:2; sid:2024218; rev:2;)
 ```
 
-Likewise, in Zeek, inspect `smb_mapping.log` or trigger a notice whenever any host successfully negotiates the deprecated `NT LM 0.12` dialect:
+Meanwhile, a lightweight Zeek script raises an immediate notice whenever any internal endpoint still negotiates `NT LM 0.12`, turning rogue printers and forgotten lab VMs into actionable tickets before an attacker finds them. Pairing that passive sensor notice with periodic internal `nmap --script smb-protocols` sweeps against server VLANs gives defenders two independent signals: one from live East-West traffic and one from active port inventory, ensuring a restored VM snapshot or re-enabled printer driver never silently brings SMBv1 back onto the network.
 
 ```zeek
 event smb1_negotiate_response(c: connection, hdr: SMB1::Header, dialect: string) {

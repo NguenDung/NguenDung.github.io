@@ -11,24 +11,24 @@ tags: ["tryhackme", "forensics", "disk-memory", "blue-team"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In digital forensics, brilliance at carving artifacts means nothing if one careless command mutates the evidence before analysis even starts. **TryHackMe — Digital Forensics** focuses on the discipline behind trustworthy findings: strict chain of custody, cryptographic verification, read-only acquisition, and **MACB filesystem timeline triage**.
+Running `mount -o ro` on an uncleanly unmounted ext4 disk image without adding `noload` is one of the fastest ways to ruin a forensic case: the Linux kernel replays the filesystem journal anyway, silently mutating blocks and invalidating your acquisition hash before you read a single file. **TryHackMe — Digital Forensics** builds the opposite habit—treating evidence preservation, cryptographic verification, and **MACB timeline reconstruction** as strict engineering invariants rather than afterthoughts.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
-## Chain of Custody & Read-Only Evidence Handling
+## Acquisition, Hashing, and Partition Offsets
 
-Every forensic workflow begins with an invariant: **never work directly on original media or your only copy**. Whether imaging a suspect USB drive via a hardware write-blocker or handling an `.E01`/`.raw` disk image in an incident folder, record the acquisition timestamp, examiner identity, and cryptographic hashes immediately.
-
-While `md5sum` still appears in legacy case tools, pair or replace it with `sha256sum` to eliminate collision doubts, and mark your working image immutable or read-only before inspecting partitions:
+Before inspecting any artifact, separate the master acquisition from your working copy. Whether capturing a physical drive through a hardware write-blocker or handling an `.E01` / `.raw` image in an investigation directory, record the examiner, UTC acquisition time, and SHA-256 digest immediately. Raw `dd` images store flat sector bytes paired with an external `.sha256` manifest, whereas Expert Witness Format (`.E01`) containers split evidence into compressed chunks with per-block CRC32 checksums and embedded MD5/SHA-256 footers verified by `ewfverify`. Legacy tools still print MD5, so keep SHA-256 alongside it to remove collision ambiguity and mark the working copy read-only:
 
 ```bash
 $ sha256sum workstation_disk.raw > workstation_disk.raw.sha256
 $ chmod 444 workstation_disk.raw
+$ ewfverify workstation_disk.E01 2>/dev/null || sha256sum -c workstation_disk.raw.sha256
+workstation_disk.raw: OK
 $ mmls workstation_disk.raw
 DOS Partition Table
 Offset Sector: 0
@@ -40,20 +40,33 @@ Units are in 512-byte sectors
 002:  000:00    0000002048   0004192255   0004190208   NTFS / exFAT (0x07)
 ```
 
-Notice the partition offset (`2048` sectors $\times 512 = 1{,}048{,}576$ bytes). If you ever need to mount a Linux ext4 image via loop device rather than parsing it offline with Sleuth Kit, mount with `-o ro,noexec,nodev,nosuid,noload`—forgetting `noload` on an uncleanly unmounted ext4 journal causes the kernel to replay the journal and silently alter the disk!
+That `2048`-sector offset ($2048 \times 512 = 1{,}048{,}576$ bytes) is where Sleuth Kit tools (`fsstat`, `fls`, `istat`, `icat`) begin parsing the NTFS Volume Boot Record (`$Boot`). Using offline Sleuth Kit parsers instead of mounting the image avoids kernel side effects altogether; if you must loop-mount an ext4 partition, pass `-o ro,noexec,nodev,nosuid,noload` explicitly.
+
+```text
+Raw Image (.raw / .E01)
+   |-- sha256sum + chmod 444 (immutability lock)
+   |-- mmls -> sector offset 2048 (1,048,576 bytes)
+   |-- istat -> $MFT Entry ($SI 0x10 vs $FN 0x30)
+   +-- fls + TZ=UTC mactime -> unified CSV timeline
+```
 
 ---
 
-## MACB Timestamps & Detecting Timestomping
+## Inside MACB and NTFS `$MFT` Timestomping
 
-Filesystems track four distinct temporal attributes—collectively known as **MACB**:
+Filesystems track four temporal dimensions—**MACB**:
 
-- **M (Modified):** Last time the file's *content* changed.
-- **A (Accessed):** Last read (often disabled or deferred on modern OSes via `relatime`/`DisableLastAccess`).
-- **C (Changed / MFT Entry Modified):** Last update to file *metadata* (permissions, ownership, rename, or size).
-- **B (Born / Created):** Initial file creation timestamp (`crtime` on ext4, `Created` on NTFS).
+- **M (Modified):** Last write to the file's data stream.
+- **A (Accessed):** Last read operation (often deferred or disabled via `relatime` on Linux or `NtfsDisableLastAccessUpdate` on modern Windows).
+- **C (Changed / `$MFT` Modified):** Last metadata change—permissions, link count, rename, or size. On Linux (`ctime`), this never means creation time.
+- **B (Born / Created):** Initial entry allocation (`crtime` on ext4, `Created` on NTFS).
 
-On NTFS volumes, each file stores timestamps in **two** Master File Table (MFT) attributes: `$STANDARD_INFORMATION` (`$SI`, updated by standard Windows APIs and easily altered by userland tools like `timestomp`) and `$FILE_NAME` (`$FN`, updated strictly by the kernel during file creation, moves, or renames). Comparing both via `istat` exposes forged timestamps instantly:
+Under the hood, NTFS stores timestamps as 64-bit `FILETIME` counts of 100-nanosecond intervals since `1601-01-01 00:00:00 UTC`. Crucially, each 1,024-byte `$MFT` record carries **two** separate timestamp structures:
+
+- **`$STANDARD_INFORMATION` (`0x10`):** Read by Explorer and modified directly by userland APIs such as `SetFileTime()` or tools like `timestomp`.
+- **`$FILE_NAME` (`0x30`):** Maintained by the NTFS kernel driver during file creation, moves, or renames—userland processes cannot rewrite `$FN` timestamps directly.
+
+Querying both attributes with `istat` catches backdated binaries immediately:
 
 ```bash
 $ istat -o 2048 workstation_disk.raw 48219
@@ -74,13 +87,15 @@ Created:        2025-09-22 19:41:13.482019200 (UTC)
 File Modified:  2025-09-22 19:41:13.510294100 (UTC)
 ```
 
-Exact `.000000000` sub-second zeroes in `$SI` paired with a 2025 `$FN` creation time four years later is a textbook timestomping fingerprint.
+Three red flags jump out here: exact `.000000000` sub-second zeroes in `$SI`, a `$FN` creation date four years newer than `$SI`, and a high `$MFT` entry number (`48219`) inconsistent with genuine 2021 OS installation files. For deeper verification, cross-check `$UsnJrnl:$J`, `$LogFile` LSN sequences, and directory `$I30` B-tree indexes: even when an attacker wipes `$SI` or deletes a staging binary so its `$MFT` record gets reallocated, `$UsnJrnl` appends `USN_REASON_FILE_CREATE` and `USN_REASON_DATA_EXTEND` records monotonically in true chronological order, and `$I30` index slack often retains the deleted filename alongside its original `$FN` timestamps.
+
+On Linux investigations, watch for a different trap: `ctime` (`C`) tracks inode metadata updates (`chmod`, `chown`, `mv`, link count changes) rather than creation time. True birth time (`crtime` / `B`) on `ext4` is only stored in larger 256-byte inodes and exposed via the `statx` syscall or `debugfs -R "stat <inode>"`, so older utilities quietly print `-` for birth time.
 
 ---
 
-## Building a Super-Timeline with Sleuth Kit
+## Reconstructing a UTC Super-Timeline
 
-Rather than opening folders one by one, generate a unified bodyfile across active and deleted entries using `fls` and sort it chronologically in UTC with `mactime`:
+Rather than clicking through directories manually, dump every allocated and deleted `$MFT` entry into a Sleuth Kit bodyfile with `fls` and sort chronologically in UTC using `mactime`:
 
 ```bash
 $ fls -r -m "/" -o 2048 workstation_disk.raw > case_bodyfile.txt
@@ -92,22 +107,22 @@ Mon Sep 22 2025 19:41:15,184320,m.c.,r/rrwxrwxrwx,0,0,48219,/Users/alice/AppData
 Mon Sep 22 2025 19:42:02,4096,.a..,r/rrwxrwxrwx,0,0,10412,/Windows/Prefetch/SVCHOST_HELPER.EXE-3A19F2C0.pf
 ```
 
-Reading the `macb` flags column left-to-right tells a crisp story: at `19:40:58`, `invoice_q3.zip` hits `Downloads`; fifteen seconds later, `svchost_helper.exe` is created (`b`) in `Temp`, written and metadata-updated (`m.c.`), and at `19:42:02` Windows generates a Prefetch entry confirming execution.
+Watch the `macb` bitfield column from top to bottom: `invoice_q3.zip` lands in `Downloads` at `19:40:58`; fifteen seconds later, `svchost_helper.exe` is created (`b`) in `Temp`, written and metadata-updated (`m.c.`), and at `19:42:02` Windows writes a Prefetch file (`SVCHOST_HELPER.EXE-3A19F2C0.pf`) whose embedded hash reflects the executable's directory path and whose internal metadata tracks both run count and the last eight execution timestamps.
 
-For multi-source investigations (Windows Event Logs `.evtx`, browser SQLite history, and registry hives alongside filesystem metadata), tools like `log2timeline.py` / `psort.py` (Plaso) unify all artifacts onto the same UTC axis.
+When correlating FAT32 or exFAT USB drives with NTFS hosts, remember FAT stores timestamps in *local wall-clock time* at coarse 2-second write granularity (and date-only access resolution), whereas NTFS stores UTC at 100-nanosecond resolution. For multi-source cases combining `.evtx` logs, registry hives (`ShimCache` / `Amcache`), and browser SQLite databases, use Plaso (`log2timeline.py` / `psort.py`) so every artifact lands on one normalized UTC axis.
 
 ---
 
-## Forensic Integrity & Triage Checklist
+## Case Integrity and Triage Controls
 
 ```bash
-# Re-verify evidence immutability at case sign-off
+# Re-verify evidence immutability and log exact forensic environment before closing the case
 sha256sum -c workstation_disk.raw.sha256
 ```
 
-- **Capture volatile state first:** Memory (`RAM`), network sockets, and mounted encrypted containers disappear on power-off; acquire RAM before pulling disk images whenever policy allows.
-- **Pin every tool to UTC:** Mixing local browser timestamps with UTC NTFS MFT entries shifts your attack reconstruction by hours.
-- **Verify hashes end-to-end:** Re-check `sha256sum -c` after analysis and archive your `fls`/`mactime` command history in the case log so every conclusion stays reproducible under peer review.
+- **Capture volatile memory first:** Live RAM, decrypted volumes, unlinked `/proc` binaries, and open network sockets vanish on shutdown; acquire volatile memory before imaging disks whenever incident policy permits.
+- **Pin every parser to UTC:** Mixing local-timezone browser history with UTC `$MFT` timestamps shifts lateral-movement windows by hours and breaks cross-host correlation during incident triage.
+- **Archive hashes and command transcripts:** Re-run `sha256sum -c` at handoff and preserve your `mmls`, `fls`, `istat`, and `mactime` command logs so every timeline conclusion remains independently reproducible.
 
 ---
 

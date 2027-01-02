@@ -11,18 +11,20 @@ tags: ["tryhackme", "web", "recon", "command-injection"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello there — **SuiiKawaii** here! 👋✨ **TryHackMe — Pickle Rick** looks lighthearted on the surface, yet it captures two mistakes that still show up in real-world web engagements: leaving developer notes inside HTML source and trying to secure a shell command panel with a naive word blocklist. Let's inspect how those boundaries fail and how to engineer them properly.
+When Apache serves a directory of PHP scripts, the browser only shows what the HTML DOM asks it to render—not what sits in raw response bodies, unlinked routes, or `/var/www/html`. **TryHackMe — Pickle Rick** looks playful on the surface, yet it pairs two mistakes that still turn routine web audits into full host compromises: leaving developer notes inside HTML source and trying to guard a shell execution panel with a string blocklist. Let's trace how both boundaries collapse under the hood and how to replace them cleanly.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-## Lab Scenario & Initial Recon Trail
+## What Apache Serves vs. What the Browser Renders
 
-In Pickle Rick, the landing page shows nothing suspicious in the rendered browser view. Yet checking the raw HTTP response body and common discovery files immediately uncovers leftovers from development—a hardcoded username inside an HTML comment, a clue in `robots.txt`, and unlinked PHP endpoints (`login.php`, `portal.php`) exposed directly in the Apache webroot:
+A common misconception in early web development is treating anything absent from `<nav>` links as unreachable. In a standard Apache + `mod_php` deployment, every readable file inside `DocumentRoot` (`/var/www/html`) is routable directly over HTTP unless explicit `Require all denied` directives or routing middleware block it. Even when a page renders a clean 200 OK landing screen, the HTTP response body still ships every comment, hidden form field, and script path embedded in the template.
+
+Inspecting the raw HTTP response with `curl` immediately surfaces artifacts invisible in the rendered page—an HTML comment containing a username, an unreferenced clue in `robots.txt`, and standalone PHP scripts (`login.php`, `portal.php`) sitting next to static assets:
 
 ```bash
 $ curl -sS http://10.10.x.x/ | grep -n "<!--" -A 3
@@ -33,29 +35,32 @@ $ curl -sS http://10.10.x.x/ | grep -n "<!--" -A 3
 
 $ curl -sS http://10.10.x.x/robots.txt
 Wubbalubbadubdub
+
+$ curl -sS -o /dev/null -w "%{http_code}\n" http://10.10.x.x/portal.php
+200
 ```
 
-This isn't brute-force hacking—it is basic HTTP inspection. Anything served inside `/var/www/html` without access controls is public to the world, whether or not a navigation bar links to it.
+Notice why `robots.txt` fails as a security boundary: it is a voluntary advisory file parsed only by compliant search crawlers. Worse, listing internal paths like `/admin` or `/staging` inside `robots.txt` acts as a public directory index for anyone running `curl` or a wordlisted path scan (`ffuf`, `gobuster`). In production codebases, the exact same leak pattern shows up in `.map` source maps, `.env.bak` copies, and forgotten `.git` directories deployed into the webroot.
 
 ---
 
-## Anatomy of Webroot Information Leakage
+## Inside `shell_exec()` and Why Blocklists Always Collapse
 
-Developers frequently treat HTML comments, staging `.php` scripts, and `robots.txt` entries as "hidden" because casual visitors don't see them in a browser. That assumption breaks down immediately:
+Once authenticated to `portal.php`, the application exposes a "Command Panel" that accepts user input and passes it to PHP's `shell_exec()` after rejecting a short list of forbidden keywords (`cat`, `more`, `head`, `tail`, `nano`). At first glance, filtering out file-reading binaries feels like a quick safeguard. In practice, it misunderstands what `shell_exec()` actually invokes:
 
-- **HTML/JS comments** survive into production templates and routinely expose usernames, internal hostnames, or test routes.
-- **`robots.txt`** is an advisory file for search crawlers, not an access-control mechanism; listing `/admin-debug` or `/backup` there advertises sensitive endpoints.
-- **Unauthenticated or debug panels** like `portal.php` often sit side-by-side with static assets in the same directory without centralized auth middleware.
+```text
+  Naive blocklist path:
+  POST command ─▶ stripos($cmd, $blocked) ─▶ /bin/sh -c "$cmd" ─▶ arbitrary binaries + shell builtins
 
----
+  Hardened allowlist path:
+  POST action  ─▶ static dict lookup      ─▶ execve(argv[0], argv) ─▶ fixed binary, zero shell parsing
+```
 
-## Why Command Blocklists Always Collapse
-
-Once authenticated to `portal.php`, the application exposes a "Command Panel" that accepts a string and runs it via PHP's shell execution layer after checking a short list of forbidden commands (`cat`, `more`, `head`, `tail`, `nano`). Here is why that pattern is fundamentally unfixable:
+When PHP calls `shell_exec($cmd)`, `system($cmd)`, or backticks, it spawns a full POSIX shell subprocess via `/bin/sh -c "$cmd"` rather than executing a single binary directly. That extra shell layer makes keyword blocklists fundamentally unfixable:
 
 ```php
 <?php
-// Anti-pattern: trying to sanitize shell input with a keyword blocklist
+// Anti-pattern: checking raw substring literals before /bin/sh parses the string
 $blocked = ["cat", "head", "tail", "more", "less", "vi", "nano"];
 $cmd = $_POST["command"] ?? "";
 
@@ -64,17 +69,22 @@ foreach ($blocked as $word) {
         die("Command disabled to make it safe!");
     }
 }
-// Still passes input straight to /bin/sh -c!
+// Still forks /bin/sh -c with full metacharacter and quoting interpretation!
 echo "<pre>" . htmlspecialchars(shell_exec($cmd)) . "</pre>";
 ```
 
-A shell interpreter (`/bin/sh`) offers dozens of ways to read files or chain commands without ever typing `cat`: utilities like `strings`, `grep`, `nl`, `awk`, `tac`, or pure shell redirection (`$(<file)`), as well as command separators (`;`, `&&`, `|`) and quoting tricks (`c''at`). You cannot secure `/bin/sh -c` by banning a handful of English words.
+Because `/bin/sh` performs quote removal, variable expansion, and command substitution *after* PHP checks the raw input string, several bypass classes emerge immediately:
+
+- **Lexer & quoting tricks:** Writing `c''at`, `c""at`, or `c\at` fails PHP's literal substring match for `"cat"`, yet `/bin/sh` strips the empty quotes or backslash and resolves `/bin/cat`.
+- **Alternative readers & shell builtins:** Dozens of standard utilities (`nl`, `tac`, `awk '{print}'`, `grep ""`, `strings`, `base64`) and pure shell redirection (`while read line; do echo "$line"; done < file`) read files without touching `cat`.
+- **Command chaining:** Separators such as `;`, `&&`, `||`, `|`, and literal newlines (`\n`) let a benign prefix like `ls` chain into any second command.
+- **The `escapeshellcmd()` misconception:** Even built-in PHP sanitizers like `escapeshellcmd()` frequently mislead developers—it escapes shell metacharacters across a whole string, which still permits flag injection (for example, passing `--checkpoint-action=exec=...` to `tar`) and argument splitting.
 
 ---
 
-## Replacing Shell Interpolation with Safe Subprocess Calls
+## Parameterized Subprocess Calls Without a Shell
 
-If an admin diagnostic tool legitimately needs to run a handful of fixed system checks (such as `uptime` or checking disk usage), **never invoke a shell**. Map user-selected action names to fixed argument arrays executed directly via `execve`:
+If an internal operations page genuinely needs to run a handful of system diagnostics (checking uptime, disk capacity, or memory pressure), eliminate the shell interpreter entirely. Map a fixed action key from an allowlist to an exact argument vector and pass `shell=False` so the kernel invokes `execve()` directly on the target binary:
 
 ```python
 import subprocess
@@ -82,7 +92,7 @@ from flask import Flask, abort, jsonify, request
 
 app = Flask(__name__)
 
-# Strict allowlist: user never supplies raw commands or arbitrary paths
+# Strict allowlist: user never supplies raw commands, flags, or arbitrary paths
 ALLOWED_CHECKS: dict[str, list[str]] = {
     "uptime": ["/usr/bin/uptime", "-p"],
     "disk": ["/bin/df", "-h", "/var/www"],
@@ -107,27 +117,32 @@ def run_diagnostic():
     return jsonify({"exit_code": result.returncode, "output": result.stdout})
 ```
 
-With `shell=False` and a static `ALLOWED_CHECKS` dictionary, shell metacharacters, command chaining, and alternative binaries are impossible to trigger.
+In PHP 7.4+, the equivalent pattern uses `proc_open(["/usr/bin/uptime", "-p"], ...)`—passing an **array** instead of a string bypasses `/bin/sh -c` and executes the binary directly. Neither `;`, `|`, nor `$(...)` has any special meaning when no shell process sits between your application and `execve()`, because the kernel passes each array element verbatim into `argv[]` of the target executable without performing word splitting, glob expansion, or environment variable substitution.
+
+One subtle edge case remains even with `shell=False`: **argument injection**. If your application ever appends a user-controlled filename after a flag (for example, `["/usr/bin/grep", pattern, user_file]`), an input starting with `-` can still be interpreted as a command-line option by the target binary unless you insert the POSIX end-of-options marker (`--`) beforehand or restrict inputs to static dictionary keys like `ALLOWED_CHECKS` above.
 
 ---
 
-## Web Service Containment & Hardening
+## Service-Account Containment & Production Guardrails
 
-Finally, Pickle Rick illustrates why service-account containment matters: on the lab host, `www-data` holds `(ALL) NOPASSWD: ALL` in `/etc/sudoers`, turning web command execution directly into `root`.
+Pickle Rick finishes with a second classic failure: once code runs inside Apache, `sudo -l` shows that `www-data` holds `(ALL) NOPASSWD: ALL` in `/etc/sudoers`. A single web panel bug therefore escalates straight to `root` without exploiting any kernel flaw, bypassing any filesystem boundaries meant to isolate the web user.
+
+In production, treat web workers as untrusted sandboxes and verify containment regularly:
 
 ```bash
-# Audit web service user privileges and remove unexpected sudo grants
+# 1. Confirm the web service account has zero sudo privileges
 sudo -l -U www-data
-# Expected output for a hardened web tier:
+# Expected output on a hardened host:
 # User www-data is not allowed to run sudo on this host.
 
-# Strip HTML comments during build/CI and block backup/temp files in Nginx
+# 2. Audit build output for leftover HTML comments and exposed debug files
 grep -rn "<!--" /var/www/html/
+find /var/www/html/ -type f \( -name "*.bak" -o -name "*.swp" -o -name "*debug*" \)
 ```
 
-- **Never put `www-data` in `sudoers`:** Web workers should run unprivileged, with `NoNewPrivileges=true` in systemd.
-- **Scrub templates before deploy:** Strip HTML comments and remove `portal.php` / debug pages from production builds.
-- **Ban shell-based `exec()`/`shell_exec()`:** Replace arbitrary command panels with typed API endpoints using fixed argument vectors.
+- **Strip privileges from `www-data`:** Remove any `sudoers` entries for web daemons and set `NoNewPrivileges=true`, `ProtectSystem=strict`, and `PrivateTmp=true` in the systemd unit file.
+- **Keep non-public files outside `DocumentRoot`:** Store credentials, config templates, and admin diagnostics outside `/var/www/html`, and block `.git`, `.env`, and backup extensions at the reverse proxy.
+- **Detect shell spawning in production:** Alert in EDR/auditd whenever `apache2`, `httpd`, `php-fpm`, or `nginx` spawns `/bin/sh`, `/bin/bash`, `curl`, or `python3`—a healthy web worker rarely needs an interactive shell child process.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

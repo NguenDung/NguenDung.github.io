@@ -11,37 +11,46 @@ tags: ["tryhackme", "linux", "priv-esc", "suid"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Konmachi~ **SuiiKawaii** here! 💙☄️ Even after hardening external ports, a single over-privileged local script or forgotten `NOPASSWD` rule can turn a low-privilege service compromise into full root control. In this field playbook, we walk through the exact local privilege escalation surfaces covered in TryHackMe's Linux Privilege Escalation path—from `sudoers` and SUID bits to capabilities, cron tasks, and systemd sandboxing.
+When `execve()` launches a setuid binary on Linux, the kernel sets `AT_SECURE=1` in the ELF auxiliary vector so `ld-linux.so` strips `LD_PRELOAD` and `LD_LIBRARY_PATH` before user code ever loads. Yet one careless `env_keep += LD_PRELOAD` line in `/etc/sudoers` overrides that safeguard—letting an unprivileged service user inject a shared constructor into a `NOPASSWD` command and take `euid=0` before `main()` runs. TryHackMe's **Linux Privilege Escalation** path revolves around exactly these operational gaps across `sudo`, SUID binaries, POSIX capabilities, cron jobs, and systemd units.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
-## 1. The Local Privilege Boundary on Linux
+## How the Kernel Enforces Privilege Transitions
 
-On a multi-user Linux host, privilege boundaries separate unprivileged daemon accounts (such as `www-data` or `svc-backup`) from `UID 0` and kernel capabilities. Most local privilege escalations do not rely on kernel zero-days; they arise from operational shortcuts left behind during deployment: broad `sudo` rules, legacy setuid binaries, writable cron targets, or environment variables leaking across a privilege transition.
+On a multi-user Linux host, privilege isolation separates low-privilege daemon accounts (`www-data`, `svc-backup`) from `UID 0` and root-equivalent kernel capabilities. Almost every local escalation in real deployments comes from administrative shortcuts rather than kernel bugs: overly broad `sudo` rules, legacy setuid wrappers, file capabilities on interpreters, or writable scripts invoked by root timers.
 
-When auditing a host, work systematically from explicit delegation (`sudo`, Polkit) down to ambient filesystem permissions (SUID, capabilities, scheduled jobs, and service units).
+```text
+Unprivileged Process (uid=33, euid=33)
+   |
+   +--> sudoers (NOPASSWD / env_keep) ----+
+   +--> SUID bit (04755, euid=0) ----------+--> Kernel execve() & AT_SECURE
+   +--> xattr security.capability --------+    (blocked if PR_SET_NO_NEW_PRIVS=1)
+   +--> root cron / systemd timer --------+
+```
+
+Auditing a host systematically means tracing every path where a non-root caller can cross that boundary—starting with explicit delegation and moving down to ambient filesystem permissions.
 
 ---
 
-## 2. Auditing Sudoers & Environment Inheritance
+## Auditing Sudoers, Arguments, and Environment Inheritance
 
-A `sudo` rule is only as safe as the command arguments and environment it permits. Allowing `NOPASSWD` on utilities that spawn subshells or read arbitrary files—or permitting wildcard paths without `--` option terminators—effectively grants unrestricted root access. Equally subtle is `env_keep += LD_PRELOAD` or `SETENV`, which allows an unprivileged caller to inject shared libraries before `execve` completes.
+A `sudo` rule is only as tight as its flags, path anchoring, and environment policy. Granting `NOPASSWD` on utilities that spawn interactive shells (`vim`, `less`, `find`, `tar`), omitting `--` option terminators before user-controlled filenames, or leaving wildcards (`*`) unanchored turns narrow maintenance rules into root shells. Equally dangerous is `SETENV` or `env_keep += LD_PRELOAD`, which passes attacker-controlled dynamic linker variables across the privilege boundary.
 
-Start every host review by validating syntax, listing effective rules, and inspecting drop-in fragments in `/etc/sudoers.d/`:
+Validate syntax and inspect drop-ins under `/etc/sudoers.d/` first:
 
 ```bash
-# Validate sudoers syntax and inspect drop-ins without modifying state
+# Validate sudoers syntax and check effective rules without modifying state
 sudo visudo -c
-sudo grep -rnE "NOPASSWD|SETENV|LD_PRELOAD|env_keep" /etc/sudoers /etc/sudoers.d/
+sudo grep -rnE "NOPASSWD|SETENV|LD_PRELOAD|LD_LIBRARY_PATH|env_keep" /etc/sudoers /etc/sudoers.d/
 sudo -l -U svc-web
 ```
 
-Realistic lab output from an unhardened TryHackMe box immediately flags the problem:
+Realistic lab output from an unhardened TryHackMe target immediately exposes two separate escalation paths:
 
 ```text
 /etc/sudoers: parsed OK
@@ -50,38 +59,43 @@ Matching Defaults entries for svc-web on thm-box:
     env_reset, mail_badpass, env_keep+=LD_PRELOAD
 ```
 
-Here, both `env_keep+=LD_PRELOAD` and unrestricted `/usr/bin/tar` (which supports `--checkpoint-action=exec=...`) break containment. Restrict `sudoers` entries to exact, immutable script paths with fixed arguments, remove `LD_*` from `env_keep`, and enforce `Defaults secure_path` plus `Defaults use_pty` for session logging.
+Here both `env_keep+=LD_PRELOAD` and unrestricted `/usr/bin/tar` (via `--checkpoint-action=exec=...`) break containment. Even when a rule appears scoped to a safe command like `/bin/chown -R svc-web:svc-web /var/www/uploads/*` or `/usr/bin/tar -cf /backups/site.tar *`, shell glob expansion hands filenames beginning with `--` directly to the binary as CLI flags—allowing an unprivileged user who can create `--checkpoint=1` and `--checkpoint-action=exec=sh` inside that directory to execute arbitrary commands as root. Always place `--` end-of-options markers before variable paths, pin `sudoers` entries to immutable scripts with fixed arguments, purge `LD_*` from `env_keep`, and enforce `Defaults env_reset`, `Defaults secure_path`, and `Defaults use_pty`.
 
 ---
 
-## 3. Hunting Unexpected SUID Binaries & POSIX Capabilities
+## SUID/SGID Binaries and POSIX File Capabilities
 
-Setuid (`4000`) and setgid (`2000`) binaries execute with the effective UID/GID of the file owner regardless of who invokes them. Modern distributions also use fine-grained Linux capabilities (like `cap_net_bind_service` or `cap_dac_read_search`) attached via extended attributes (`security.capability`), which traditional `find -perm` scans miss completely.
+Setuid (`04000`) and setgid (`02000`) executables swap `euid`/`egid` to the file owner inside `execve()`. Modern Linux distributions also attach fine-grained POSIX capabilities (such as `cap_net_bind_service` or `cap_dac_read_search`) in the `security.capability` extended attribute (`xattr`), which standard `find -perm` scans miss altogether.
 
-Run both checks together and diff the output against your golden OS package manifest:
+Audit both mechanisms together and diff the list against a known-good OS package baseline:
 
 ```bash
-# Enumerate SUID/SGID files and POSIX file capabilities
+# Enumerate SUID/SGID binaries and extended-attribute file capabilities
 find / -xdev \( -perm -4000 -o -perm -2000 \) -type f -exec ls -la {} + 2>/dev/null
 getcap -r / 2>/dev/null
 ```
 
-If an interpreter (such as `/usr/bin/python3.11`) carries `cap_setuid+ep`, or a custom C wrapper sits in `/usr/local/bin/` with `4755` permissions and invokes `system("cp ...")` using a relative command name, any local user can hijack `PATH` or call `os.setuid(0)` directly. Strip unnecessary SUID bits (`chmod u-s`) and remove excessive capabilities (`setcap -r`), replacing them with narrow systemd unit directives instead.
+Two common failures appear in audits:
+- **Interpreters with capabilities:** Assigning `cap_setuid+ep` to `/usr/bin/python3.11` or `perl` lets any local user call `os.setuid(0)` directly in a one-liner.
+- **Relative `PATH` inside SUID C wrappers:** A custom `04755` binary invoking `system("cp /var/log/app.log /tmp")` inherits the caller's `PATH` unless sanitized, letting an attacker shadow `cp` inside `/tmp`.
+
+Remove stray SUID bits with `chmod u-s`, strip excessive xattrs via `setcap -r`, and verify custom ELF binaries carry no writable `RPATH`/`RUNPATH` entries (`readelf -d <bin> | grep -E "RPATH|RUNPATH"`) or unquoted `$ORIGIN` library lookups. While reviewing host configuration, also verify `/etc/passwd` permissions (`0644`), check `/etc/ld.so.conf.d/` for user-writable drop-ins, and confirm any exported NFS shares enforce `root_squash` rather than `no_root_squash`.
 
 ---
 
-## 4. Cron Jobs, PATH Ordering & Systemd Unit Hardening
+## Cron Jobs, Directory Ownership, and Systemd Sandboxing
 
-Scheduled tasks running as `root` frequently execute helper scripts stored in application directories or rely on a permissive `PATH`. Check `/etc/crontab`, `/etc/cron.d/`, `/var/spool/cron/crontabs/`, and systemd timers to verify that neither the executed script nor any parent directory in its path is writable by non-root users.
+Root-owned cron jobs and systemd timers often break containment through filesystem permissions rather than script logic. Even if `/opt/scripts/cleanup.sh` is mode `0700` owned by `root`, if `/opt/scripts` itself is group-writable (`0775`) or `root` cron runs with a writable directory ahead of `/usr/bin` in `PATH`, an unprivileged user can swap the target binary or script cleanly.
 
 ```bash
-# Inspect scheduled timers, writable systemd units, and service exposure scores
+# Inspect timers, world/group-writable unit files, and service exposure scores
 systemctl list-timers --all --no-pager
+ls -ld /etc/cron* /opt/scripts 2>/dev/null
 find /etc/systemd/system /lib/systemd/system -type f -writable 2>/dev/null
 systemd-analyze security app-worker.service | head -n 15
 ```
 
-Rather than wrapping privileged tasks in SUID binaries or root cron jobs, run background workers as dedicated unprivileged users and apply a systemd drop-in override (`/etc/systemd/system/app-worker.service.d/hardening.conf`):
+Instead of wrapping privileged actions in SUID binaries or root cron jobs, run background workers under dedicated service accounts and apply a systemd drop-in (`/etc/systemd/system/app-worker.service.d/hardening.conf`):
 
 ```ini
 [Service]
@@ -95,22 +109,24 @@ PrivateTmp=yes
 ReadWritePaths=/var/lib/app-worker
 ```
 
-Setting `NoNewPrivileges=yes` sets the kernel `PR_SET_NO_NEW_PRIVS` flag on the process tree, ensuring neither the service nor any child process it spawns can gain privileges via SUID binaries or file capabilities—even if a future package update introduces one.
+Enabling `NoNewPrivileges=yes` calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` before `execve()`, which the kernel inherits irreversibly across `fork()` and `execve()`—blocking every child process from gaining privileges via SUID bits or `security.capability` attributes. Combined with `ProtectSystem=strict`, `PrivateTmp=yes`, and `SystemCallFilter=@system-service`, you can watch `systemd-analyze security` drop a unit's exposure score from `9.6 UNSAFE` down into the `1.x SAFE` range without touching application code.
 
 ---
 
-## 5. Defensive Hardening Checklist
+## Hardening and Privilege Telemetry Checklist
 
-- **Enforce narrow `sudo` rules:** Pin full binary paths and fixed arguments, disable `LD_*` inheritance via `env_reset`, and audit `/etc/sudoers.d/` in configuration management.
-- **Baseline SUID and capabilities:** Diff `find / -perm -4000` and `getcap -r /` in CI/CD or host compliance checks; never assign `cap_setuid` or `cap_dac_override` to interpreters.
-- **Lock down scheduled tasks:** Ensure root-owned scripts live in `0755` root-owned directories with `0700` or `0750` file modes and explicit absolute paths.
-- **Sandbox services with systemd:** Enable `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, and minimal `CapabilityBoundingSet` on every daemon.
-- **Monitor privilege transitions:** Forward `auditd` events for `/etc/sudoers.d`, `execve` with `euid=0`, and `setuid` syscalls to central SIEM alerting.
+- **Enforce narrow `sudo` rules:** Anchor absolute paths and exact arguments, keep `env_reset` and `secure_path`, and manage `/etc/sudoers.d/` through configuration management.
+- **Baseline SUID and capabilities in CI:** Alert whenever `find / -xdev \( -perm -4000 -o -perm -2000 \)` or `getcap -r /` drifts from golden images; never grant `cap_setuid` or `cap_dac_override` to scripting runtimes.
+- **Lock down scheduled execution paths:** Keep root-owned cron targets inside `0755` root-owned parent directories with `0700`/`0750` scripts and explicit absolute binary calls.
+- **Harden systemd units:** Enable `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, and minimal `CapabilityBoundingSet` values on every daemon.
+- **Log privilege escalations with `auditd`:** Watch `/etc/sudoers.d` writes and unexpected `euid=0` executions by non-root login sessions (`auid!=0`):
+
+```bash
+auditctl -a always,exit -F arch=b64 -S execve -F euid=0 -F auid!=0 -F auid!=4294967295 -k root_exec
+```
 
 ---
 
-## Thanks for reading!
-
-Keep your privilege boundaries crisp and your hosts audited — **Otsumachi!!** 💙☄️✨
+Until next time — **Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/images/behemoth/sui.gif)

@@ -10,62 +10,79 @@ difficulty: "Beginner"
 tags: ["tryhackme", "linux", "bash-cli", "permissions", "ssh", "cron"]
 officialUrl: "https://tryhackme.com/room/linuxfundamentalspart1"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! ✨ TryHackMe's **Linux Fundamentals 1–3** trilogy builds the exact command-line reflexes you rely on in every lab, defensive audit, and CTF box afterward. Instead of memorizing fifty obscure flags, these three rooms focus on moving confidently through the filesystem, reading permissions accurately, checking running automation, and inspecting logs.
+Almost everyone learning Linux hits the same two early surprises: setting a directory to `rw-` (`0600`) and getting `Permission denied` on `cd`, or trying to filter a file back into itself (`grep pattern app.log > app.log`) and watching the shell wipe the file to zero bytes before `grep` even opens it. TryHackMe's **Linux Fundamentals 1–3** trilogy is worth slowing down for because it builds the underlying filesystem, process, and automation mental model behind those behaviors—the exact reflexes you rely on in every lab and defensive host audit afterward.
 
 ![Suisei Linux](/assets/images/bandit/suipad.gif)
 
 ---
 
-## Navigating the Filesystem & Stream Operators
+## Shell Redirection, Pipes, and File Descriptors
 
-In Part 1, everything revolves around locating files quickly and chaining commands with shell operators (`|`, `>`, `>>`, `&`, `&&`). When searching an unfamiliar host, pairing `find` with stderr redirection (`2>/dev/null`) suppresses noisy `Permission denied` lines so real hits stand out:
+Part 1 focuses on navigating the tree and composing small tools via standard streams: file descriptor `0` (**stdin**), `1` (**stdout**), and `2` (**stderr**). When scanning an unfamiliar host, separating valid hits from permission errors keeps output readable:
 
 ```bash
-# Find configuration or flag files across the filesystem quietly
+# Find configuration files quietly by discarding stderr (FD 2)
 find /etc /var /home -type f -name "*.conf" 2>/dev/null | head -n 10
 
-# Search recursively for keywords inside log directories
+# Search recursively for SSH logins without mixing errors into stdout
 grep -rn "Accepted password" /var/log/ 2>/dev/null
 ```
 
-Keep the difference between `>` and `>>` crystal clear: `>` overwrites the destination file from byte zero, while `>>` appends cleanly to the end.
+Two subtle edge cases trip up newcomers immediately:
+
+- **Truncation timing:** The shell opens and truncates `>` targets *before* executing the command on the left. Running `sort hosts.txt > hosts.txt` empties `hosts.txt` before `sort` reads a single line; write to a temporary file or pipe into `tee` when transforming files safely.
+- **Overwrite vs. append:** `>` truncates from byte zero (`O_WRONLY | O_CREAT | O_TRUNC`), whereas `>>` opens with `O_APPEND` so concurrent log writers do not clobber earlier entries.
 
 ---
 
-## Decoding Users, Groups, and Permission Octals
+## Inodes, Directory Traversal, and the 9-Bit Mode Mask
 
-Part 2 introduces user switching (`su`, `sudo`), SSH login (`ssh user@target`), and Linux's 9-bit discretionary permission model (`rwxrwxrwx`). Every file and directory grants read (`4`), write (`2`), and execute (`1`) rights separately for **User (owner)**, **Group**, and **Others**:
+Part 2 covers identity switching (`su`, `sudo`), SSH (`ssh user@target`), and Linux discretionary access control (`rwxrwxrwx`). Permissions live on the file's **inode**, split across **User (owner)**, **Group**, and **Others**:
 
 | Symbolic | Octal | Meaning on a Regular File | Meaning on a Directory |
 |---|---|---|---|
-| `rwx` | `7` | Read, modify, and execute as a program | List contents, create/delete files, `cd` into it |
-| `r-x` | `5` | Read and execute, no modifications | List contents and `cd` into it |
-| `rw-` | `6` | Read and write (ideal for configs/notes) | List/create entries, cannot traverse (`cd`) |
-| `r--` | `4` | Read-only | Read filenames, cannot open metadata or `cd` |
+| `rwx` | `7` | Read, modify, and execute as a program | List names, create/unlink entries, `cd` into it |
+| `r-x` | `5` | Read and execute, no modifications | List names and traverse (`cd` / `stat`) |
+| `rw-` | `6` | Read and write (configs, logs, notes) | Read/create filenames, **cannot traverse (`cd`)** |
+| `r--` | `4` | Read-only | List filenames via `getdents64`, cannot open metadata |
 
-Checking ownership and permissions before editing or running scripts saves endless confusion, especially when troubleshooting SSH keys or shared service directories:
+That distinction between `r` and `x` on a directory is mechanical: `r` lets you read the directory's name-to-inode table, while `x` grants search/traversal permission to cross that directory and `stat()` or `open()` the inodes inside it.
+
+```text
+Process (uid, gid, supplementary groups)
+   │
+   ├─► Check parent dirs: requires 'x' bit on every path component
+   │
+   └─► Check target inode mode:
+         uid == inode.uid  ──► evaluate owner bits  (rwx------)
+         gid in groups     ──► evaluate group bits  (---rwx---)
+         otherwise         ──► evaluate other bits  (------rwx)
+```
+
+Notice that Linux checks the **most specific matching class** rather than summing all three—if you own a file with mode `0004` (`-------r--`), you are denied read access because the owner bits (`---`) match first. Inspect ownership and modes with `ls -la` or `stat` before troubleshooting why a binary or key failed:
 
 ```bash
 ls -la /home/tryhackme/
-id
+stat -c "%a %U:%G %n" ~/.ssh/id_ed25519
 chmod 600 ~/.ssh/id_ed25519
 ```
 
-Look carefully at the mode string in the first column (`-rw-------` vs `-rwxr-xr-x`) along with the owner and group columns—OpenSSH refuses to load any private key that is readable by group or world users, and executable scripts require the `x` bit for whichever identity runs them.
+OpenSSH explicitly `stat()`s private key files and refuses to load any key readable by group or world (`mode & 0077 != 0`), preventing accidental exposure under permissive `umask` defaults (`0022`). When inspecting shared temporary directories such as `/tmp`, look for the sticky bit (`drwxrwxrwt`, octal `1777`): without that `t` bit, any local user with write access to the directory could delete or replace another user's files regardless of individual file ownership.
 
 ---
 
-## Processes, Systemd Services, and Scheduled Cron Jobs
+## Process Trees, Systemd Units, and Cron Context
 
-Part 3 moves into host operations: inspecting live processes (`ps aux`), terminating hung jobs (`kill <PID>`), checking background daemons (`systemctl status <service>`), and reading scheduled **cron** tasks. Misconfigured or unexpected entries in `/etc/crontab` or user crontabs (`crontab -l`) are among the first things defenders check when auditing a Linux machine:
+Part 3 transitions to live host inspection: listing processes (`ps auxf`), checking socket owners (`ss -tulpn`), querying service definitions (`systemctl status` / `systemctl cat`), and auditing scheduled **cron** jobs. Inspecting a unit with `systemctl cat` reveals its `User=`, `WorkingDirectory=`, and `ExecStart=` path before you touch a running daemon:
 
 ```bash
-ps aux --sort=-%mem | head -n 6
+ps auxf --sort=-%mem | head -n 10
 systemctl is-active ssh apache2
 cat /etc/crontab
+ls -la /etc/cron.d/ /etc/cron.hourly/
 ```
 
 ```text
@@ -74,33 +91,33 @@ cat /etc/crontab
 0  2  * * *   backup  /usr/local/bin/rotate_logs.sh
 ```
 
-Reading the five timing fields (`minute hour day-of-month month day-of-week`) tells you immediately when a script fires and **which user account** runs it. If a root-owned cron job points to a script writable by a lower-privileged user, that becomes an immediate privilege escalation risk on multi-user systems.
+Reading the five timing fields (`minute hour day-of-month month day-of-week`) tells you when a task fires and **which user account** runs it. Two real-world failure modes appear regularly here:
+
+1. **Minimal environment:** Cron launches `/bin/sh` with a stripped `$PATH` (often `/usr/bin:/bin`). If a root cron job references an unqualified binary name while `/etc/crontab` declares a writable directory in `PATH=`, or invokes a script writable by a non-root group, any local user who can edit that target gains `root` execution on the next tick.
+2. **Per-user vs. system crontabs:** `/etc/crontab` and `/etc/cron.d/*` include an explicit `user` column, whereas `crontab -l` edits user-scoped crontabs under `/var/spool/cron/crontabs/` without that field.
 
 ---
 
-## Inspecting Logs & Moving Lab Artifacts Safely
+## Log Triage, Safe Transfers, and Host Hardening
 
-Finally, Part 3 covers HTTP/system logs under `/var/log/` and simple lab file transfers. Hosting a temporary read-only directory over HTTP with Python—or copying over SSH with `scp`—lets you pull tools or logs without leaving clutter behind:
+Finally, Part 3 introduces `/var/log/` analysis and transferring lab artifacts. Reading raw logs directly—or querying `systemd-journald`—quickly surfaces failed SSH brute-force attempts, HTTP `404`/`500` scanner bursts, and cron execution errors:
 
 ```bash
-# Inspect recent web requests and authentication events
-tail -n 15 /var/log/apache2/access.log
-grep -E "404|500" /var/log/apache2/access.log | tail -n 10
+# Inspect authentication and web logs on Debian/Ubuntu hosts
+journalctl -u ssh --since "1 hour ago" --no-pager | tail -n 15
+grep -E " 404 | 500 " /var/log/apache2/access.log | tail -n 10
 
-# Transfer a report cleanly over SSH, or serve a lab folder briefly
+# Copy logs over SSH or serve a temporary read-only folder locally
 scp user@10.10.10.50:/var/log/apache2/access.log ./lab_access.log
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Notice `--bind 127.0.0.1` when testing locally—only bind to a VPN interface when intentionally pulling files into an isolated lab VM, and shut the server down (`Ctrl+C`) immediately afterward.
+Binding Python's built-in HTTP server to `127.0.0.1` avoids exposing local directories to an entire LAN; only bind to an isolated lab VPN interface briefly when needed and terminate it immediately with `Ctrl+C`.
 
----
-
-## Beginner Auditing Habits to Carry Forward
-
-- Always run `id` and `pwd` first when landing on a new host so you know your exact identity and working directory.
-- Inspect permissions with `ls -la` before assuming why a script failed or why SSH rejected a key.
-- Review `/etc/crontab`, `/etc/cron.d/`, and active `systemctl` units whenever mapping what runs automatically on a system.
+In production, lock down these exact surfaces proactively:
+- Enforce restrictive `umask 027` for service accounts and audit world-writable paths (`find / -xdev -type d -perm -0002 ! -perm -1000 2>/dev/null`).
+- Restrict `cron` permissions (`chmod 600 /etc/crontab`, `/etc/cron.allow`) and alert via `auditd` (`-w /etc/crontab -p wa -k cron_mod`) whenever scheduled tasks change unexpectedly.
+- Confirm your identity (`id`) and working directory (`pwd`) before modifying permissions or restarting units.
 
 Until next time — **Otsumachi!! 💖☄️✨**
 

@@ -11,44 +11,51 @@ tags: ["portswigger","web","request-smuggling","http","cache-poisoning"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
-Halloo — **SuiiKawaii** here! ✨ Today we are tackling one of the most impactful infrastructure bugs in modern web stacks: **HTTP/2 Downgrade Request Smuggling (`H2.CL` and `H2.TE`)**. Even though HTTP/2 itself is binary-framed and immune to framing ambiguity, translating HTTP/2 into HTTP/1.1 on a reverse proxy reintroduces classic desynchronization unless proxies strictly sanitize headers or speak HTTP/2 end-to-end.
+HTTP/2 was supposed to kill request smuggling for good. By replacing newline-delimited HTTP/1.1 text streams with binary, length-prefixed `HEADERS` and `DATA` frames and explicit `END_STREAM` flags, RFC 9113 leaves zero ambiguity about where one request stops and the next starts—at least on a single HTTP/2 hop.
+
+The ambiguity comes roaring back the moment a CDN, WAF, or ingress load balancer terminates HTTP/2 at the edge and **downgrades** traffic to HTTP/1.1 over a pooled, keep-alive TCP socket to an origin server. Whenever the proxy relies on binary frame lengths to read the client's body while forwarding attacker-controlled framing headers into the HTTP/1.1 byte stream, the frontend and backend disagree on request boundaries—turning one user's body bytes into the prefix of the next victim's HTTP request.
 
 ![Suisei Linux](/assets/images/aboutme/suisei.gif)
 
 ---
 
-## Why HTTP/2 Downgrading Breaks Request Boundaries
+## How Binary Framing Collides with Pooled HTTP/1.1 Sockets
 
-In native HTTP/2 (RFC 9113), message length is never determined by parsing text lines—every payload travels inside explicit length-prefixed `DATA` frames. Consequently, `Transfer-Encoding` is forbidden in HTTP/2, and `Content-Length` is optional (only permitted if it matches the exact sum of `DATA` frame lengths).
+In native HTTP/2 (RFC 9113), `Transfer-Encoding` is forbidden (§8.2.2) because framing is handled natively by `DATA` frame length fields, and `Content-Length` is optional—valid only if it matches the exact total byte length of the `DATA` frames before `END_STREAM`. Meanwhile, HPACK encodes header names and values as length-prefixed binary strings, meaning bytes like `\r` (`0x0d`), `\n` (`0x0a`), or spaces inside `:path` are structurally representable at the wire layer unless an HTTP semantics validator explicitly rejects them.
 
-The trouble starts when a CDN or edge load balancer terminates HTTP/2 from clients and **downgrades** the request to HTTP/1.1 over a persistent, pooled TCP connection to an origin server. If the proxy trusts HTTP/2 `DATA` frames to mark the end of the client's request, yet blindly serializes a client-supplied `content-length` or `transfer-encoding` header into the HTTP/1.1 wire stream, the frontend and backend disagree on where request #1 ends and request #2 begins.
+When an edge proxy translates that stream onto a persistent HTTP/1.1 origin connection shared across many users, any discrepancy between the proxy's `DATA` frame boundary and the origin's HTTP/1.1 parser leaves leftover bytes sitting in the backend's TCP receive buffer:
 
 ```text
 [Client -> Edge (HTTP/2 Binary Frames)]
   HEADERS: :method=POST, :path=/, content-length=0
-  DATA:    "GET /admin HTTP/1.1\r\nHost: internal\r\n\r\n"  (END_STREAM)
+  DATA:    "GET /admin HTTP/1.1\r\nHost: internal\r\n\r\n"  (END_STREAM=1)
 
-[Edge -> Origin (Downgraded HTTP/1.1 Pooled Socket)]
+[Edge -> Origin (Downgraded HTTP/1.1 Pooled TCP Socket)]
   POST / HTTP/1.1\r\n
   Host: app.example\r\n
   Content-Length: 0\r\n\r\n
-  GET /admin HTTP/1.1\r\nHost: internal\r\n\r\n   <-- Origin parses as Request #2!
+  GET /admin HTTP/1.1\r\nHost: internal\r\n\r\n   ◄── Origin stops at CL=0; parses remainder as Req #2!
+                                                       (or prepends it to Victim's next request)
 ```
 
-Three downgrade vectors dominate PortSwigger's HTTP/2 labs:
+Across PortSwigger's HTTP/2 labs and real reverse-proxy CVEs, five downgrade vectors show up repeatedly:
 
-- **`H2.CL`:** The edge proxy forwards a mismatched `content-length` header into HTTP/1.1 without verifying it equals the `DATA` frame byte count.
-- **`H2.TE`:** The edge proxy allows `transfer-encoding: chunked` inside HTTP/2 headers, causing the HTTP/1.1 backend to parse chunk sizes while the edge reads `DATA` frames.
-- **HTTP/2 CRLF injection:** Because HTTP/2 header names and values are length-prefixed binary strings, raw `\r\n` bytes inside a header value are valid syntax at the framing layer unless explicitly rejected; when serialized to HTTP/1.1, they inject arbitrary headers or split the request line.
+- **`H2.CL` Desync:** The edge proxy streams `DATA` frames up to `END_STREAM`, yet forwards a client-supplied `content-length: 0` header verbatim into HTTP/1.1. The origin stops reading after 0 body bytes and treats the remaining `DATA` bytes as the start of Request #2 (request smuggling) or waits for more bytes while poisoning the next user's response (response queue poisoning).
+- **`H2.TE` Desync & `TE: trailers` Nuance:** RFC 9113 §8.2.2 forbids `Transfer-Encoding` outright and allows `te` **only** when its exact value is `trailers` (required by gRPC). If a proxy fails to reject `transfer-encoding: chunked`—or drops case/whitespace edge cases before serializing—the HTTP/1.1 backend obeys chunked framing, halts at `0\r\n\r\n`, and parses anything after the terminating chunk as a fresh request.
+- **HTTP/2 CRLF & Request-Line Injection:** Because HPACK header values and pseudo-headers (`:method`, `:path`, `:authority`) are binary-framed, failing to reject `\r`, `\n`, `\x00`, or spaces inside `:method`/`:path` lets an attacker inject raw HTTP/1.1 headers—or an entire second request line—during text serialization.
+- **`Host` vs. `:authority` Mismatches:** Sending conflicting `:authority` and `Host` headers can route the edge proxy to one virtual host (or cache key) while the HTTP/1.1 backend reads the other header, enabling cache poisoning and routing bypasses without even smuggling a second request.
+- **Request Tunneling via `HEAD` or `CONNECT`:** Even when pooled backend connections are not shared across users, a translating proxy that misreads `Content-Length` on a bodyless `HEAD` response (or allows `CONNECT` / upgrade tunneling without strict isolation) can desynchronize responses inside a single client connection—leaking internal response headers or poisoning web caches.
 
 ---
 
-## Hardening the Reverse Proxy & Upstream Transport
+## Eliminating Downgrades: End-to-End HTTP/2 & Strict Edge Rules
 
-The cleanest architectural cure is **end-to-end HTTP/2** between edge proxies and origin servers, eliminating HTTP/1.1 text serialization entirely. For example, in Envoy or HAProxy, configure upstream pools to negotiate `h2` over TLS (`alpn h2`) or `h2c` within a trusted mTLS mesh, and enable strict HTTP/2 header validation:
+The cleanest structural fix is eliminating the HTTP/2-to-HTTP/1.1 translation layer altogether by running **end-to-end HTTP/2** from the edge proxy to your origin (`alpn h2` over mTLS, or `h2c` inside an authenticated service mesh). When both hops speak binary framing, there is no text stream to desynchronize.
+
+In Envoy, enable upstream HTTP/2 and strict RFC 9113 header validation simultaneously so malformed messages trigger an immediate stream reset (`RST_STREAM`) before touching an upstream socket:
 
 ```yaml
 # Envoy listener & upstream cluster snippet enforcing RFC 9113 hygiene + H2 upstream
@@ -74,13 +81,13 @@ static_resources:
             http2_protocol_options: {}
 ```
 
-When an origin server only supports HTTP/1.1 (such as legacy Nginx `proxy_pass` HTTP upstreams, which speak `1.0`/`1.1`), the translating proxy **must** act as a strict RFC 9113 firewall before serializing any byte to the backend socket.
+Notice three settings working together: `allow_connect: false` closes off HTTP/2 `CONNECT` tunneling unless explicitly required; `headers_with_underscores_action: REJECT_REQUEST` blocks underscore/hyphen normalization differentials; and `stream_error_on_invalid_http_message: true` guarantees malformed HTTP/2 streams fail closed with `RST_STREAM` instead of silently stripping or normalizing ambiguous headers across multi-tier proxy chains.
 
 ---
 
-## Reference HTTP/2-to-HTTP/1.1 Header Validator
+## Reference HTTP/2-to-HTTP/1.1 Translator Firewall
 
-If you maintain a custom gateway or API proxy in Go/Python/Rust, enforce these checks on every incoming HTTP/2 request before forwarding over HTTP/1.1:
+When an upstream dependency forces you to downgrade to HTTP/1.1 (for example, legacy Nginx `proxy_pass` HTTP upstreams, which default to HTTP/1.0/1.1, or older application servers behind a custom Go/Python/Rust gateway), the translating proxy **must** validate RFC 9113 rules before serializing a single byte to the backend socket:
 
 ```python
 FORBIDDEN_H2_HEADERS = frozenset({
@@ -92,11 +99,20 @@ FORBIDDEN_H2_HEADERS = frozenset({
     "te",  # only "trailers" is legal per RFC 9113 §8.2.2
 })
 
-def validate_h2_before_downgrade(headers: list[tuple[str, str]], body_bytes: bytes) -> None:
+def validate_h2_before_downgrade(
+    pseudo_headers: dict[str, str],
+    headers: list[tuple[str, str]],
+    body_bytes: bytes,
+) -> None:
+    # Check pseudo-headers (:method, :path, :authority) for whitespace or CRLF
+    for pname, pval in pseudo_headers.items():
+        if any(ch in pval for ch in ("\r", "\n", "\x00")) or (pname in (":method", ":path") and " " in pval):
+            raise ValueError(f"Unsafe pseudo-header {pname}: {pval!r}")
+
     cl_values: list[str] = []
+    host_values: list[str] = []
 
     for raw_name, raw_val in headers:
-        # Reject CRLF, NUL, and uppercase header names
         if any(ch in raw_name for ch in ("\r", "\n", "\x00")) or raw_name != raw_name.lower():
             raise ValueError(f"Malformed HTTP/2 header name: {raw_name!r}")
         if any(ch in raw_val for ch in ("\r", "\n", "\x00")):
@@ -105,9 +121,14 @@ def validate_h2_before_downgrade(headers: list[tuple[str, str]], body_bytes: byt
         if raw_name in FORBIDDEN_H2_HEADERS:
             if not (raw_name == "te" and raw_val.strip().lower() == "trailers"):
                 raise ValueError(f"Forbidden connection-specific header: {raw_name}")
-
-        if raw_name == "content-length":
+        elif raw_name == "content-length":
             cl_values.append(raw_val.strip())
+        elif raw_name == "host":
+            host_values.append(raw_val.strip())
+
+    if host_values and ":authority" in pseudo_headers:
+        if len(set(host_values)) > 1 or host_values[0].lower() != pseudo_headers[":authority"].lower():
+            raise ValueError("Mismatched :authority and Host headers")
 
     if cl_values:
         if len(set(cl_values)) > 1 or not cl_values[0].isdigit():
@@ -118,19 +139,24 @@ def validate_h2_before_downgrade(headers: list[tuple[str, str]], body_bytes: byt
             )
 ```
 
+Notice the `:authority` vs. `Host` consistency check and the space check inside `:method` / `:path`. When buffering small/medium payloads during downgrade, an even safer pattern is stripping the incoming `Content-Length` and re-computing `Content-Length: len(body_bytes)` directly from the reassembled `DATA` buffer, while stripping `te: trailers` before serializing to an HTTP/1.1 origin that does not speak gRPC.
+
 ---
 
-## Lab Verification Against `H2.CL` / `H2.TE` Regressions
+## Testing Downgrade Defenses with `curl`, `openssl`, & `tshark`
 
-Verify your proxy edge in staging using `curl --http2` (or `h2spec`) to confirm forbidden headers and mismatched lengths fail closed with `400` or `RST_STREAM` instead of reaching the origin:
+Verify two things in staging: first, confirm whether your edge-to-origin link actually negotiates `h2` via ALPN; second, send explicit `H2.CL` and `H2.TE` probes to verify the edge fails closed with `400` or `RST_STREAM`:
 
 ```bash
-# 1. Verify Transfer-Encoding is rejected at the HTTP/2 edge
+# 1. Confirm whether the upstream origin negotiates HTTP/2 via ALPN
+openssl s_client -connect origin.internal:443 -alpn h2 </dev/null 2>/dev/null | grep -i "ALPN protocol"
+
+# 2. Verify Transfer-Encoding is rejected at the HTTP/2 edge
 curl -sk --http2 -i -X POST https://staging.example.internal/health \
   -H "Transfer-Encoding: chunked" \
-  --data "0\r\n\r\n"
+  --data $'0\r\n\r\n'
 
-# 2. Verify mismatched Content-Length is rejected rather than downgraded
+# 3. Verify mismatched Content-Length is rejected rather than downgraded
 curl -sk --http2 -i -X POST https://staging.example.internal/health \
   -H "Content-Length: 0" \
   --data "smuggled_probe=1"
@@ -144,16 +170,15 @@ server: envoy
 stream reset: invalid HTTP/2 header (transfer-encoding forbidden)
 ```
 
-If an HTTP/1.1 backend ever encounters a framing parse error (`400 Bad Request` on malformed chunking or headers), close that upstream TCP socket immediately rather than returning it to the keep-alive pool—any leftover bytes in the socket buffer would otherwise poison the next user's request.
+Keep in mind that `curl` itself normalizes or blocks some malformed raw HTTP/2 frames (such as raw `\r\n` inside header values or duplicate `:path` pseudo-headers). For deep protocol fuzzing during proxy upgrades, run `h2spec` or Python `h2` frame tests directly against your staging ingress, and inspect decrypted staging captures with `tshark -Y "http2.headers or http2.rst_stream or http.request"` to verify whether suspicious frames are reset at the edge or leaking onto the backend HTTP/1.1 socket.
 
 ---
 
-## Defensive Checklist
+## Backend Socket Hygiene & Detection
 
-- **Prefer end-to-end HTTP/2:** Upgrade edge-to-origin links to HTTP/2 (`h2` over mTLS) so text framing boundaries disappear completely.
-- **Enforce RFC 9113 §8.2.2:** Reject `Transfer-Encoding`, `Connection`, `Upgrade`, and any `\r`/`\n`/`\x00` inside HTTP/2 header names or values.
-- **Recompute `Content-Length` on downgrade:** Never pass client `Content-Length` verbatim unless it matches the exact reassembled `DATA` payload size (or strip and re-emit from buffered body length).
-- **Never pool dirty H1.1 sockets:** Close backend connections immediately on any `400` framing error to prevent cross-user request queue poisoning and cache poisoning.
+- **Never return a dirty HTTP/1.1 connection to the pool:** Whenever an HTTP/1.1 origin returns `400 Bad Request` (or `413`/`431`) on a framing or header error, **close that upstream TCP connection immediately** (`Connection: close` / pool eviction). Any unconsumed bytes left in the socket buffer would otherwise poison the next user's request.
+- **Disable backend connection reuse if you cannot fix an intermediate downgrade:** On legacy gateways that lack strict RFC 9113 checks, disabling keep-alive pooling to HTTP/1.1 origins eliminates cross-user desync at the cost of extra TCP/TLS handshakes while you migrate to `h2` upstream.
+- **Alert on smuggling telemetry:** Watch edge logs for spikes in HTTP/2 `RST_STREAM` (`PROTOCOL_ERROR`), `400` responses containing `transfer-encoding` on HTTP/2 listeners, and anomalous `Content-Length` mismatch rejections—those signatures capture active `H2.CL`/`H2.TE` scanning in real time.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

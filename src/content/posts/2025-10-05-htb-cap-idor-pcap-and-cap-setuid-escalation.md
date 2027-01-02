@@ -11,28 +11,37 @@ tags: ["hackthebox","linux","idor","wireshark","priv-esc"]
 officialUrl: "https://profile.hackthebox.com/profile/01a2bbfa-b13a-760c-942d-f93a41c479c3"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ **Hack The Box — Cap** is one of the best beginner Linux machines because both stages mirror mistakes security engineers still catch in real production environments: an **Insecure Direct Object Reference (IDOR)** exposing internal packet captures, followed by a misconfigured **Linux file capability (`cap_setuid+ep`)** on a general-purpose Python interpreter.
+Putting a packet-capture utility behind a web dashboard looks harmless on paper, yet two shortcuts routinely turn that convenience feature into a full host compromise: indexing `.pcap` artifacts with sequential integers and granting Linux capabilities directly to a general-purpose runtime so it can invoke `tcpdump` or bind low ports. **Hack The Box — Cap** isolates both mistakes cleanly, walking from an unauthenticated **Insecure Direct Object Reference (IDOR)** on capture downloads straight into local root via **`cap_setuid+eip`** on `/usr/bin/python3.8`.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
-## Initial Recon & The Diagnostic Dashboard
+## Surface Mapping & Why Sequential Capture IDs Leak History
 
-Enumerating the target exposes three classic services: **FTP (21)**, **SSH (22)**, and a Python-backed **HTTP network monitoring dashboard (80)**. Browsing the dashboard reveals host interface telemetry (`ipconfig`, `netstat`) alongside a **Security Snapshot** button. Clicking it navigates to `/capture`, waits a few seconds while generating a live trace, and redirects to `/data/<id>` with a **Download** link pointing to `/download/<id>`.
+A port scan against the target exposes **FTP (21)**, **SSH (22)**, and a Python-backed **HTTP monitoring dashboard (80)**. Loading the web interface displays live interface counters (`ipconfig`, `netstat`) alongside a **Security Snapshot** button. Triggering a snapshot calls `/capture`, pauses briefly while a background capture runs, and redirects the browser to `/data/<id>` with a **Download** link pointing to `/download/<id>`.
 
-Two design flaws jump out immediately:
-1. The monitoring interface enforces **no authentication or session isolation**.
-2. Capture identifiers increment sequentially (`1`, `2`, `3`), raising an obvious triage question: *what was recorded at `/data/0` before our session began?*
+```text
+Browser ──GET /capture──▶ Flask App (runs capture, saves N.pcap)
+   │
+   └──GET /download/0──▶ Path lookup by raw integer ID (no session/owner check)
+                              │
+                              ▼
+                        /var/.../0.pcap ──▶ Historical admin FTP session in cleartext
+```
+
+Two authorization failures stack together here:
+1. **No session or ownership boundary:** Neither `/data/<id>` nor `/download/<id>` verifies whether a user is logged in or owns the requested snapshot.
+2. **Predictable object references:** Because captures are numbered `0`, `1`, `2`, any new session landing on `/data/1` or `/data/2` immediately knows an earlier trace exists at `/data/0`.
 
 ---
 
-## Root Cause 1: IDOR on `/data/<id>` Exposing Cleartext FTP
+## Inside `/download/0`: Parsing Cleartext FTP from the Wire
 
-Fetching `/download/0` serves an older diagnostic packet capture recorded earlier on the host. Because the Flask route resolves `.pcap` files purely by numeric path parameter without checking user identity or ownership, any unauthenticated visitor can download historical administrative traffic:
+Downloading capture `0` returns an administrative trace recorded before our session started. When a web route maps an integer parameter directly onto a filename without an ownership check, historical operational traffic becomes public data:
 
 ```bash
 $ curl -sS -o capture_0.pcap http://10.10.10.245/download/0
@@ -42,13 +51,13 @@ $ tshark -r capture_0.pcap -Y "ftp.request.command == USER || ftp.request.comman
 16  192.168.196.1  PASS  <redacted_cleartext_password>
 ```
 
-Because legacy FTP transmits usernames and passwords unencrypted over TCP port 21, inspecting `/download/0` exposes `nathan`'s credentials in cleartext. Worse, that exact password is reused on SSH (port 22), turning a passive web IDOR directly into interactive shell access.
+Legacy FTP sends control-channel commands (`USER` and `PASS`) completely unencrypted over TCP port 21—even when passive data transfers (`PASV`) are used on ephemeral ports. Pulling that single packet pair out of `capture_0.pcap` reveals `nathan`'s password, and because that same credential was reused for SSH on port 22, a passive web IDOR converts directly into an interactive shell.
 
 ---
 
-## Root Cause 2: `cap_setuid+ep` on `/usr/bin/python3.8`
+## How Linux File Capabilities (`cap_setuid+eip`) Bypass SUID Audits
 
-Inside an unprivileged shell, checking extended POSIX file capabilities (`getcap -r / 2>/dev/null`) uncovers the privilege-escalation root cause:
+Many hardening checklists stop at `find / -perm -4000 2>/dev/null` to hunt for SUID-root binaries. On modern Linux systems, that misses **POSIX file capabilities** stored in the `security.capability` extended attribute (`xattr`). Enumerating capabilities on Cap surfaces the escalation vector right away:
 
 ```bash
 $ getcap -r / 2>/dev/null
@@ -57,24 +66,35 @@ $ getcap -r / 2>/dev/null
 /usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-ptp-helper = cap_net_bind_service,cap_net_raw+ep
 ```
 
-Linux **capabilities** break traditional monolithic `root` authority into granular flags across three sets: **Effective (`e`)**, **Permitted (`p`)**, and **Inheritable (`i`)**. Granting `cap_net_bind_service` lets a service bind privileged ports (`< 1024`) without running as `root`, while `cap_net_raw` allows raw packet capture. Here, however, an administrator granted **`cap_setuid+eip`** directly to `/usr/bin/python3.8`—most likely so the dashboard could drop or switch UIDs while invoking `tcpdump`.
+Linux splits traditional `root` authority into distinct capability bits tracked across three primary sets during `execve()`: **Permitted (`p`)** (the ceiling of capabilities a process may assume), **Effective (`e`)** (capabilities currently active in kernel permission checks), and **Inheritable (`i`)** (capabilities preserved across `execve` when combined with ambient/file masks). Under Linux `capabilities(7)` transformation rules, a binary with `F(permitted)` and `F(effective)` set receives those capabilities directly into the process's permitted and effective sets on execution—even when launched by an unprivileged UID.
 
-Assigning `cap_setuid` to a general-purpose interpreter is functionally equivalent to making Python SUID-root. Any local user can call `os.setuid(0)` inside Python to elevate their process UID and spawn an interactive root shell:
+Here, someone stamped **`cap_setuid,cap_net_bind_service+eip`** onto `/usr/bin/python3.8`, almost certainly so the Python web dashboard could bind port 80 and switch UIDs around `tcpdump`. Giving `cap_setuid` to a general-purpose scripting runtime is functionally indistinguishable from making Python SUID-root: any local user can invoke the `setuid(0)` syscall in one line and pivot to `uid=0`:
 
 ```bash
 $ /usr/bin/python3.8 -c 'import os; os.setuid(0); print(f"uid={os.getuid()} euid={os.geteuid()}")'
 uid=0 euid=0
 ```
 
-During host hardening reviews, treat `cap_setuid`, `cap_dac_override`, `cap_dac_read_search`, and `cap_sys_admin` on any scripting runtime (`python*`, `perl`, `ruby`, `node`) or shell/editor utility (`vim`, `tar`, `gdb`) as **critical local privilege escalation**.
+You can also inspect active process capability masks inside a shell with `capsh --print` or `grep Cap /proc/self/status`, and decode any hex mask (`CapEff`, `CapPrm`, `CapBnd`) using `capsh --decode=<hex>`—where bit `7` (`0x80`) marks `cap_setuid` and bit `10` (`0x400`) marks `cap_net_bind_service`. Treat `cap_setuid`, `cap_setgid`, `cap_dac_override`, `cap_dac_read_search`, and `cap_sys_admin` on any interpreter (`python*`, `perl`, `ruby`, `node`) or editor/archiver (`vim`, `tar`, `gdb`) as immediate root-equivalent findings.
+
+Note also how modern Linux kernels handle low-port binding: since Linux 4.11 (`net.ipv4.ip_unprivileged_port_start`), or by terminating TLS on Nginx/Envoy, application runtimes rarely need `cap_net_bind_service` at all—removing the usual excuse for attaching capabilities to a language binary.
 
 ---
 
-## Remediation & Capability Hygiene
+## Subtle Failure Modes in Capability Hardening
 
-Hardening this architecture properly requires closing all three failure modes—authorization, cleartext protocols, and kernel capability sprawl:
+Removing `cap_setuid` alone is not enough if the replacement setup introduces quieter gaps:
 
-1. **Enforce session-bound authorization and opaque IDs on diagnostic downloads:** Never derive file paths from sequential integers (`0`, `1`, `2`). Use random UUIDs tied to an authenticated owner record in server-side state:
+- **Leaving `cap_net_raw` on Python:** Even without `cap_setuid`, `cap_net_raw+ep` on `/usr/bin/python3.8` lets *any* local user open raw `AF_PACKET` sockets and sniff credentials off loopback or production interfaces. Packet capture should stay isolated inside Wireshark's `dumpcap`, owned by a dedicated `pcap` group (`chmod 750` + `cap_net_raw,cap_net_admin=eip`).
+- **Breaking capabilities with `NoNewPrivileges=yes`:** In `systemd`, setting `NoNewPrivileges=yes` blocks file-capability elevation (`setcap`) for child processes. That is desirable for defense in depth, which is why privileged port binding should be passed via `AmbientCapabilities=` on the service unit rather than `setcap` on the global Python binary.
+
+---
+
+## Production Fixes: Opaque Tokens, Encrypted Transport & Scoped Units
+
+Closing this attack chain cleanly requires fixing authorization, transport security, and privilege boundaries together:
+
+1. **Enforce authenticated ownership and random UUIDs:** Replace sequential integers with `uuid4` identifiers bound to a server-side session owner:
 
 ```python
 import uuid
@@ -91,8 +111,8 @@ def download_capture(capture_id: uuid.UUID):
     return send_file(record.safe_path, as_attachment=True)
 ```
 
-2. **Retire cleartext FTP and credential reuse:** Disable plain FTP in favor of **SFTP** (SSH subsystem) or **FTPS**, and enforce unique per-service credentials or SSH key authentication.
-3. **Strip `cap_setuid` and isolate packet capture via systemd:** Remove all capabilities from Python (`sudo setcap -r /usr/bin/python3.8`), terminate port 80/443 behind Nginx, and delegate sniffing strictly to a dedicated `pcap` group owning `dumpcap` (`cap_net_raw,cap_net_admin=eip`). If a Python daemon truly needs low-port binding without root, scope it inside its systemd unit rather than stamping capabilities onto the global interpreter binary:
+2. **Retire cleartext FTP:** Replace port 21 FTP with **SFTP** (over SSH) or **FTPS**, and eliminate password reuse between service accounts and interactive logins.
+3. **Strip Python capabilities and scope the systemd unit:** Remove file capabilities from the shared interpreter (`sudo setcap -r /usr/bin/python3.8`), terminate TLS behind Nginx, or grant `CAP_NET_BIND_SERVICE` strictly to the dedicated service account inside systemd:
 
 ```ini
 [Service]
@@ -103,7 +123,7 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ```
 
-After stripping `cap_setuid` and applying the systemd unit, re-run `getcap -r /usr/bin/python* 2>/dev/null` and confirm zero output is returned.
+Verify remediation afterward by confirming `getcap -r /usr/bin/python* 2>/dev/null` returns nothing, and monitor `auditd` for unexpected `setuid` calls (`-a always,exit -F arch=b64 -S setuid -F a0=0 -F auid>=1000`) or `setxattr` writes targeting `security.capability`.
 
 ---
 

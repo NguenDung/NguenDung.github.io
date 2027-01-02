@@ -11,30 +11,29 @@ tags: ["portswigger","web","api-security","idor","auth-bypass"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Konbanwa — **SuiiKawaii** here! 💙✨ Automated scanners are great at catching syntax errors like SQL injection or reflected XSS, yet they almost always miss **Business Logic Flaws**. In this playbook—grounded in PortSwigger's Business Logic Vulnerabilities labs—we examine how attackers abuse valid requests to manipulate prices, quantities, integer bounds, and checkout state transitions, and how to enforce invariants cleanly on the server.
+Every field in the request is valid UTF-8, passes JSON schema validation cleanly, carries an authenticated session cookie, and triggers zero WAF signatures—yet the checkout still completes for \$0.01 on a \$1,337 order.
+
+That is why **Business Logic Flaws** stay out of reach for generic DAST scanners and signature-based WAFs. Unlike injection bugs, nothing in the syntax is malformed; the bug lives in implicit assumptions the server made about arithmetic ranges, client trustworthiness, or the exact sequence in which endpoints are supposed to be called.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
-## Architecture & Threat Model
+## Where Implicit Assumptions Break Down
 
-A business logic flaw occurs when an application processes syntactically valid input in a sequence or numeric range the developer never anticipated. Because the JSON payload or form fields pass schema validation, WAFs and regex rules let the traffic straight through.
+In e-commerce, billing, and multi-tenant SaaS workflows, business logic bugs cluster along the trust boundary between **client-editable parameters** and **authoritative server ledgers**. PortSwigger's Business Logic labs map cleanly onto six real-world failure classes:
 
-In e-commerce, fintech, and SaaS workflows, the high-risk trust boundary sits between **client-editable request fields** and **authoritative ledger or state transitions**:
-- **Client-supplied pricing or discounts:** Trusting a `price` or `discountPercent` field inside `POST /cart`.
-- **Negative or unbounded quantities:** Allowing `quantity=-5` of a cheap item to subtract funds from an expensive item in the same cart.
-- **32-bit integer wrap-around:** Adding enough units that `unit_price_cents * quantity` exceeds `INT32_MAX` (`2,147,483,647`) and wraps negative.
-- **Workflow step skipping:** Allowing a user to call `POST /checkout/confirm` without having completed `POST /checkout/payment`, or reusing a single-use coupon code across concurrent threads.
+1. **Client-Supplied Pricing, Currency, or Discounts:** Trusting a `price`, `unitCents`, `currency`, or `discountPercent` field inside `POST /cart` instead of resolving prices exclusively from server-side catalog rows. Mixing currencies without normalizing exchange rates on the server creates similar arbitrage when store credit in one currency offsets purchases priced in another.
+2. **Negative Quantities & Balance Offsets:** Allowing `quantity=-20` on an inexpensive item (`\$10`) to subtract `\$200` from the subtotal of a `\$1,337` item in the same cart, or passing negative transfer amounts (`amount=-500`) to reverse the direction of a wallet transfer.
+3. **Integer Wrap-Around & Floating-Point Rounding Drift:** Multiplying `unit_price_cents * quantity` in a signed 32-bit integer (`INT32_MAX = 2,147,483,647`) until the total wraps negative, or using IEEE-754 floats for money (`0.1 + 0.2`) so `int()` / sub-cent truncation lets thousands of \$0.004 micro-transfers round platform fees down to zero.
+4. **Workflow Step Skipping & Client-Controlled Flags:** Calling `POST /checkout/confirm` directly without passing `POST /checkout/payment`, forging a client parameter like `orderConfirmed=true`, or mutating the cart *after* payment authorization has already signed off on a lower amount.
+5. **Email/String Truncation & Parser Differentials:** Checking an email suffix like `@corp.example` *before* writing into a fixed-width `VARCHAR(255)` database column that silently truncates `attacker...@evil.example@corp.example` right at the domain boundary, or validating a password-reset token for user A while applying the email update to user B's session.
+6. **Concurrency TOCTOU & Idempotency Gaps:** Racing single-use promo codes, gift cards, or loyalty redemptions across parallel HTTP/2 requests (the classic single-packet race) before the database commits the "redeemed" flag, or replaying a webhook / confirmation endpoint that lacks an idempotency key.
 
----
-
-## Failure Modes in Request Flows
-
-Consider a cart endpoint where a shopper adds a \$1,337 jacket (`productId=1&quantity=1`) and then submits a negative quantity for an inexpensive item (`productId=2&quantity=-20`) to drag the order subtotal below their available store credit:
+Consider how trivial a negative-quantity offset looks on the wire:
 
 ```http
 POST /cart HTTP/1.1
@@ -52,13 +51,25 @@ Content-Type: application/json
 {"cartTotalCents": 13700, "items": [{"id": 1, "qty": 1}, {"id": 2, "qty": -20}]}
 ```
 
-If the server computes `total += unit_price * quantity` blindly—or reads `price` directly from the body—it silently validates a corrupted ledger state and lets the checkout succeed for a fraction of the real cost.
+If the backend computes `total += unit_price * quantity` without validating domain invariants—or worse, trusts `price` from the form body—the checkout passes the "non-negative order total" check at the very end even though line item #2 is nonsensical. Even adding an `if total < 0: raise` guard at checkout is not enough if an attacker can combine negative line items with positive ones to craft an arbitrarily small positive total like `\$0.01`.
 
 ---
 
-## Concrete Reference Implementation
+## Enforcing Invariants with an Atomic State Machine
 
-To eliminate price tampering, negative-quantity offsets, integer overflow, and step skipping together, combine **server-authoritative catalog lookups**, **strict domain bounds**, and an **explicit atomic state machine**:
+Fixing one endpoint check at a time turns into whack-a-mole. Instead, treat orders, password resets, and entitlements as **server-owned state machines** paired with integer-cent arithmetic, unique idempotency keys, and atomic database compare-and-swap (CAS) transitions:
+
+```text
+  [DRAFT] ──(1) Freeze cart snapshot + price sum──► [PAYMENT_AUTHORIZED]
+     ▲                                                       │
+     │ (cart mutation invalidates                            │ (2) Atomic CAS:
+     │  prior authorization!)                                │     UPDATE orders SET state='CONFIRMED'
+     └───────────────────────────────────────────────────────┘     WHERE id=? AND state='PAYMENT_AUTHORIZED'
+```
+
+Notice the backward arrow in that flow: if a user modifies items or applies a coupon *after* `PAYMENT_AUTHORIZED`, the order must either reject the mutation or reset back to `DRAFT` and void the stale authorization—otherwise an attacker authorizes a \$10 cart, adds a \$1,000 item, and calls `/confirm`. Similarly, bind multi-step account actions (like MFA enrollment or email verification) directly to the `(user_id, target_value, nonce)` tuple stored server-side so a user cannot verify address A and swap in address B right before confirmation.
+
+Here is a concrete Python implementation enforcing strict type/bounds checks, catalog lookups, and atomic state transitions (including single-use coupon redemption):
 
 ```python
 from enum import StrEnum
@@ -89,9 +100,17 @@ def add_line_item(catalog_prices_cents: dict[str, int], item_id: str, qty: int) 
         raise OverflowError("Line total out of permitted bounds")
     return line_total
 
+def redeem_coupon_once(db, coupon_code: str, order_id: str) -> None:
+    # Atomic single-use claim prevents concurrent HTTP/2 race exploitation
+    cur = db.execute(
+        "UPDATE coupons SET redeemed_order_id = ? WHERE code = ? AND redeemed_order_id IS NULL",
+        (order_id, coupon_code),
+    )
+    if cur.rowcount != 1:
+        raise PermissionError("Coupon already redeemed or invalid")
+
 def advance_order(db, order_id: str, expected_current: OrderState) -> OrderState:
     next_state = ALLOWED_TRANSITIONS[expected_current]
-    # Atomic compare-and-swap prevents race conditions & skipped workflow steps
     cur = db.execute(
         "UPDATE orders SET state = ? WHERE id = ? AND state = ?",
         (next_state.value, order_id, expected_current.value),
@@ -101,13 +120,20 @@ def advance_order(db, order_id: str, expected_current: OrderState) -> OrderState
     return next_state
 ```
 
-Notice two subtle safeguards in this reference code: `isinstance(qty, bool)` is explicitly rejected because `bool` subclasses `int` in Python (`True == 1`), and the SQL `UPDATE ... WHERE id = ? AND state = ?` executes an atomic compare-and-swap—defeating both out-of-order step skipping and TOCTOU race conditions when parallel requests replay confirmation.
+Two easy-to-miss details appear in `add_line_item` and `redeem_coupon_once`. First, `isinstance(qty, bool)` is explicitly rejected because `bool` subclasses `int` in Python (`True == 1` and `False == 0`). Second, both `redeem_coupon_once` and `advance_order` push concurrency control into a single atomic `UPDATE ... WHERE` statement instead of doing `SELECT` followed by `UPDATE` in application memory—eliminating the TOCTOU window that parallel requests exploit. On databases with unique constraints, pair this with an `idempotency_key` column (`UNIQUE`) on payment/ledger tables so retries or replayed callbacks fail safely without double-crediting.
 
 ---
 
-## Verification & Telemetry
+## Code Auditing, Negative Tests & Race Verification
 
-Unit tests in CI should actively exercise edge-case abuse vectors alongside normal happy paths:
+During source reviews, search for places where request bodies supply monetary fields, floating-point rounding creeps into billing math, or state updates skip preconditions:
+
+```bash
+# Audit billing/cart handlers for client price fields, float arithmetic, or unguarded state transitions
+rg -n "(unit_?price|discount|total_?amount|float\(|round\(|SET\s+state\s*=)" src/
+```
+
+Lock those invariants into CI with adversarial unit tests and a quick concurrency check:
 
 ```python
 import pytest
@@ -117,20 +143,41 @@ def test_rejects_negative_and_overflow_quantities():
     with pytest.raises(ValueError):
         add_line_item(catalog, "jacket", -1)
     with pytest.raises(ValueError):
+        add_line_item(catalog, "jacket", True)  # bool subclass trap
+    with pytest.raises(ValueError):
         add_line_item(catalog, "jacket", 10_000)
     assert add_line_item(catalog, "jacket", 2) == 267_400
 ```
 
-In production telemetry, emit structured audit logs whenever a client submits negative quantities, tampered prices, or invalid `OrderState` transitions so detection engineering can alert on automated parameter-fuzzing attempts.
+To verify single-use coupon or gift-card endpoints against race conditions locally, fire a tight concurrent burst with `python3` (`ThreadPoolExecutor` + `threading.Barrier` so threads hit the socket simultaneously) and assert that at most **one** thread gets `200 OK`:
+
+```python
+import threading, requests
+from concurrent.futures import ThreadPoolExecutor
+
+barrier = threading.Barrier(10)
+def hit(_):
+    barrier.wait()
+    return requests.post(
+        "https://staging.example.test/cart/coupon",
+        json={"code": "WELCOME20"},
+        cookies={"session": "staging-token"},
+        timeout=5,
+    ).status_code
+
+with ThreadPoolExecutor(max_workers=10) as pool:
+    codes = list(pool.map(hit, range(10)))
+assert codes.count(200) <= 1, f"Race condition allowed {codes.count(200)} redemptions!"
+```
 
 ---
 
-## Production Checklist
+## Production Hardening & Detection Telemetry
 
-- [ ] Recompute every price, tax, shipping fee, and coupon discount exclusively from server-side catalog records.
-- [ ] Enforce strict inclusive min/max bounds (`1 <= qty <= MAX_QTY`) and guard against signed 32-bit overflow.
-- [ ] Persist multi-step workflow states server-side and enforce transitions with atomic `WHERE state = <expected>` updates.
-- [ ] Write automated negative tests for negative amounts, zero totals, coupon stacking, and out-of-sequence endpoints.
+- **Represent currency in exact integer minor units (cents):** Never use binary floating-point types for balances, discounts, or fees, and enforce explicit upper bounds well below `INT32_MAX` (using 64-bit integers in both application code and SQL schemas).
+- **Snapshot pricing at authorization time:** Bind payment intents to an immutable hash or versioned snapshot of line items, shipping, taxes, and discounts so post-authorization cart edits fail closed.
+- **Reject unexpected client fields strictly:** Configure Pydantic (`extra="forbid"`), Zod (`.strict()`), or OpenAPI schema validation so unrecognized fields like `price` or `role` return `400` rather than being silently bound or logged as noise.
+- **Instrument invariant violations for SIEM alerting:** Emit structured security logs (`event=logic_invariant_violation`, `user_id`, `endpoint`, `submitted_qty`, `expected_state`, `actual_state`) whenever CAS transitions report `rowcount == 0`, negative quantities arrive, or a single account triggers rapid promo-code retries—spikes in these events reliably catch manual tampering and automated logic fuzzing early.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

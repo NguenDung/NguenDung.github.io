@@ -11,26 +11,39 @@ tags: ["tryhackme", "web", "sql-injection", "priv-esc"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In **TryHackMe — Daily Bugle**, a single unpatched Joomla! instance chains cleanly into full system compromise because of two classic operational oversights: delaying CMS security updates and handing a non-root user passwordless `sudo` access to `yum`. Let's unpack both layers from root cause to remediation.
+CMS patches often stall for mundane reasons: an editorial team freezes Joomla! on `3.7.0` because custom plugins look fragile, and nobody schedules the maintenance window. In **TryHackMe — Daily Bugle**, that freeze leaves a single unparameterized `ORDER BY` parameter exposed on a public route—and once the admin hash cracks and turns out to match a local SSH password, an old `NOPASSWD: /usr/bin/yum` shortcut in `/etc/sudoers` finishes the job to `root`.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
-## Engagement Context: Joomla! 3.7.0 to Root
+## Mapping the Attack Chain: Web Foothold to Root
 
-Daily Bugle models a realistic news-portal deployment running **Joomla! 3.7.0** on Apache/PHP with a local MySQL/MariaDB backend. Even without exposed admin credentials at the start, an unauthenticated vulnerability in Joomla's core `com_fields` component (**CVE-2017-8917**) leaks the administrator's bcrypt hash from `#__users`. From there, password reuse on SSH and an overly permissive `/etc/sudoers` rule for `/usr/bin/yum` turn a web foothold into `root`.
+Daily Bugle models a realistic Apache/PHP + MariaDB portal where three separate operational gaps interlock into one clean compromise chain:
 
-Each stage reinforces the same lesson: perimeter CVEs, credential hygiene, and host privilege boundaries are linked links in a single chain.
+```text
+[Public HTTP: option=com_fields&view=fields&layout=modal]
+        |  list[fullordering] SQLi (CVE-2017-8917)
+        v
+[MariaDB #__users bcrypt hash + configuration.php secrets]
+        |  Offline crack + password reuse on SSH (jjameson)
+        v
+[Unprivileged Shell -> sudo -l]
+        |  (ALL) NOPASSWD: /usr/bin/yum
+        v
+[RPM %post scriptlet / custom yum plugin -> root]
+```
+
+Breaking any one link—patching `3.7.0`, separating CMS and OS passwords, or removing interactive package-manager `sudo`—stops the full escalation path.
 
 ---
 
-## Safe Lab Fingerprinting & Credential Reuse Audit
+## Quietly Auditing Joomla! Versions and Credential Hygiene
 
-In authorized assessments and patch audits, you do not need noisy scanners to confirm whether a Joomla! deployment is running a vulnerable release. Joomla often leaves version metadata in `administrator/manifests/files/joomla.xml` or `language/en-GB/en-GB.xml`:
+During an authorized patch audit, you rarely need noisy vulnerability scanners to identify an out-of-date Joomla! core. Default installations serve static manifest files under `administrator/manifests/files/joomla.xml` and `language/en-GB/en-GB.xml` directly over HTTP:
 
 ```bash
 $ curl -sS http://10.10.x.x/administrator/manifests/files/joomla.xml | grep -E "<version>|<creationDate>"
@@ -38,21 +51,25 @@ $ curl -sS http://10.10.x.x/administrator/manifests/files/joomla.xml | grep -E "
     <creationDate>April 2017</creationDate>
 ```
 
-Seeing `3.7.0` immediately flags **CVE-2017-8917**, which shipped in May 2017's 3.7.1 security release. Equally important during post-incident review: never allow CMS database credentials in `configuration.php` (`public $password`) or portal admin passwords to overlap with local OS user passwords (`jjameson`), because read-only SQLi or config disclosure turns web compromise into SSH access.
+Seeing `3.7.0` flags **CVE-2017-8917**, patched in the May 2017 `3.7.1` release. Removing or restricting `joomla.xml` reduces passive reconnaissance noise, though it never substitutes for patching.
+
+Equally critical on the post-incident checklist is checking credential separation. Joomla stores database credentials in `configuration.php` (`public $user`, `public $password`) and user hashes in `#__users` (using PHP's `$2y$` bcrypt format). If an admin reuses their portal password for a local Linux shell account (`jjameson`), or picks a weak dictionary password that cracks quickly offline even under bcrypt cost `10`, a database read-only SQL injection immediately becomes SSH access. Even worse, if `configuration.php` is accidentally exposed via an archive backup like `configuration.php.bak` or an LFI primitive, reusing that MySQL password across SSH or SFTP lets an attacker skip hash cracking altogether.
 
 ---
 
-## Root Cause: CVE-2017-8917 (com_fields SQLi)
+## Why Prepared Statements Don't Save `ORDER BY` (CVE-2017-8917)
 
-Why was Joomla! 3.7.0 vulnerable on a public route (`option=com_fields&view=fields&layout=modal`)? The `FieldsModelFields` list model accepted `list[fullordering]` directly from user input without checking whether the column and direction matched an allowlist before interpolating into `ORDER BY`:
+Why did a modern PHP framework like Joomla! `3.7.0` still ship an unauthenticated SQL injection in `com_fields`? The bug sits in `FieldsModelFields` (`administrator/components/com_fields/models/fields.php`), where Joomla's MVC `JModelList::getListQuery()` mechanism accepted `list[fullordering]` on the public modal route (`option=com_fields&view=fields&layout=modal`) and interpolated it straight into `$query->order()` without validating the column name against `$this->filter_fields`.
+
+Prepared statements (`?` placeholders) cannot parameterize SQL identifiers such as column names, table names, or `ASC`/`DESC` keywords. In MySQL/MariaDB, a bound parameter in `ORDER BY ?` is treated as a constant string literal—sorting every row by the same constant value instead of a column. Because developers *must* assemble `ORDER BY` clauses dynamically, skipping an explicit column allowlist opens direct SQL injection:
 
 ```php
-// Vulnerable pattern (conceptual equivalent of pre-3.7.1 behavior):
-// User-controlled ordering string passed into query->order() without allowlisting
+// Vulnerable pattern (pre-3.7.1 behavior):
+// User-controlled list[fullordering] passed directly into ORDER BY
 $fullOrdering = $app->input->get('list', [], 'array')['fullordering'] ?? 'a.id ASC';
 $query->order($fullOrdering);
 
-// Hardened pattern (Joomla 3.7.1+): validate against filter_fields allowlist
+// Hardened pattern (Joomla 3.7.1+): strict allowlist + direction normalization
 $allowedCols = ['a.id', 'a.title', 'a.ordering', 'a.state'];
 [$col, $dir] = array_pad(explode(' ', trim($fullOrdering), 2), 2, 'ASC');
 
@@ -63,13 +80,13 @@ $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
 $query->order($db->quoteName($col) . ' ' . $dir);
 ```
 
-Prepared statements (`?` placeholders) cannot parameterize SQL identifiers like `ORDER BY` columns or sort directions. When frameworks skip strict allowlist validation on sort parameters, attackers inject SQL subqueries inside `ORDER BY` (commonly surfaced via error-based `EXTRACTVALUE` / `UPDATEXML` behavior in MySQL), allowing unauthenticated reads of `#__users` password hashes and active `#__session` rows.
+When `list[fullordering]` goes unvalidated, an attacker injects an error-based expression inside `ORDER BY`—such as MySQL's `EXTRACTVALUE(1, CONCAT(0x7e, (SELECT ...)))` or `UPDATEXML()`. Because MariaDB/MySQL evaluates that `ORDER BY` expression on the first matching row to compute a sort key, the XML function fails with an `XPATH syntax error` containing the query result directly inside the HTTP `500` response (especially whenever Joomla! error reporting or debug mode is left enabled). Even when error display is suppressed, an attacker can switch to boolean or time-based `IF(..., SLEEP(5), 0)` payloads inside `ORDER BY` to extract rows byte-by-byte. Note two practical nuances in the fix: `EXTRACTVALUE()` truncates output at `32` characters, so extracting a full 60-character `$2y$10$...` bcrypt hash requires `SUBSTRING()` chunking across sequential requests; and the `true` third argument in `in_array($col, $allowedCols, true)` enforces strict type comparison so PHP type-juggling cannot slip unexpected values past the allowlist.
 
 ---
 
-## Why Passwordless yum in sudoers Means Full Root
+## Why Restricting `yum` or `dnf` Flags in `sudoers` Usually Fails
 
-Once inside the host as a regular user, running `sudo -l` reveals the second fatal misconfiguration:
+After pivoting to SSH, `sudo -l` exposes the host's second fatal misconfiguration:
 
 ```bash
 $ sudo -l
@@ -81,31 +98,38 @@ User jjameson may run the following commands on dailybugle:
     (ALL) NOPASSWD: /usr/bin/yum
 ```
 
-Granting `sudo` to a package manager like `yum`, `dnf`, `apt`, or `rpm` is functionally equivalent to granting `(ALL) NOPASSWD: ALL`. `yum` executes RPM `%pre`/`%post` scriptlets as `root` when installing a local `.rpm` package, and it also supports loading custom Python plugins via `--setopt=pluginpath=...` or custom `yum.conf` files (`-c`). No wrapper script or flag restriction around interactive `yum` is safe unless package signing (`gpgcheck=1` + `localpkg_gpgcheck=1`) and configuration paths are completely locked down—and even then, operators should never have interactive `sudo yum`.
+Handing a non-root user `sudo` access to `yum`, `dnf`, `apt`, or `rpm` is functionally identical to granting `(ALL) NOPASSWD: ALL`. Under the hood, two distinct mechanisms hand over `root`:
+
+1. **RPM Scriptlets (`%pre` / `%post`):** Installing a local `.rpm` package (`yum localinstall` or `yum install /tmp/pkg.rpm`) runs embedded shell scriptlets inside that package as `root`.
+2. **Custom Configs & Python Plugins:** Even if an admin sets `localpkg_gpgcheck=1` in `/etc/yum.conf`, `yum -c /tmp/evil.conf` overrides the main config file, and `--setopt=pluginpath=/tmp/plugins` makes `yum` import arbitrary Python modules directly inside the privileged `root` process.
+
+Teams sometimes try to salvage this with wildcard rules like `NOPASSWD: /usr/bin/yum update *` or `Defaults!YUM NOEXEC`. Both fail: wildcard arguments still allow `--setopt=pluginpath=...` or local `.rpm` paths, and `NOEXEC` (which uses `LD_PRELOAD` to intercept `execve()` in child processes) does not stop `yum` from importing and executing malicious Python code inside its own interpreter. Furthermore, `sudo -l` merges `/etc/sudoers` with every drop-in under `/etc/sudoers.d/*` in order—so a forgotten legacy file under `/etc/sudoers.d/` using last-match-wins semantics can silently re-grant `NOPASSWD` even after `/etc/sudoers` looks clean.
 
 ---
 
-## Remediation & Patch Verification
+## Production Hardening & Detection Signals
 
-To break this entire attack path cleanly in production:
+Eliminate the entire chain across application, identity, and host layers:
 
 ```bash
 # 1. Remove interactive yum from sudoers and validate syntax
 sudo visudo -c -f /etc/sudoers
 
-# 2. Enforce GPG verification on all packages, including local RPMs
+# 2. Enforce GPG signature checks on both repo and local RPMs
 grep -E "^(gpgcheck|localpkg_gpgcheck)=" /etc/yum.conf
 # Expected:
 # gpgcheck=1
 # localpkg_gpgcheck=1
 
-# 3. Replace ad-hoc sudo patching with unattended security updates
+# 3. Replace manual sudo patching with unattended security updates
 sudo systemctl enable --now yum-cron
 ```
 
-- **Patch CMS core & plugins aggressively:** Subscribe to Joomla! Security Announcements, restrict `/administrator/` by VPN or IP allowlist, and remove `joomla.xml` version exposure if not needed.
-- **Eliminate credential reuse:** Use a dedicated, least-privilege MySQL user for `configuration.php` and enforce key-only SSH (`PasswordAuthentication no`).
-- **Audit `sudoers` regularly:** Treat any package manager, editor, or interpreter (`yum`, `apt`, `vim`, `python3`) with `NOPASSWD` as a critical root escalation finding.
+- **Patch and lock down the CMS:** Keep Joomla! core and third-party extensions current, disable verbose PHP/Joomla error output in production (`public $error_reporting = 'none';` in `configuration.php`) so SQL exceptions never echo raw XPATH strings, restrict `/administrator/` access via VPN or IP allowlist, and grant the `configuration.php` MariaDB user privileges solely on the CMS database rather than `GRANT ALL ON *.*`.
+- **Harden SSH and `sudoers`:** Enforce `PasswordAuthentication no` in `/etc/ssh/sshd_config`, verify every drop-in file across `/etc/sudoers` and `/etc/sudoers.d/*` for package managers, editors, or interpreters (`yum`, `dnf`, `apt`, `vim`, `python3`), and enable `Defaults use_pty` plus `Defaults log_output` for remaining administrative commands. Prefer centralized configuration management (Ansible or Puppet) over interactive `sudo` sessions on web servers.
+- **Watch web and host telemetry:** Alert on Apache/Nginx bursts targeting `option=com_fields&view=fields&layout=modal` with `list[fullordering]=` SQL syntax (`EXTRACTVALUE`, `UPDATEXML`, `SLEEP`) or `HTTP 500` error spikes (`XPATH syntax error`), paired with `auditd` `execve` rules watching `yum` or `rpm` spawning `/bin/sh` or reading configuration files from `/tmp` or `/dev/shm`.
+
+---
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

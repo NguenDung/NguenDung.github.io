@@ -10,23 +10,36 @@ difficulty: "Beginner"
 tags: ["ctf-labs", "web", "http", "recon", "cookies-sessions"]
 officialUrl: "https://ctftime.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! Browsers are terrible tools for first-pass web reconnaissance: they silently follow `302` redirects, cache `301` routes, collapse `../` path segments before sending bytes on the wire, and hide raw headers behind DevTools tabs. **`curl`** shows you the exact HTTP conversation bit-for-bit straight from your terminal.
+A browser looks helpful during web testing until you notice everything it silently rewrites behind your back: it collapses `/app/../admin` before a single byte hits the wire, caches `301` routes across refreshes, enforces HSTS upgrades, and chases `302` redirects so fast you never see the response body that preceded the jump. **`curl`** eliminates those client-side assumptions so you observe the exact HTTP request and response byte-for-byte.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
-## Wire Inspection & Redirect Traps
+## Wire Inspection and Why -L Hides Bugs
 
-Knowing the subtle difference between `-i`, `-I`, and `-v` prevents missed clues:
+Start by separating `curl`'s three inspection flags so you never misread an endpoint:
 - `-i`: Sends `GET` and prints response headers **plus** the response body without following redirects.
-- `-I`: Sends a `HEAD` request (servers may reject `HEAD` with `405` or return different headers than `GET`).
-- `-v`: Prints TLS negotiation, outbound request headers (`>`), and inbound response headers (`<`).
+- `-I`: Sends a `HEAD` request. Be careful here—some web frameworks skip authentication middleware on `HEAD`, reject it with `405 Method Not Allowed`, or omit dynamic headers that `GET` sets.
+- `-v`: Prints TCP connection details, TLS handshake and ALPN negotiation (`h2` vs `http/1.1`), outbound request headers (`>`), and inbound response headers (`<`).
 
-Omit `-L` during initial recon! Many web challenges and misconfigured admin panels check authentication, issue a `Location: /login` redirect, and **forget to `exit()`**—leaving sensitive HTML or tokens inside the `302` response body that a browser immediately discards.
+Omit `-L` (`--location`) on your first pass against any route:
+
+```text
+Browser / curl -L:
+  GET /admin ──▶ 302 Found (Location: /login + leaked HTML body!)
+                     │ (immediately discarded)
+                     ▼
+  GET /login ──▶ 200 OK (clean login form)
+
+curl -i (no -L):
+  GET /admin ──▶ 302 Found + Location: /login + full leaked HTML body visible
+```
+
+A classic backend bug occurs when an auth check calls `res.redirect('/login')` without an immediate `return`: the server emits a `302` status and `Location` header, then falls through and renders the privileged HTML or JSON inside the `302` body anyway.
 
 ```bash
 # Inspect status, headers, and body of a 302 redirect without following it
@@ -45,28 +58,30 @@ curl -i http://web.lab.local:8080/admin
 
 ---
 
-## Virtual Hosts, Raw Paths & Custom Verbs
+## Virtual Hosts, SNI Pinning, and Path Normalization
 
-Modern web apps sit behind reverse proxies like Nginx or Traefik that route traffic based on the `Host` header. Instead of editing `/etc/hosts`, use `--resolve` so TLS SNI and `Host` routing work cleanly against any lab IP. Similarly, when auditing path normalization quirks between proxies and backends, pass `--path-as-is` so `curl` does not collapse `..` segments locally.
+Reverse proxies like Nginx, Envoy, and Traefik inspect two separate host identifiers: the **TLS SNI** hostname sent in clear during the handshake and the **HTTP `Host:`** header inside the encrypted stream. Over HTTPS, running `curl -H "Host: admin.lab.internal" https://127.0.0.1:8443/` often fails because SNI either stays empty or mismatches the `Host` header, triggering a `421 Misdirected Request` or wrong certificate. Use `--resolve` so DNS pins locally inside `curl` while SNI, TLS certificate SAN validation, and `Host` all align without touching `/etc/hosts`.
+
+Similarly, reverse proxies and application servers (Nginx + Tomcat/Spring, or Apache + Gunicorn) frequently disagree on dot-segment and semicolon normalization (`..;` or `/%2e%2e/`). Pass `--path-as-is` whenever testing routing boundaries so `curl` stops collapsing `..` locally before sending the request. Notice one subtle `curl` trap with custom verbs and redirects: combining `-X POST` with `-L` forces *every* hop in a redirect chain to replay `POST` instead of downgrading `302`/`303` to `GET`. Leave `-X` off when `-d` or `--json` already implies `POST`, and prefer `--http1.1` when probing raw HTTP/1.1 header smuggling or non-standard casing that HTTP/2 (`h2`) automatically lowercases or rejects.
 
 ```bash
-# Test virtual-host routing & SNI without modifying /etc/hosts
+# Pin virtual-host routing & SNI cleanly without modifying /etc/hosts
 curl -isk --resolve admin.lab.internal:8443:127.0.0.1 https://admin.lab.internal:8443/
 
-# Preserve exact traversal/dot-segment paths on the wire
-curl -i --path-as-is "http://web.lab.local:8080/static/..;/metrics"
+# Preserve exact traversal/dot-segment paths on the wire over HTTP/1.1
+curl -i --http1.1 --path-as-is "http://web.lab.local:8080/static/..;/metrics"
 
 # Probe allowed HTTP methods (OPTIONS / PUT / TRACE)
 curl -i -X OPTIONS http://web.lab.local:8080/api/v1/items
 ```
 
-*(Only pass `-k` / `--insecure` for ephemeral self-signed lab certificates; never disable TLS verification in production scripts.)*
+*(Restrict `-k` / `--insecure` to ephemeral self-signed lab targets; leaving TLS verification disabled in automation masks MITM and misconfigured trust chains.)*
 
 ---
 
-## Stateful Sessions, JSON APIs & Timing Telemetry
+## Cookie Jars, JSON Payloads, and Timing Telemetry
 
-For multi-step flows (login -> CSRF token -> API endpoint), `curl`'s cookie jar (`-c` to save cookies, `-b` to send them back) replaces tedious manual `Cookie:` copy-pasting. On `curl` 7.82+, `--json` automatically sets both `Content-Type: application/json` and `Accept: application/json`, and piping into `jq` keeps responses readable.
+For multi-step flows (login -> CSRF token -> API call), `-c` saves `Set-Cookie` headers into a Netscape cookie jar and `-b` replays matching cookies automatically. Note one detail inside `cookies.txt` that surprises newcomers: cookies marked `HttpOnly` are prefixed with `#HttpOnly_` in the Netscape jar format, which looks like a comment line to `grep` even though `curl` still parses and sends the cookie on matching requests. Use `--data-urlencode` for form parameters so `&`, `+`, or `=` characters inside passwords never split form fields silently, and on `curl` 7.82+ pass `--json` (which sets `POST`, `Content-Type: application/json`, and `Accept: application/json` in one flag) or explicit `-H` headers on older builds.
 
 ```bash
 # 1. Authenticate and persist session cookies into cookies.txt
@@ -79,13 +94,11 @@ curl -s -c cookies.txt -b cookies.txt \
 curl -s -b cookies.txt \
   -H "Content-Type: application/json" \
   -d '{"role":"viewer","limit":5}' \
-  -w "\nHTTP_CODE:%{http_code} TIME_TOTAL:%{time_total}s SIZE:%{size_download}B\n" \
+  -w "\nHTTP_CODE:%{http_code} TIME_APPCONNECT:%{time_appconnect}s TIME_TOTAL:%{time_total}s SIZE:%{size_download}B\n" \
   http://web.lab.local:8080/api/profile | jq .
 ```
 
-The `-w` (`--write-out`) flag is invaluable when checking cache hits (`%{time_total}`), redirect chains (`%{redirect_url}`), TLS verification status (`%{ssl_verify_result}`), or TLS handshake latency (`%{time_appconnect}`) in automated verification scripts.
-
-When debugging complex multipart form uploads or raw TLS handshake failures where `-v` truncates binary frames, switch to `-F` for multipart fields or `--trace-ascii -` for a complete hex-and-ASCII wire dump:
+The `-w` (`--write-out`) format string gives lightweight telemetry in one request: `%{time_appconnect}` isolates TLS handshake cost, `%{time_starttransfer}` reveals server processing / TTFB (helpful for spotting cache hits vs origin database queries or timing side channels), and `%{redirect_url}` prints where a `3xx` points without following it. For multipart uploads or raw binary debugging where `-v` hides payloads, use `-F` or `--trace-ascii -`—keeping trace output ephemeral inside your lab terminal since it logs `Authorization` headers and session cookies verbatim.
 
 ```bash
 # Inspect exact multipart upload boundaries and raw wire headers
@@ -95,28 +108,22 @@ curl -s --trace-ascii - \
   http://web.lab.local:8080/upload | head -n 25
 ```
 
-Keep `--trace-ascii` pointed at `stdout` (`-`) or a temporary log inside your lab workspace only, since it prints authorization headers and session cookies verbatim.
-
 ---
 
-## Auditing Security & Cache Headers
+## Auditing Security Headers and Edge Pitfalls
 
-A clean `curl -sI` (or `-s -D - -o /dev/null`) pass lets you audit HTTP defense-in-depth headers across every endpoint in seconds:
+Running `curl -s -D - -o /dev/null` prints raw `GET` response headers cleanly without dumping megabytes of HTML, making quick defense-in-depth checks trivial:
 
-```http
-HTTP/1.1 200 OK
-Strict-Transport-Security: max-age=31536000; includeSubDomains
-Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; object-src 'none'
-X-Content-Type-Options: nosniff
-Referrer-Policy: strict-origin-when-cross-origin
-Cache-Control: no-store
-Set-Cookie: sid=opaque_token; Path=/; Secure; HttpOnly; SameSite=Lax
+```bash
+# Audit security and cache headers on a real GET request
+curl -s -D - -o /dev/null http://web.lab.local:8080/api/profile \
+  | grep -iE "^(HTTP/|strict-transport|content-security|x-content-type|referrer-policy|cache-control|vary|access-control|set-cookie)"
 ```
 
-Watch specifically for dangerous combinations during reviews:
-- **Reflected CORS with credentials:** `Access-Control-Allow-Origin` echoing arbitrary `Origin` headers alongside `Access-Control-Allow-Credentials: true`.
-- **Cacheable authenticated responses:** Missing `Cache-Control: no-store` on `/api/profile` or dynamic responses behind a CDN (`Age` / `X-Cache: HIT`).
-- **Silent redirect leaks:** Redirect responses (`301`/`302`) returning sensitive bodies because the controller lacked an immediate `return` after `res.redirect(...)`.
+Look for these specific misconfigurations during reviews:
+- **Reflected CORS with credentials:** `Access-Control-Allow-Origin: *` cannot be paired with `Access-Control-Allow-Credentials: true` (browsers reject it), so buggy apps dynamically echo the incoming `Origin` header alongside `Allow-Credentials: true`—allowing any third-party site to read authenticated responses. Test this directly with `curl -sI -H "Origin: https://evil.example"`.
+- **Cacheable private endpoints:** Authenticated JSON or profile endpoints missing `Cache-Control: no-store` (or returning `X-Cache: HIT` / `Age:` headers from a CDN) risk web cache deception across shared proxies when unkeyed path suffixes (such as `/api/profile/nonexistent.css`) trick edge rules into caching private data.
+- **Incomplete cookie flags & redirect leaks:** Always enforce `Secure; HttpOnly; SameSite=Lax` (or `Strict`) on session cookies, ensure edge proxies and backends normalize paths identically (including encoded slashes and matrix parameters), and terminate route handlers immediately after issuing `301`/`302` redirects.
 
 ---
 

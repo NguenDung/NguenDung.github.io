@@ -14,64 +14,75 @@ comments: true
 readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Opening a raw `.pcapng` for the first time can feel like staring into static, with ARP broadcasts, SSDP chatter, and background browser telemetry burying the traffic you actually care about. In **TryHackMe — Wireshark 101**, the real superpower isn't scrolling faster—it's learning how display filters and protocol dissectors slice a capture cleanly in seconds.
+Almost everyone hits the same wall on their first `.pcapng` triage: you open a noisy capture full of ARP, SSDP, and browser telemetry, type `ip.addr != 10.0.2.15` to hide your own workstation, and watch every packet involving `10.0.2.15` stay right where it was. **TryHackMe — Wireshark 101** rewards understanding how Wireshark's filter engines and protocol dissectors actually evaluate packets rather than scrolling faster through thousands of frames.
 
 ![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
-## Capture Filters vs. Display Filters
+## BPF Capture Filters vs. Wireshark's Display Engine
 
-Before typing a single expression, keep the boundary between **capture filters** and **display filters** crystal clear:
+Before filtering a capture, separate the two engines sitting at opposite ends of the packet pipeline:
 
-- **Capture filters** use Berkeley Packet Filter (BPF) syntax (`host 10.10.14.2 and port 443`) and run inside `libpcap`/`Npcap` *before* packets hit disk. Anything excluded is gone forever—great for high-volume taps, risky during incident response.
-- **Display filters** (`http.request.method == "POST"`, `dns.flags.rcode == 3`) operate non-destructively on packets already recorded in the `.pcapng` file, using Wireshark's deep L2–L7 protocol dissectors.
+```text
+  NIC ─▶ libpcap/Npcap BPF Capture Filter ─(drops on match)─▶ .pcapng on disk
+                                                                     │
+         Wireshark L2-L7 Dissector Tree ◀────────────────────────────┘
+         (eth -> ip -> tcp -> http/tls) ─▶ Display Filter (non-destructive view)
+```
 
-One classic beginner pitfall is negation on dual-sided fields like `ip.addr`. Because every packet has both `ip.src` and `ip.dst`, writing `ip.addr != 10.0.2.15` evaluates to **true** whenever the *other* endpoint isn't `10.0.2.15`—meaning traffic to and from `10.0.2.15` still stays visible! Always wrap compound exclusions as `!(ip.addr == 10.0.2.15)`.
+- **Capture filters** compile into Berkeley Packet Filter (BPF) bytecode inside `libpcap`/`Npcap` (`host 10.10.14.2 and tcp port 443`) and discard unmatched frames *before* anything hits disk. Great for avoiding ring-buffer drops on busy taps, dangerous during incident response if you filter too tightly—also watch out for `802.1Q` VLAN tags, which shift L3 offsets in raw BPF expressions unless `vlan` is accounted for.
+- **Display filters** (`http.request.method == "POST"`, `dns.flags.rcode == 3`) run non-destructively against decoded dissector fields inside the saved `.pcapng`.
+
+That brings us back to the `ip.addr != 10.0.2.15` trap. Every IP packet carries **two** address fields (`ip.src` and `ip.dst`), and `ip.addr` matches either one. Writing `ip.addr != 10.0.2.15` therefore evaluates as `(ip.src != 10.0.2.15 || ip.dst != 10.0.2.15)`—which is **true** whenever the *remote* host isn't `10.0.2.15`! To exclude a host in both directions, always negate the equality expression instead: `!(ip.addr == 10.0.2.15)`.
 
 ---
 
 ## Protocol Dissection: DNS, HTTP, and TLS SNI
 
-Start every packet triage by looking at **Protocol Hierarchy** (`Statistics -> Protocol Hierarchy`) and **Conversations** (`Statistics -> Conversations`) so you know which protocols and top talkers dominate the trace before filtering. From there, pivot across the three highest-signal L7 views:
+Start triage in **Statistics -> Protocol Hierarchy** and **Statistics -> Conversations** to see which L7 protocols and top talkers dominate the trace before narrowing down. From there, three display filters isolate the majority of suspicious activity:
 
 ```text
-# 1. Isolate DNS queries and NXDOMAIN (rcode 3) failures
+# 1. DNS queries (excluding reverse PTR chatter) and NXDOMAIN (rcode 3) failures
 dns.flags.response == 0 && !(dns.qry.type == 12)
 dns.flags.rcode == 3
 
-# 2. Hunt non-standard HTTP traffic, POST uploads, and suspicious User-Agents
+# 2. HTTP POST uploads, error codes, and scripted User-Agents
 http.request.method == "POST" || http.response.code >= 400
 http.user_agent contains "curl" || http.user_agent contains "python"
 
-# 3. Extract unencrypted TLS Server Name Indication (SNI) in ClientHello
+# 3. Cleartext Server Name Indication (SNI) inside TLS ClientHello
 tls.handshake.type == 1 && tls.handshake.extensions_server_name
 ```
 
-Even when payload bytes are encrypted inside TLS 1.2 or 1.3, the initial `ClientHello` leaks the target hostname in cleartext via `tls.handshake.extensions_server_name` (unless Encrypted Client Hello / ECH is negotiated), alongside cipher suites and ALPN preferences. Comparing DNS answers against subsequent TLS SNI values quickly exposes hardcoded C2 IP connections (`tls.handshake.type == 1 && !tls.handshake.extensions_server_name`) or domain fronting mismatches.
+Even when application payloads sit inside TLS 1.2 or TLS 1.3, the initial `ClientHello` (`tls.handshake.type == 1`) normally exposes the destination hostname via SNI (`tls.handshake.extensions_server_name`), supported cipher suites, and ALPN values (`h2`, `http/1.1`). Comparing DNS responses against the TLS SNI observed seconds later catches two classic evasion patterns: **direct-IP C2 callbacks** (`tls.handshake.type == 1 && !tls.handshake.extensions_server_name`) that skip DNS altogether, and **domain fronting or host-header mismatches** where the outer SNI differs from the resolved internal domain.
 
-On the CLI, `tshark` mirrors Wireshark's exact dissector engine so your queries remain reproducible in scripts and case notes:
+Two caveats matter in modern traffic: **TLS 1.3 encrypts the server `Certificate` message** (unlike TLS 1.2, where certificate CN/SAN fields remain cleartext), and **Encrypted Client Hello (ECH)** can hide the real inner SNI behind an outer CDN provider name. Unless you have pre-master secrets exported via `SSLKEYLOGFILE` in a controlled lab, rely on `ClientHello` metadata, timing, and destination IP reputation rather than expecting payload inspection inside TLS 1.3.
+
+Reproducing those exact dissector queries from the CLI with `tshark` keeps your triage scriptable and timestamp-aligned (use `TZ=UTC` and `-t ad` for absolute date/time matching host logs):
 
 ```bash
 $ sha256sum lab_capture.pcapng
 9b41e0d7c3f8a1b544c912d6a03e7c21d4a79f0b1c8a5e2f3d6c8b1e4a7f9021  lab_capture.pcapng
 
-$ tshark -r lab_capture.pcapng -t ad -Y "dns.qry.name or tls.handshake.type == 1" \
+$ TZ=UTC tshark -r lab_capture.pcapng -t ad -Y "dns.qry.name or tls.handshake.type == 1" \
   -T fields -e frame.time -e ip.src -e ip.dst -e dns.qry.name -e tls.handshake.extensions_server_name | head -n 6
 2025-09-04 11:14:02.118421  10.0.2.15  10.0.2.2     updates-cdn.internal.local
 2025-09-04 11:14:02.142908  10.0.2.15  172.67.18.9  updates-cdn.internal.local
 2025-09-04 11:14:05.881004  10.0.2.15  198.51.100.44                            cdn-edge.example-c2.invalid
 ```
 
-Notice the `-t ad` flag (absolute date and time)—always normalize timestamps to UTC (`TZ=UTC tshark ...`) when correlating packet traces with host logs.
-
 ---
 
-## Reassembling TCP Streams & Carving Objects
+## TCP Stream Reassembly & Carving Objects Safely
 
-Single packet rows rarely tell the whole story for multi-segment HTTP responses, banner grabs, or cleartext shells. Once a suspicious packet stands out, filter down to its conversation index with `tcp.stream eq <N>` or right-click and choose **Follow -> HTTP Stream** (or **TCP Stream**).
+Individual packets rarely reveal full HTTP headers, multi-segment scripts, or cleartext shell sessions. Once a frame stands out, isolate its conversation index with `tcp.stream eq <N>` or open **Follow -> HTTP Stream** (or **TCP Stream**).
 
-Wireshark automatically handles TCP sequence reassembly, HTTP `Transfer-Encoding: chunked` decoding, and `Content-Encoding: gzip` decompression inside the **Follow HTTP Stream** view. For bulk file extraction—such as recovering staged scripts, executables, or images transferred over HTTP or SMB—`tshark` can carve every reassembled payload directly to disk for safe hashing:
+Under the hood, Wireshark's TCP dissector orders sequence numbers, deduplicates retransmissions, unwraps `Transfer-Encoding: chunked`, and decompresses `Content-Encoding: gzip` bodies automatically. Before trusting an extracted binary, check **Analyze -> Expert Information** or filter for `tcp.analysis.lost_segment || tcp.analysis.retransmission`: if the capture sensor dropped frames mid-transfer under load, `--export-objects` can write a truncated file whose SHA-256 hash won't match the payload that actually landed on the victim endpoint, or fail to assemble the HTTP response body completely.
+
+Note also that **Follow HTTP Stream** only reconstructs HTTP/1.x or decrypted HTTP/2 payloads cleanly; raw binary protocols or custom XOR-obfuscated TCP streams are better inspected in **Follow -> TCP Stream** switched to **Raw** or **Hex Dump** mode so non-printable bytes aren't mangled into ASCII dots.
+
+For intact streams, `tshark` carves HTTP or SMB payloads straight to disk for hashing and static inspection:
 
 ```bash
 $ mkdir -p ./carved_objects
@@ -83,22 +94,22 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./carved_objec
 4d91a3c07b55e2f8a19c4b0e8d77a211f4c90e12b8a34d7e6f10c92b4e5a8813  ./carved_objects/stage2_update.bin
 ```
 
-Never execute carved binaries on your analysis workstation—hash them first, inspect headers with `file` or `strings`, and detonate only inside an isolated sandbox.
+Never execute carved artifacts on your analysis machine—check `file` and `strings`, compare hashes against threat intel, and detonate only inside a disposable sandbox.
 
 ---
 
-## Automated Triage Sweep for Large Captures
+## Scripted Triage Sweep & Analyst Hygiene
 
-When a lab or SOC escalation hands over a 500 MB capture, clicking through the GUI slows down fast. Pairing `tshark` field extraction with a quick `awk` or Python pass highlights odd ports running HTTP, unusually long DNS labels, and bare-IP TLS handshakes in one shot:
+On multi-hundred-megabyte captures, running a quick `tshark` pass surfaces odd HTTP ports and SNI-less TLS handshakes before you ever open the GUI:
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 PCAP="${1:?Usage: $0 <capture.pcapng>}"
 
-echo "[*] Top HTTP hosts and non-standard ports:"
+echo "[*] HTTP requests over non-standard ports:"
 tshark -r "$PCAP" -Y "http.request" -T fields -e tcp.dstport -e http.host -e http.request.uri \
-  | awk -F'\t' '$1 != 80 && $1 != 8080 { printf "[!] Non-standard HTTP port %s -> %s%s\n", $1, $2, $3 }' \
+  | awk -F'\t' '$1 != 80 && $1 != 8080 { printf "[!] Port %s -> %s%s\n", $1, $2, $3 }' \
   | sort -u | head -n 15
 
 echo "[*] TLS ClientHellos missing SNI:"
@@ -106,14 +117,10 @@ tshark -r "$PCAP" -Y "tls.handshake.type == 1 && !tls.handshake.extensions_serve
   -T fields -e ip.src -e ip.dst -e tcp.dstport | sort | uniq -c | sort -nr
 ```
 
----
-
-## Analyst Takeaways & Defensive Habits
-
-- **Hash before opening:** Compute and record the `sha256sum` of every `.pcapng` on intake, and keep the original file read-only (`chmod 444`).
-- **Avoid the `ip.addr !=` trap:** Use `!(ip.addr == x.x.x.x)` when hiding noisy management or analyst hosts so bidirectional frames actually disappear.
-- **Check non-standard ports:** Don't filter solely on `tcp.port == 80`; Wireshark's heuristic dissectors match `http` or `tls` regardless of port number unless a protocol is explicitly disabled.
-- **Build custom profiles:** Configure a DFIR Wireshark profile with UTC timestamps, resolved hostname columns disabled during initial triage, and dedicated columns for `http.host` and `tls.handshake.extensions_server_name`.
+- **Hash and lock captures on intake:** Record `sha256sum` and `chmod 444` the original `.pcapng` before touching it so accidental saves never overwrite evidence.
+- **Disable active DNS resolution in Wireshark:** Leave **Resolve Network Addresses** off during triage so your workstation doesn't issue live PTR queries for external C2 IPs inside the capture!
+- **Don't filter by port alone:** Wireshark's heuristic dissectors detect HTTP/TLS on arbitrary ports, and **Decode As...** (`tshark -d`) handles custom bindings cleanly when malware shifts standard services to high ports.
+- **Build a dedicated DFIR profile:** Configure a clean profile in Wireshark with UTC timestamps (`View -> Time Display Format`), dedicated columns for `http.host` and `tls.handshake.extensions_server_name`, and coloring rules highlighting `tcp.analysis.flags` and HTTP `4xx`/`5xx` errors.
 
 ---
 

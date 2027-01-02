@@ -11,29 +11,46 @@ tags: ["portswigger", "web", "cache-poisoning", "http"]
 officialUrl: "https://portswigger.net/web-security"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Yahallo — **SuiiKawaii** here! 💙✨ Ever seen a CDN happily serve someone's private account dashboard just because a URL ended in `.css`? That's **Web Cache Deception**, and unlike cache poisoning (which injects bad content for others), cache deception tricks a shared cache into storing *an authenticated victim's sensitive response* under a public key. Let's dissect the path-mapping mismatch behind it and align your origin and CDN cleanly.
+Flip through a CDN analytics dashboard after someone enables a blanket "cache all static file extensions" rule and you might spot an odd entry sitting at `X-Cache: HIT`: `/account/profile;static.css`, returning `text/html` with a 1-hour edge TTL. That is **Web Cache Deception** in the wild. Unlike cache poisoning—where an attacker forces bad content into a shared cache for other visitors—cache deception tricks the edge into storing *an authenticated victim's private response* under a cacheable URL so the attacker can fetch it unauthenticated a second later.
 
 ![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## How Path Confusion Turns Dynamic Responses into Public Assets
+## Where Cache Keys and Route Matchers Drift Apart
 
-Web Cache Deception requires two conditions to line up across two separate layers:
+Web Cache Deception happens only when two layers make opposite assumptions about the same URL path:
 
-1. **The origin framework resolves a mutated path to a dynamic, authenticated handler.** Classic examples include frameworks that ignore unmapped trailing segments (`/my-account/avatar.png` routing to `/my-account`), treat semicolons as matrix parameters (`/my-account;x.css`), or decode `%2f` / `%3b` differently from the edge proxy.
-2. **The CDN decides cacheability by URL pattern instead of response headers.** Default "cache static extensions" rules (`*.css`, `*.js`, `*.png`, `/assets/*`) frequently override missing or weak `Cache-Control` headers—or worse, ignore `Cache-Control: private` when aggressive edge-cache rules are enabled.
+```text
+Victim (Cookie: sess=...) ──▶ GET /account/profile;v=1.css
+                                 │
+                   ┌─────────────▼─────────────┐
+                   │   CDN / Edge Cache        │  sees ".css" suffix -> cacheable!
+                   └─────────────┬─────────────┘  cache key = /account/profile;v=1.css
+                                 │ (MISS -> forwards upstream)
+                   ┌─────────────▼─────────────┐
+                   │   Origin App Router       │  strips ";v=1.css" matrix param
+                   └─────────────┬─────────────┘  routes to /account/profile -> 200 HTML
+                                 │
+Attacker (no Cookie) ────▶ GET /account/profile;v=1.css ──▶ CDN returns HIT (Victim HTML)!
+```
 
-If an authenticated user visits a crafted link pointing to `/api/me%2f..%2fstyles.css` or `/api/me;v=1.js`, the origin returns personalized JSON or HTML (`200 OK`), while the CDN keys the object on the static-looking path and serves it to unauthenticated callers on the next request.
+Several framework and proxy behaviors create this routing gap:
+
+- **Unmapped trailing path segments:** Some REST frameworks and legacy MVC routers fall back to the nearest matching parent controller when extra path segments appear (`/my-account/avatar.png` silently executes `/my-account`).
+- **Matrix parameters (`;`):** Java servlet containers (Tomcat, Jetty) and Spring setups with `removeSemicolonContent` enabled treat `;` as a path-segment parameter delimiter, stripping `;anything.css` before route matching while the CDN treats `;anything.css` as the filename extension.
+- **Encoded delimiters and dot-segments (`%2f`, `%5c`, `%3f`):** If the CDN computes its cache key on `/static/%2e%2e/account/profile` (or treats `/account/profile%2f..%2fstyle.css` as ending in `.css`) while the origin decodes `%2f` or normalizes `..` before routing, the two layers disagree on which resource was requested.
+- **Normalization order mismatches:** Even when both layers support dot-segments, *order of operations* matters. If a CDN checks its static prefix rule (`/assets/*`) *before* collapsing `/assets/../account/profile`, or converts Windows backslashes `\` differently from POSIX `/`, an authenticated route slips directly under a static cache policy.
+- **Extension-first CDN overrides:** Default rules matching `\.(css|js|png|svg|woff2)$` frequently ignore missing `Cache-Control` headers—or override `Cache-Control: private` when "Edge Cache TTL" or "Cache Everything" modes are turned on carelessly.
 
 ---
 
-## Tracing the Desync Across Edge and Origin
+## Reading the Wire: How a 10-Line Response Leaks a Session
 
-Look at how a subtle delimiter and normalization discrepancy plays out between an edge cache and a backend router (such as Spring Boot, Express, or Ruby on Rails):
+Look at the exact headers exchanged when a Spring or servlet-style origin serves an authenticated page behind an aggressive edge cache:
 
 ```http
 GET /account/profile;static.css HTTP/2
@@ -48,19 +65,22 @@ Cache-Control: max-age=0
 <!doctype html><html><body>Email: suisei@example.internal | API Key: sk_live_...</body></html>
 ```
 
-Here is what went wrong in those 10 lines:
-- The **origin** saw `;static.css` as a matrix parameter on the `/account/profile` segment, stripped it during route matching, and rendered the authenticated profile page.
-- Because the origin only emitted `Cache-Control: max-age=0` (or omitted `Cache-Control` altogether), the **CDN's extension rule** (`\.(css|js|png)$`) kicked in, cached the `200 OK` body at the edge, and returned `X-Cache: HIT` when an unauthenticated browser subsequently requested `/account/profile;static.css` without any `Cookie` header.
-
-Path normalization mismatches (`/%2e%2e/`, backslash `\` vs `/`, or encoded question marks `%3f`) trigger the exact same failure when the CDN normalizes dot-segments differently than the origin.
+Two small misconfigurations combined here:
+1. The origin stripped `;static.css` during path dispatch and rendered the victim's profile, emitting `Cache-Control: max-age=0` instead of `no-store, private`. On many CDNs, `max-age=0` without `no-store` or `private` still allows the edge rule's minimum static TTL to take precedence.
+2. Notice `Vary: Cookie` is often proposed as a quick fix, yet relying on `Vary: Cookie` on user-facing routes is a trap: it fragments the cache with per-user keys, leaves responses exposed if an unauthenticated request populates or reuses a key when the CDN strips unrecognized `Vary` directives, and fails completely whenever a static-extension rule ignores `Vary` altogether.
 
 ---
 
-## Fixing the Contract: Cache-Control Semantics and Canonical Routing
+## Locking Down the Origin-to-CDN Contract
 
-Durable remediation requires fixing **both** sides of the boundary: the origin must refuse arbitrary path suffixes and emit explicit non-cacheable headers, and the CDN must never cache responses purely on filename extensions.
+Fixing this cleanly requires tightening both sides of the boundary: the CDN must cache only by explicit path prefix plus origin consent, and the origin must reject non-canonical path delimiters before routing.
 
-First, lock down your origin's response headers and strict route matching (shown here in an **Nginx + FastAPI** edge/origin pair):
+In **Cloudflare, CloudFront, or Fastly**, check your cache rules carefully before touching origin code:
+- **Never combine "Cache Everything" with a wildcard extension match** on an authenticated hostname. Restrict edge caching to an immutable build-hashed prefix (`/assets/*` or a separate `static.` domain that never receives session cookies).
+- **Respect origin directives:** Ensure the CDN policy honors `Cache-Control: private`, `no-store`, and `no-cache`, and disables caching automatically whenever `Set-Cookie` appears on the upstream response.
+- **Strip or bypass on auth headers:** Configure dynamic route policies to bypass the shared cache whenever `Cookie` or `Authorization` is present—and make sure static `/assets/` routes do not depend on user cookies.
+
+In **Nginx** acting as an edge cache in front of a Python or Node origin, refuse to cache anything outside `/assets/`, and ensure `proxy_no_cache` / `proxy_cache_bypass` keep authenticated routes completely out of the shared store:
 
 ```nginx
 # /etc/nginx/conf.d/cache-policy.conf
@@ -70,12 +90,15 @@ server {
     listen 443 ssl http2;
     server_name portal.example.internal;
 
+    # Reject dot-segments and backslashes consistently before upstream routing
+    merge_slashes on;
+
     # Only cache explicitly designated static prefix, NEVER by file extension alone
     location /assets/ {
         proxy_pass http://origin_app;
         proxy_cache STATIC;
         proxy_cache_valid 200 1h;
-        # Refuse to cache if origin marks private/no-store or sets cookies
+        # Refuse to ignore Cache-Control: private / no-store or Set-Cookie
         proxy_ignore_headers X-Accel-Expires;
         add_header X-Cache-Status $upstream_cache_status;
     }
@@ -90,7 +113,7 @@ server {
 }
 ```
 
-Second, in your application middleware, emit `Cache-Control: no-store, private` on every authenticated or dynamic response, and reject requests containing encoded path delimiters (`%2f`, `%5c`, `;` matrix syntax if unused) before routing:
+On the origin side, inspect the raw undecoded path (`raw_path` in ASGI) before framework normalization runs, reject encoded delimiters (`%2f`, `%5c`, `%3f`, `;`) with `400`, and stamp `Cache-Control: no-store, private` on every non-asset response:
 
 ```python
 from fastapi import FastAPI, Request, Response
@@ -101,7 +124,7 @@ app = FastAPI()
 @app.middleware("http")
 async def enforce_cache_and_path_hygiene(request: Request, call_next):
     raw_path = request.scope.get("raw_path", b"").decode("latin-1").lower()
-    if any(tok in raw_path for tok in ("%2f", "%5c", "%3f", ";")):
+    if any(tok in raw_path for tok in ("%2f", "%5c", "%3f", "%23", ";")):
         return JSONResponse({"error": "Malformed path delimiter"}, status_code=400)
 
     response: Response = await call_next(request)
@@ -111,53 +134,63 @@ async def enforce_cache_and_path_hygiene(request: Request, call_next):
     return response
 ```
 
-Notice the critical detail: checking `raw_path` catches `%2f` and `;` *before* the ASGI server or framework normalizes the URL, eliminating parser discrepancies between the CDN and the Python router.
+Checking `raw_path` matters because Uvicorn/Starlette already unquote `%2f` or normalize path segments before endpoint handlers execute; catching encoded delimiters at the ASGI scope boundary guarantees the origin never silently interprets a path differently than the edge proxy. In Spring Boot deployments, similarly keep `UrlPathHelper.setRemoveSemicolonContent(true)` disabled unless matrix variables are explicitly required, and verify `PathMatchConfigurer` does not allow suffix pattern matching.
 
 ---
 
-## Lab Verification & Cache-Header Telemetry
+## Probing Delimiter Normalization and Cache Headers in Staging
 
-After deploying edge and origin changes to staging, verify with `curl` that static-looking mutations on authenticated routes return `400`/`404` and never yield `X-Cache: HIT` for unauthenticated callers:
+One important detail when testing with `curl`: by default, `curl` collapses `/../` dot-segments locally on the client before opening the TCP socket, which silently hides normalization bugs. Always pass `--path-as-is` during cache deception checks:
 
 ```bash
-# 1. Authenticated probe with static suffix & delimiter variants
-for suffix in "/nonexistent.css" ";style.js" "%2f..%2flogo.png" "%3fv=1.css"; do
+# Probe static suffixes, matrix delimiters, and raw dot-segments against staging
+for suffix in "/nonexistent.css" ";style.js" "%2f..%2flogo.png" "/..%2flogo.png" "%3fv=1.css"; do
   echo "=== Probe: /account/profile${suffix} ==="
-  curl -s -o /dev/null -D - "https://staging.example.internal/account/profile${suffix}" \
+  curl --path-as-is -s -o /dev/null -D - \
+    "https://staging.example.internal/account/profile${suffix}" \
     -H "Cookie: session=staging_user_token" \
-    | grep -iE "^(HTTP/|cache-control:|x-cache)"
+    | grep -iE "^(HTTP/|content-type:|cache-control:|x-cache)"
 done
 ```
 
-Healthy output confirms dynamic/mutated paths are either rejected at the edge or marked non-cacheable and bypassed:
+Expected staging output confirms every probe either fails closed (`400`/`404`) or bypasses the cache with explicit `no-store, private`:
 
 ```text
 === Probe: /account/profile/nonexistent.css ===
 HTTP/2 404
+content-type: application/json
 cache-control: no-store, private
 x-cache-status: BYPASS
 === Probe: /account/profile;style.js ===
 HTTP/2 400
+content-type: application/json
 cache-control: no-store, private
 x-cache-status: BYPASS
 === Probe: /account/profile%2f..%2flogo.png ===
 HTTP/2 400
+content-type: application/json
+cache-control: no-store, private
+x-cache-status: BYPASS
+=== Probe: /account/profile/..%2flogo.png ===
+HTTP/2 400
+content-type: application/json
 cache-control: no-store, private
 x-cache-status: BYPASS
 === Probe: /account/profile%3fv=1.css ===
 HTTP/2 400
+content-type: application/json
 cache-control: no-store, private
 x-cache-status: BYPASS
 ```
 
 ---
 
-## CDN & Origin Alignment Checklist
+## Detection and CDN Policy Hygiene
 
-- **Honor `Cache-Control` over file extensions:** Configure Cloudflare, CloudFront, Fastly, or Varnish to respect `Cache-Control: no-store` / `private` and never force-cache `*.css`/`*.js` outside dedicated `/assets/` or `static.` origins.
-- **Require exact route matches:** Return `404 Not Found` on unmapped trailing path segments rather than falling back to the parent controller.
-- **Align URL normalization:** Normalize dot-segments and reject `%2f`, `%5c`, `;`, and `%3f` consistently at the edge before cache-key calculation.
-- **Suppress caching on `Set-Cookie` or `Authorization`:** Never store responses whose requests carried `Cookie` or `Authorization` headers unless they serve strictly public, unpersonalized static files.
+- **Audit CDN extension rules:** Remove global `*.css`/`*.js`/`*.png` caching rules on your primary application hostname; serve truly static bundles from a dedicated `static.` origin or strict `/assets/` path prefix.
+- **Honor origin privacy headers:** Ensure Cloudflare, CloudFront, Fastly, or Varnish configs never override `Cache-Control: private` or `no-store`, and never cache responses whose requests included `Cookie` or `Authorization` on dynamic hostnames.
+- **Hunt MIME-vs-extension anomalies in edge logs:** A `200 OK` cache `HIT` whose URL ends in `.css`, `.js`, or `.png` while the upstream `Content-Type` is `text/html` or `application/json` is a high-signal indicator of either cache deception or misrouted error pages. Alert on those mismatches automatically in your SIEM—for example, scanning JSON edge logs with `jq` for `.CacheCacheStatus == "hit"` paired with `text/html` responses on non-HTML suffixes, or URLs containing `;` or `%2e%2e`.
+- **Purge the edge cache after patching:** Fixing an origin router does not evict victim responses that were already stored at the CDN edge before the deploy. Pair every path-normalization fix with an immediate wildcard cache purge on affected dynamic prefixes.
 
 ---
 

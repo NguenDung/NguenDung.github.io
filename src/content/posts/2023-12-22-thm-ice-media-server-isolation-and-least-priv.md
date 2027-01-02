@@ -11,24 +11,42 @@ tags: ["tryhackme", "networking", "priv-esc", "blue-team"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **Ice** room looks deceptively simple on the surface: one exposed streaming port, an ancient media daemon, and an almost instant privilege escalation path. Beneath the CTF flag, though, it is a textbook case study in why legacy media services must never run with broad host privileges or unpatched network parsers.
+Most beginners expect SMB (`445`) or RDP (`3389`) to be the main story when scanning TryHackMe's **Ice** box. Instead, the whole host folds through TCP `8000`—an unassuming **Icecast 2.0.1** media streaming daemon left running with broad Windows privileges. That combination is surprisingly faithful to real-world infrastructure: radio automation servers, internal digital signage players, and lobby kiosk boxes rarely get patched because nobody wants to interrupt an active stream, leaving a memory-unsafe C parser exposed straight on the network.
 
 ![Suisei Linux](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Lab Scope & Legacy Service Exposure
+## Why Forgotten Media Daemons Become Crown-Jewel Pivots
 
-Ice centers on an unpatched **Icecast 2.0.1** streaming server listening on TCP port `8000`. In real infrastructure—radio automation boxes, internal kiosk servers, or conference room media appliances—audio/video daemons often survive for years untouched because "nobody wants to break the stream." That operational inertia leaves two compounding weaknesses in place: a memory-unsafe C parser facing the network, and a service identity holding far more authority than binding a socket and reading static media files requires.
+Ice exposes two compounding failures rather than a single bug:
+
+1. **An unauthenticated memory-corruption parser on port `8000`:** Icecast `2.0.1` parses raw HTTP headers in C with fixed-size internal bounds.
+2. **Excessive runtime authority:** The streaming daemon runs in an elevated Windows user/token context instead of a stripped-down service identity.
+
+```text
+[Network Client]
+       |  HTTP request with >32 headers on TCP 8000
+       v
+[Icecast 2.0.1 (httpp_parse)]
+       |  Out-of-bounds header pointer write (CVE-2004-1561)
+       v
+[Compromised Service Process]
+       |  Over-privileged account / admin / token rights
+       v
+[Full Host Control (NT AUTHORITY\SYSTEM)]
+```
+
+If either layer had been fixed—patching Icecast *or* confining the process inside an unprivileged sandbox—an external attacker could not turn a single HTTP request into full OS ownership.
 
 ---
 
-## Service Enumeration & Version Fingerprinting
+## Fingerprinting the Streaming Surface
 
-During an authorized lab assessment, standard TCP discovery immediately separates the Windows RPC/SMB management plane from the exposed streaming daemon on port `8000`:
+During an authorized lab check, scanning both standard Windows management ports and common streaming ports immediately separates the OS control plane from the exposed Icecast server:
 
 ```bash
 $ nmap -sV -sC -Pn -p 135,139,445,3389,8000 10.10.42.19
@@ -41,34 +59,39 @@ PORT     STATE SERVICE       VERSION
 |_http-title: Site doesn't have a title (text/html).
 ```
 
-Banner and response headers identify the server as **Icecast 2.0.1**, which is vulnerable to **CVE-2004-1561**. Notice how little attack surface needs to be visible: even if SMB (`445`) and RDP (`3389`) are firewalled from untrusted VLANs, exposing port `8000` alone provides a direct unauthenticated entry point into the host.
+A lightweight header probe with `curl` confirms the exact version banner (`Server: Icecast 2.0.1`) without sending any exploit traffic. Notice an important defensive lesson here too: even if your firewall blocks SMB (`445`) and RDP (`3389`) from guest or user VLANs, leaving port `8000` reachable for audio playback still exposes the host if the daemon listening there is unpatched.
 
 ---
 
-## Why CVE-2004-1561 Escalated Beyond Port 8000
+## Under the Hood of CVE-2004-1561 and Token Blast Radius
 
-In Icecast `<= 2.0.1`, the HTTP request parser (`httpp_parse` in `src/httpp/httpp.c`) allocates a fixed array of `32` header pointers on the stack or heap structure when processing client HTTP requests. Sending more than `32` headers—without even sending a massive single buffer—causes an off-by-N out-of-bounds write as additional header pointers overwrite adjacent control data, culminating in arbitrary code execution inside the Icecast process.
+Why does **CVE-2004-1561** trigger without sending a huge single payload? Inside Icecast `<= 2.0.1`, the HTTP header parser (`httpp_parse()` in `src/httpp/httpp.c`) splits incoming `Key: Value` header lines and stores pointers in a fixed-length array capped at `32` entries while looping over the request buffer. Sending `33` or more short HTTP headers causes the loop index to step past the end of that array without a bounds check, overwriting adjacent memory (including saved frame/control pointers) and letting an attacker redirect control flow inside the Icecast process.
 
-From an engineering standpoint, the second failure is just as critical as the C bug: **blast radius**. In the Ice lab, the compromised process runs under a local account that holds administrative rights (or token privileges like `SeImpersonatePrivilege`), turning an ordinary media-daemon crash into full `NT AUTHORITY\SYSTEM` access via standard print-spooler / token-impersonation techniques. If Icecast had been confined to a dedicated unprivileged account with zero administrative group membership and restricted filesystem ACLs, the exploit would have remained trapped inside an unprivileged sandbox.
+On older Windows builds such as Windows 7 SP1, third-party executables compiled back in 2004 typically lack `/DYNAMICBASE` (ASLR) and `/NXCOMPAT` (DEP) flags on their own `.exe` and bundled DLLs. Even when the host OS supports exploit mitigations globally, un-rebased legacy modules leave fixed executable addresses in memory for payload staging.
+
+From a defensive engineering perspective, what happens *after* code execution is where the architecture truly failed. A streaming daemon only needs to bind TCP `8000`, read media playlists/streams, and write its own log file. When that service runs under an account with local administrative rights—or even a non-admin service context holding `SeImpersonatePrivilege` or `SeAssignPrimaryTokenPrivilege`—an ordinary application bug immediately escalates to `NT AUTHORITY\SYSTEM`. Under Windows token security, `SeImpersonatePrivilege` lets any compromised process impersonate a higher-privileged client token connected over named pipes or COM/RPC, bridging a service-level foothold straight to `SYSTEM`. Conversely, stripping impersonation privileges and running under a `Restricted` Virtual Account stops that bridge even if a parser bug triggers.
 
 ---
 
-## Auditing Service Privileges & Binary Inventory
+## Auditing Windows Service Accounts & Linux systemd Units
 
-In both Windows media appliances and Linux streaming hosts, defenders should periodically inventory every listening binary, its version, and the exact privileges attached to its runtime identity. On Windows hosts, query service accounts and token privileges directly:
+Before you can harden a media host, you need visibility into what is actually listening and which privileges each service carries. On Windows servers, inspect non-Microsoft services, their binary paths, and active token rights directly from PowerShell:
 
 ```powershell
-# Inspect non-Microsoft services, executable paths, and privilege tokens
+# List running third-party services, identities, and executable paths
 Get-CimInstance Win32_Service |
   Where-Object { $_.PathName -notmatch 'System32' -and $_.State -eq 'Running' } |
   Select-Object Name, StartName, ProcessId, PathName |
   Format-Table -AutoSize
 
-# Check token privileges of the current or target service context
+# Inspect privileges granted to a service SID or current token
+sc.exe qprivs Icecast
 whoami /priv
 ```
 
-When migrating or operating Icecast on Linux hosts, `systemd-analyze security` exposes over-privileged service definitions in seconds:
+Watch out for a common audit blind spot: an account that is *not* in `BUILTIN\Administrators` on paper can still reach `SYSTEM` if it belongs to `Backup Operators`, retains `SeImpersonatePrivilege`, or has write permissions to its own installation directory.
+
+On Linux streaming servers, `systemd-analyze security` flags overly permissive service units in one command:
 
 ```bash
 $ systemd-analyze security icecast2.service | grep -E "DynamicUser|ProtectSystem|CapabilityBoundingSet|Exposure"
@@ -80,9 +103,11 @@ $ systemd-analyze security icecast2.service | grep -E "DynamicUser|ProtectSystem
 
 ---
 
-## Hardening Architecture: Dedicated Service Accounts & Sandboxing
+## Containment: Least-Privilege Accounts, Sandboxing & Detection
 
-Fixing a legacy media server requires both patching (upgrading Icecast well past `2.4.x` or retiring unsupported builds) and structural containment so future parser bugs cannot touch the host OS. On Linux, drop a `systemd` override (`systemctl edit icecast2.service`) that enforces non-root execution, read-only system trees, and stripped capabilities:
+Remediating legacy media infrastructure takes two steps: **upgrade or retire** unsupported Icecast `2.0.x` builds (moving to maintained `2.4.x+` releases), and **contain** the process so any future parser flaw stays trapped.
+
+On Linux, drop a `systemd` override (`systemctl edit icecast2.service`) stripping root capabilities, locking the filesystem read-only, and filtering syscalls:
 
 ```ini
 [Service]
@@ -102,7 +127,7 @@ SystemCallErrorNumber=EPERM
 MemoryDenyWriteExecute=yes
 ```
 
-On Windows servers, register media daemons under a dedicated **Group Managed Service Account (gMSA)** or **Virtual Account** (`NT SERVICE\Icecast`), deny interactive logon (`SeDenyInteractiveLogonRight`), strip `SeImpersonatePrivilege` / `SeAssignPrimaryTokenPrivilege`, and place port `8000` behind an authenticated reverse proxy or isolated DMZ VLAN. Never let a media streamer double as a general-purpose workstation or domain-joined management node.
+On Windows hosts, configure the service under a dedicated **Virtual Account** (`NT SERVICE\Icecast`) or **Group Managed Service Account (gMSA)** with `ServiceSidType` set to `Restricted` (`sc.exe sidtype Icecast restricted`), apply `SeDenyInteractiveLogonRight`, and verify `sc.exe qprivs` shows zero impersonation privileges. Also lock down NTFS permissions on the installation directory (`icacls "C:\Program Files (x86)\Icecast"`) so neither `BUILTIN\Users` nor the service account itself can overwrite binaries or load arbitrary plugins. Finally, place port `8000` behind an authenticated reverse proxy or isolated media VLAN, and monitor endpoint telemetry (Sysmon Event ID `1` or Linux `auditd`) for a streaming binary like `icecast.exe` or `icecast2` ever spawning `cmd.exe`, `powershell.exe`, or `/bin/sh`—a media server has no legitimate reason to fork an interactive shell or initiate outbound SMB/LDAP connections.
 
 ---
 

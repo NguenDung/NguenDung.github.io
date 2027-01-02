@@ -11,110 +11,109 @@ tags: ["ctf-labs", "linux", "bash-cli", "automation"]
 officialUrl: "https://ctftime.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Konmachi! **SuiiKawaii** here! ☄️✨ Nothing kills momentum in a log forensics challenge faster than running `json.load()` in Python on a 4 GB CloudTrail dump and watching your laptop swap itself into a coma. Unix stream filters—`jq`, `awk`, `rg` (`ripgrep`), `sed`, and `xxd`—process records line-by-line in constant memory. Here is my field kit of fast, composable terminal one-liners for log triage and binary carving.
+Running `json.load()` in Python on a 4 GB CloudTrail export doesn't just feel slow—it builds an in-memory object tree several times larger than the raw JSON text, pushing an 8 GB laptop straight into swap thrashing before your filter loop even starts. Standard Unix stream filters (`zcat`, `jq`, `awk`, `rg`, `sed`, `xxd`) chew through the exact same archive line-by-line in roughly 10 MB of RSS memory, finishing before Python finishes allocating dictionaries.
 
 ![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
-## Streaming Over Loading: Why Classic Pipes Scale
+## Why Streaming Pipes & `LC_ALL=C` Beat Ad-Hoc Scripts
 
-Standard Unix text tools read sequentially from `stdin`, hold only one record (or small buffer) in RAM, and pass structured lines down a pipeline. Set `LC_ALL=C` ahead of `awk`, `sort`, and `grep` whenever working with ASCII logs or hex strings—switching from UTF-8 locale collation to raw byte comparison routinely accelerates sorting and regex matching by 5x to 10x.
+Each process in a Unix pipeline reads sequential chunks over a kernel pipe buffer (typically 64 KB on Linux) and emits filtered records downstream immediately, keeping memory `O(1)` with respect to file size:
 
----
-
-## Slicing Nested JSONL Telemetry with `jq`
-
-Cloud audit logs, WAF exports, and EDR events almost always arrive as newline-delimited JSON (`.jsonl` or `.jsonl.gz`). Stream compressed archives directly through `zcat` into `jq -r` (raw string output) to filter signals and flatten fields into tab-separated columns ready for `sort` or `awk`.
-
-```bash
-# Find non-200 API calls by unauthenticated or unusual principals in compressed JSONL
-zcat cloudtrail_2026_08.jsonl.gz \
-  | jq -r 'select(.errorCode != null or .eventName == "AssumeRole")
-           | [.eventTime, .sourceIPAddress, .userIdentity.arn // "anon", .eventName, .errorCode // "OK"]
-           | @tsv' \
-  | head -n 8
-
-# Sample output:
-# 2026-08-14T02:11:04Z	198.51.100.44	anon	ConsoleLogin	Failed authentication
-# 2026-08-14T02:14:29Z	203.0.113.19	arn:aws:iam::111122223333:user/ci-bot	AssumeRole	AccessDenied
-# 2026-08-14T02:15:02Z	203.0.113.19	arn:aws:iam::111122223333:user/ci-bot	AssumeRole	OK
+```text
+  archive.jsonl.gz ──► zcat ──► jq -r (@tsv) ──► LC_ALL=C awk ──► sort -rn | head
+                      (stream)  (1 record/line)  (hash-agg/line)  (bounded top-N)
 ```
 
-If a single JSON array spans an entire gigabyte file (not newline-delimited), `jq -c '.Records[]'` or `jq --stream` avoids loading multiple copies, keeping triage responsive.
+One environment flag makes a dramatic difference across every text utility in that chain: **`LC_ALL=C`**. Under default `en_US.UTF-8` locales, `awk`, `sed`, `grep`, and `sort` run multibyte UTF-8 state machines and locale collation (`strcoll()`) on every line. Setting `LC_ALL=C` drops them back to raw single-byte comparisons—regularly speeding up `sort` and regex matching by 5x–10x while preventing GNU `sed` or `tr` from aborting mid-stream on stray binary bytes inside corrupted HTTP logs.
 
 ---
 
-## Frequency Counting & Time-Window Aggregation in `awk`
+## Flattening JSONL & Huge JSON Arrays with `jq`
 
-Once `jq` gives you clean TSV—or when dealing directly with Nginx/Apache access logs—`awk` excels at in-flight counting, numeric thresholds, and per-minute spike detection without spawning dozens of subshells.
+Cloud audit logs, WAF exports, and EDR telemetry typically arrive as newline-delimited JSON (`.jsonl` or `.jsonl.gz`). Stream compressed files straight through `zcat` into `jq -r` (raw string output without JSON quotes) and emit `@tsv` columns for downstream `awk` or `cut`:
 
 ```bash
-# Count 4xx/5xx probes per (source IP, path) and flag large (>50 KB) responses
+# Extract failed calls or AssumeRole events from compressed JSONL
+zcat cloudtrail_2026_08.jsonl.gz \
+  | jq -r 'select(.errorCode != null or .eventName == "AssumeRole")
+           | [.eventTime, .sourceIPAddress, (.userIdentity.arn // "anon"), .eventName, (.errorCode // "OK")]
+           | @tsv' \
+  | head -n 8
+```
+
+Notice two subtle `jq` traps:
+- **Null fields collapse TSV alignment** unless you guard optional paths with `(.field // "fallback")`; `@tsv` preserves column counts cleanly when every array slot is a string or number.
+- **Single-object exports (`{"Records": [...]}`):** CloudTrail `.json.gz` S3 deliveries often wrap thousands of events inside one giant JSON object rather than JSONL. Running plain `jq '.Records[]'` still parses the outer document into RAM. When a monolithic `.json` file exceeds available memory, switch to `jq -c --stream` (SAX-style path/value tuples) or split `.Records` once into `.jsonl`. Avoid passing `--slurp` (`-s`) on multi-gigabyte JSONL files—`-s` buffers the entire stream into one giant array and reintroduces the exact out-of-memory blowup you were trying to avoid.
+
+---
+
+## Counting, Thresholds & Time-Window Buckets in `awk`
+
+Once `jq` hands you clean TSV—or when triaging Nginx/Apache combined logs—`awk` handles associative-array counting, numeric comparisons, and per-minute spike detection in a single pass:
+
+```bash
+# Aggregate 4xx/5xx probes, flag >50 KB responses, and bucket requests per minute
 LC_ALL=C awk '
   $9 ~ /^[45][0-9][0-9]$/ { err[$1 " " $7]++ }
   $10 ~ /^[0-9]+$/ && $10 > 51200 { big[$1 " " $7 " (" $10 "B)"]++ }
+  { minute = substr($4, 2, 17); rpm[minute]++ }
   END {
-    print "--- Top Error Probes ---"
+    print "--- Top Error Probes (>=5) ---"
     for (k in err) if (err[k] >= 5) printf "%6d  %s\n", err[k], k
     print "--- Large Payloads ---"
     for (k in big) printf "%6d  %s\n", big[k], k
+    print "--- Peak Minutes (>100 req/min) ---"
+    for (m in rpm) if (rpm[m] > 100) printf "%6d  %s\n", rpm[m], m
   }
-' access.log | sort -rn | head -n 10
-
-# Sample output:
-# --- Top Error Probes ---
-#    412  198.51.100.77 /api/v1/admin/export
-#     89  198.51.100.77 /.env
-# --- Large Payloads ---
-#      2  203.0.113.19 /backup/db_dump.tar.gz (18429012B)
+' access.log | sort -rn | head -n 15
 ```
 
-Guarding `$10 ~ /^[0-9]+$/` prevents Nginx `-` missing-byte markers from corrupting numeric comparisons.
+Look closely at `$10 ~ /^[0-9]+$/`: Apache and Nginx log `-` when zero bytes were sent (such as `304 Not Modified` or aborted connections). Without the regex check, `awk` coerces `"-"` to `0` or misbehaves on non-numeric fields if a rogue user-agent shifts whitespace columns. When your artifact is a CSV with quoted commas (for instance, `"Mozilla/5.0 (X11; Linux, x86_64)"`), naive `-F,` splits inside quotes; GNU `awk`'s `FPAT = "([^,]+)|(\"[^\"]+\")"` parses quoted fields cleanly in a single pass without pulling in Python's `csv` module.
 
 ---
 
-## High-Speed Pattern Hunting with `ripgrep` & Byte Carving with `xxd`
+## Multi-Core Artifact Hunting (`rg`) & Byte Carving (`xxd`)
 
-When hunting across hundreds of unpacked firmware files, `.gz` archives, or mixed log directories, `rg` (`ripgrep`) automatically skips `.git` noise and parallelizes across CPU cores. Pair `-a` (treat binary files as text) and `-z` (search inside `.gz`/`.bz2`/`.xz`) when looking for embedded tokens or magic headers, then carve exact offsets with `xxd`.
+When digging through unpacked firmware trees, `.tar` extractions, or mixed `.gz` archives, `ripgrep` (`rg`) parallelizes across CPU cores using memory-mapped buffers and SIMD literal prefiltering. By default, however, `rg` skips hidden dotfiles, `.gitignore` paths, binary files, and compressed files—an easy way to miss implanted secrets during forensics. Override those defaults explicitly with `-uuu` (`--unrestricted` ×3), `-a` (scan binary as text), and `-z` (search inside `.gz`/`.bz2`/`.xz`). Need negative lookahead—say matching `Authorization: Bearer ` tokens that aren't dummy `test` values? Add `--pcre2` so `rg` switches from its finite-automaton engine to PCRE2 lookarounds only where needed:
 
 ```bash
-# Hunt JWTs across mixed compressed archives and logs
-rg -a -z -n --no-heading 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+' ./artifacts/
+# Hunt JWTs across hidden files, binaries, and compressed logs
+rg -uuu -a -z -n --no-heading 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+' ./artifacts/
 
-# Inspect 48 bytes at offset 0x1A0 inside a binary blob, then convert hex back to raw bytes
+# Inspect 48 bytes at offset 0x1A0, then carve 32 raw bytes cleanly
 xxd -s 0x1a0 -l 48 suspicious.bin
 xxd -p -s 0x1a0 -l 32 suspicious.bin | tr -d '\n' | xxd -r -p > extracted_key.bin
+sha256sum extracted_key.bin
 ```
 
-Unlike `grep -oP`, `rg` respects `.gitignore` by default; pass `-uuu` (`--unrestricted` ×3) in forensic directories so hidden dotfiles or ignored extensions are never silently skipped.
+Never skip `tr -d '\n'` when piping `xxd -p` back into `xxd -r -p`—older `xxd` builds wrap plain hex output at 60 characters, and explicit newline stripping guarantees continuous raw byte reconstruction. Likewise, if you are verifying a 4-byte or 8-byte little-endian integer at a binary offset (`0x1a0`), `xxd -e -l 8 -s 0x1a0` swaps byte order to human-readable endianness on the spot, saving a throwaway Python `struct.unpack` call.
 
 ---
 
-## Safe Extraction with `sed`, `tr` & Checksums
+## Extracting Query Chunks Safely with `sed`
 
-When extracting encoded parameters from raw logs—say hex or base64 tokens tucked inside query strings—anchor your `sed` capture strictly and pipe straight to decoding and hashing:
+To reassemble hex-encoded chunks scattered across HTTP query parameters without accidentally matching neighboring fields, anchor the delimiter (`[?&]chunk=`) and terminate strictly on non-hex characters:
 
 ```bash
-LC_ALL=C sed -nE 's/.*[?&]chunk=([0-9a-fA-F]+).*/\1/p' http_trace.log \
+LC_ALL=C sed -nE 's/.*[?&]chunk=([0-9a-fA-F]+)(&| HTTP\/|$).*/\1/p' http_trace.log \
   | tr -d '\r\n' \
   | xxd -r -p \
   | tee recovered_blob.bin \
   | sha256sum
 ```
 
-Using `LC_ALL=C` here is essential whenever `http_trace.log` might contain stray non-UTF-8 bytes; without it, GNU `sed` or `tr` on some distributions can fail mid-stream on invalid multibyte sequences.
-
 ---
 
-## Defensive Logging & Parser Takeaways
+## Hardening Telemetry Pipelines Against Triage Spoofing
 
-- **Log structured JSON, not space-delimited text:** Space-separated logs break downstream `awk` field positions (`$7`, `$9`) whenever an attacker embeds spaces or quotes inside a User-Agent or query string. Emit schema-validated JSONL.
-- **Avoid double-encoding logs:** Sanitizing control characters (`\r`, `\n`, ANSI escapes) before log emission prevents log-injection spoofing from fooling terminal triage pipelines.
-- **Keep original evidence untouched:** Always stream from read-only files (`zcat`, `awk`, `rg`) and write carved artifacts into a dedicated scratch folder.
+- **Emit schema-validated JSONL, never space-delimited text:** Space-separated access logs break positional `awk` fields (`$7`, `$9`, `$10`) the moment an attacker sends unescaped spaces, quotes, or tabs inside a `User-Agent` or `Referer` header.
+- **Neutralize log injection & ANSI escapes (CWE-117):** Escape `\r`, `\n`, and `\x1b` (`ESC`) before writing user-controlled headers to disk—otherwise an attacker can forge fake log lines or inject terminal control sequences (`OSC` / cursor rewrites) that corrupt an analyst's terminal during live `tail` or `rg` triage.
+- **Keep forensic inputs read-only:** Write carved artifacts to a separate scratch directory and hash originals (`sha256sum`) beforehand so pipeline experiments never alter evidence.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

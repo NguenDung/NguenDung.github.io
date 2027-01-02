@@ -10,64 +10,73 @@ difficulty: "Beginner"
 tags: ["hackthebox", "linux", "cron", "priv-esc", "permissions"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! ✨ On Hack The Box Linux machines, misconfigured scheduled jobs are one of the cleanest lessons in why **least privilege** matters for background automation. A tiny maintenance one-liner that runs as `root` every minute can accidentally hand an unprivileged user full system control through file permissions, `PATH` ordering, or shell wildcard expansion. Let's inspect how these flaws occur and how to replace fragile crontabs with hardened `systemd` timers.
+A maintenance one-liner that works flawlessly in an interactive `root` shell often behaves very differently when `crond` runs it sixty seconds later. `cron` strips almost the entire user environment, defaults to `/bin/sh` instead of `bash`, and passes commands through a non-interactive subshell where directory permissions, `PATH` ordering, and wildcard expansion become part of the privileged attack surface.
 
 ![Suisei Intro](/assets/images/natas/suipad.gif)
 
-## Scheduled Automation & Privilege Boundaries
+## Inside `cron`'s Execution Environment
 
-Cron daemons (`cron`, `crond`) execute commands listed in `/etc/crontab`, `/etc/cron.d/*`, `/etc/cron.{hourly,daily,weekly,monthly}`, and per-user spool files in `/var/spool/cron/crontabs/`. Whenever a job runs as `root`, every directory, script, binary, and argument it touches becomes part of the privileged trust surface.
+`cron` daemons read jobs from `/etc/crontab`, `/etc/cron.d/*`, `/etc/cron.{hourly,daily,weekly,monthly}`, and user spools in `/var/spool/cron/crontabs/`. When `crond` wakes up every minute to run a `root` entry, it forks a child process with minimal environment variables (`PATH=/usr/bin:/bin` unless overridden inside the crontab) and hands the command string to `/bin/sh -c`.
 
-To audit scheduled automation on a Linux host, start by listing all cron definitions and checking ownership and write bits across referenced scripts:
-
-```bash
-# Inspect system-wide crontabs and verify no scripts or parent dirs are group/world-writable
-cat /etc/crontab
-ls -la /etc/cron.d /etc/cron.daily /etc/cron.hourly
-find /etc/cron* /usr/local/sbin /opt/scripts -type f \( -perm -0002 -o -perm -0020 \) -ls 2>/dev/null
+```text
+/etc/crontab (PATH=/home/deploy/bin:/usr/local/sbin:/usr/bin:/bin)
+   │
+   ▼  fork() + execve("/bin/sh", ["-c", "tar -czf /backups/app.tgz *"])
++-------------------------------------------------------------------+
+| 1. Relative command lookup?  --> Searches PATH left-to-right       |
+| 2. Unquoted '*' glob?        --> /bin/sh sorts & expands filenames|
+| 3. Writable script/parent?   --> mv + replace before tick fires   |
++-------------------------------------------------------------------+
+   │
+   ▼  Runs as UID 0 (root) with zero process or filesystem sandboxing
 ```
 
-## Three Classic Cron Failure Modes
+To audit a Linux host's scheduled tasks systematically, inspect every crontab alongside directory ownership—not just the script's own mode bits. Pay special attention to `anacron` tables (`/etc/anacrontab`) and systemd timer overrides in `/etc/systemd/system/`, since legacy servers often run both subsystems side by side and leave forgotten scripts behind after partial migrations:
 
-In lab audits and production incidents alike, three patterns account for almost all cron privilege escalations:
+```bash
+# Dump system crontabs and check both scripts and parent directories for group/world write bits
+cat /etc/crontab
+ls -la /etc/cron.d /etc/cron.daily /etc/cron.hourly
+find /etc/cron* /usr/local/sbin /opt/scripts \( -type f -o -type d \) \( -perm -0002 -o -perm -0020 \) -ls 2>/dev/null
+```
 
-1. **Writable scripts or parent directories:** If `/opt/scripts/cleanup.sh` is owned by `root` (`0755`), yet `/opt/scripts/` is writable by a service group, an unprivileged user can rename and replace `cleanup.sh` before the next tick.
-2. **Relative `PATH` resolution:** Writing `backup.sh` instead of `/usr/local/sbin/backup.sh` inside `/etc/crontab` lets cron resolve the command against its `PATH=` header. If a writable directory like `/home/deploy/bin` sits ahead of `/usr/sbin`, cron executes the wrong binary.
-3. **Unquoted shell wildcards (`*`):** Shell globs expand alphabetically **before** the target utility parses its arguments. Calling `tar -czf /backups/logs.tgz *` inside `/var/log/app/` treats filenames starting with `--` (such as `--checkpoint=1` or `--checkpoint-action=exec=...`) as CLI flags rather than filenames!
+## How Wildcard Injection, `PATH` Hijacking, and `/proc` Leaks Happen
 
-## Hardened Maintenance Scripts & Wildcard Safety
+Three distinct failure modes account for the majority of scheduled-job privilege escalations seen on Hack The Box and in production post-mortems:
 
-Compare a vulnerable legacy maintenance script against a defensive Bash implementation:
+1. **Parent-directory write permissions:** Even if `/opt/scripts/cleanup.sh` is `0755 root:root`, granting a service group write permission on `/opt/scripts/` lets any member of that group `mv cleanup.sh cleanup.sh.bak` and drop a new `cleanup.sh` owned by themselves—because directory entry creation depends on the parent directory's write bit, not the file's permissions.
+2. **Relative `PATH` resolution:** Writing `backup.sh` instead of `/usr/local/sbin/backup.sh` inside `/etc/crontab` resolves the binary against the crontab's `PATH=` header. If a non-root directory such as `/home/deploy/bin` sits ahead of `/usr/sbin`, `crond` executes the user-controlled binary as `root`.
+3. **Alphabetical glob expansion (`*`):** Before `tar` or `rsync` ever starts, `/bin/sh` expands `*` via `glob()` and sorts the resulting `argv[]` entries in ASCII order. Because `-` (`0x2d`) sorts before letters and digits, files named `--checkpoint=1` and `--checkpoint-action=exec=sh payload.sh` inside `/var/log/app/` get parsed as `tar` CLI flags rather than filenames.
+
+One more subtle leak catches operators during incident triage: passing database passwords or API tokens as CLI flags inside a cron script exposes them in `/proc/<pid>/cmdline` to every local user watching `ps` or `pspy` while the job runs—unless `/proc` is mounted with `hidepid=2` and secrets are read from a `0600` credential file instead.
+
+Admins also trip over `run-parts` and permission validation quirks across Linux distributions. On Debian and Ubuntu, placing a script named `backup.sh` inside `/etc/cron.daily/` causes `run-parts` to silently skip it because filenames containing a dot are ignored; engineers notice the silent failure and move the line into `/etc/cron.d/` with an ad-hoc `PATH` header. Worse, while `crond` checks that `/etc/cron.d/` drop-in files themselves are owned by `root` and not group- or world-writable, it performs zero permission checks on the target scripts or directories referenced inside those lines.
+
+## Hardening Shell Maintenance Scripts
+
+When a scheduled job genuinely requires a shell wrapper, lock down `PATH`, avoid unquoted globs, and pass `--` (end-of-options) before any dynamic paths. If the script writes intermediate files before archiving, create a private workspace with `mktemp -d` rather than writing predictable filenames into `/tmp`, which invites symlink-overwrite races unless `fs.protected_symlinks=1` is active:
 
 ```bash
 #!/usr/bin/env bash
-# BAD: relative paths, unquoted globs, no error handling
-# cd /var/log/webapp && tar -czf /var/backups/webapp.tgz *
-
-# GOOD: strict shell options, absolute binaries, and end-of-options (--) protection
 set -euo pipefail
 IFS=$'\n\t'
 
 LOG_DIR="/var/log/webapp"
 ARCHIVE="/var/backups/webapp-$(/usr/bin/date +%F).tgz"
 
-# '--' stops tar from interpreting any filename starting with '-' as an option
+# '-C' + '-- .' avoids shell '*' expansion and blocks leading-dash filename injection
 /usr/bin/tar -czf "$ARCHIVE" -C "$LOG_DIR" -- .
 /usr/bin/chmod 0640 "$ARCHIVE"
 ```
 
-Notice two subtle improvements here:
-- Using `-C "$LOG_DIR" -- .` archives the directory cleanly without relying on shell `*` expansion at all, neutralizing option-injection filenames.
-- Calling `/usr/bin/tar`, `/usr/bin/date`, and `/usr/bin/chmod` by absolute path removes any dependency on inherited `PATH` variables.
+When iterating over individual files with `find`, avoid `for f in $(find ...)`—which breaks on spaces and newlines—and pair `-print0` with `xargs -0` or `-exec ... +` instead. Also keep `umask 027` at the top of backup scripts so temporary archives are never created world-readable even briefly before `chmod` runs.
 
-For file-by-file operations where `find` is needed, always pair `-print0` with `xargs -0` (or `-exec ... +`) so spaces, newlines, or leading dashes in filenames never break parsing.
+## Replacing Root Crontabs with Sandboxed `systemd` Timers
 
-## Migrating Legacy Cron Jobs to Sandboxed Systemd Timers
-
-Even a cleanly written Bash script shouldn't run as `root` if it only needs read access to `/var/log/webapp` and write access to `/var/backups`. Replacing `/etc/crontab` entries with a dedicated `systemd` service and timer lets you drop root completely and enforce kernel sandboxing:
+Even a bug-free Bash script rarely needs `UID 0`. If the job only reads `/var/log/webapp` and writes `/var/backups/webapp`, migrating from `/etc/crontab` to a `systemd` service-and-timer pair lets you drop `root` completely and enforce kernel-level isolation:
 
 ```ini
 # /etc/systemd/system/webapp-log-backup.service
@@ -86,9 +95,10 @@ ProtectHome=yes
 ReadOnlyPaths=/var/log/webapp
 ReadWritePaths=/var/backups/webapp
 CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
 ```
 
-Pair that service with a matching `.timer` unit:
+Pair that unit with a `.timer` that handles missed runs cleanly (`Persistent=true`) and spreads load (`RandomizedDelaySec`):
 
 ```ini
 # /etc/systemd/system/webapp-log-backup.timer
@@ -104,14 +114,14 @@ RandomizedDelaySec=5m
 WantedBy=timers.target
 ```
 
-With `NoNewPrivileges=yes`, `ProtectSystem=strict`, and an empty `CapabilityBoundingSet=`, even if a future script bug existed, the process runs unprivileged with read-only access to the OS tree and zero capability to escalate.
+With `ProtectSystem=strict`, `PrivateTmp=yes`, and an empty `CapabilityBoundingSet=`, the kernel mounts the rest of the filesystem read-only for that process, isolates `/tmp` and `/var/tmp` in a private mount namespace, and strips all POSIX capabilities—so even a logic flaw inside the script cannot modify system binaries or pivot out of its directory boundaries. If the backup script needs a database token, `systemd`'s `LoadCredential=` directive passes the secret into a private `tmpfs` directory (`$CREDENTIALS_DIRECTORY`) readable only by `logarchiver`, keeping it completely out of process arguments and environment dumps.
 
-## Audit & Verification Commands
+## Verification and Exposure Scoring
 
-After deploying the timer, confirm permissions, active schedule state, and `systemd`'s built-in exposure score:
+After deploying the units, check permissions on both the script and unit definitions, activate the timer, and run `systemd-analyze security` to confirm the sandbox score:
 
 ```bash
-# Ensure script and unit files are owned by root:root and non-writable by others
+# Verify strict ownership and non-writable permissions
 stat -c "%a %U:%G %n" /usr/local/sbin/backup-webapp-logs.sh /etc/systemd/system/webapp-log-backup.*
 # Expected: 750 root:logarchiver (script), 644 root:root (unit files)
 
@@ -121,7 +131,7 @@ systemctl list-timers --all | grep webapp-log-backup
 systemd-analyze security webapp-log-backup.service
 ```
 
-Running `systemd-analyze security` gives you an immediate numerical exposure audit across namespaces, capabilities, and filesystem protections — turning scheduled maintenance from a classic CTF privilege escalation path into a verifiable, sandboxed workload.
+You can also inspect `journalctl -u webapp-log-backup.service --since today` for clean exit codes and attach `auditd` watches on `/etc/crontab`, `/etc/cron.d/`, and `/var/spool/cron/` to alert whenever someone re-introduces legacy root cron jobs or modifies scheduled script directories out of band. Reviewing `systemd-analyze security` output after each timer change ensures no unit quietly regresses back to unrestricted root execution.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
