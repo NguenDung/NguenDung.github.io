@@ -8,36 +8,43 @@ difficulty: "Intermediate"
 tags: ["playbook", "mobile-security", "reverse-engineering", "crypto"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Mobile clients operate inside an environment you do not control: users back up phones to cloud accounts, enterprises inspect traffic, and security researchers attach Frida or dump decrypted `.ipa` bundles on jailbroken devices. On iOS, resilient client security starts with getting three fundamentals right: **Keychain accessibility classes & Secure Enclave binding**, **strict App Transport Security (ATS)**, and **clean release entitlements**.
+Unpack a release `.ipa` with `unzip`, run `codesign -d --entitlements - --xml`, and inspect `Info.plist` on almost any fast-moving mobile team's staging build—you will be surprised how often a temporary `NSAllowsArbitraryLoads = true` flag or an overly generous Keychain group quietly survives into production candidates. Mobile apps run on hardware owned by the end user, exposed to cloud backups, corporate TLS proxies, and runtime instrumentation like Frida.
+
+Apple gives iOS engineers strong hardware primitives out of the box, yet those protections only hold when three layers align: **Data Protection Keychain attributes & Secure Enclave binding**, **narrow App Transport Security (`ATS`) exceptions**, and **clean release entitlements**.
 
 ![Suisei Mobile Security](/assets/images/bandit/suipad.gif)
 
 ---
 
-## Mobile Threat Model: Storage, Transport & Binary Metadata
+## How iOS Data Protection and the Secure Enclave Actually Enforce Boundaries
 
-Apple provides hardware-backed Data Protection and the Secure Enclave (`SEP`), yet iOS apps regularly weaken those guarantees through misconfigured defaults:
+Every file inside an iOS app sandbox sits under APFS per-file encryption whose per-file keys are wrapped by hardware UID and user-passcode-derived class keys managed inside the **Secure Enclave (`SEP`)**. The subtle trap is iOS's default file protection class: `NSFileProtectionCompleteUntilFirstUserAuthentication`. Once a user unlocks their phone once after boot, `UserDefaults` property lists, caches, and SQLite databases stay decryptable even when the screen locks again—and are copied into unencrypted backups unless explicitly excluded. If your app stores sensitive offline caches on disk, mark those specific files with `FileProtectionType.complete` (which drops the class key from memory roughly 10 seconds after screen lock, meaning background tasks must handle `EPERM` gracefully) and `isExcludedFromBackup = true`.
 
-- **Storage boundary:** `UserDefaults` and plain SQLite databases reside in the app sandbox container (`NSFileProtectionCompleteUntilFirstUserAuthentication` by default) and are easily read via unencrypted backups or jailbreak file access. Sensitive OAuth refresh tokens and cryptographic keys belong exclusively in the **Keychain** with explicit accessibility and `ThisDeviceOnly` constraints.
-- **Transport boundary:** Disabling App Transport Security globally re-exposes the app to plaintext HTTP downgrade attacks or weak TLS 1.0/1.1 ciphers on untrusted Wi-Fi networks.
-- **Entitlement boundary:** Code-signed entitlements control debuggability, Keychain access groups, and sandbox privileges; shipping debug flags into TestFlight or App Store binaries undermines runtime integrity.
+The **iOS Keychain** (`securityd`) stores credentials in an encrypted SQLite database protected by per-item class keys. Choosing the right `kSecAttrAccessible` attribute decides *when* those keys can be unwrapped, *whether* a passcode is required, and *where* items can migrate:
+
+```text
+  App Process ──▶ Keychain API (kSecUseDataProtectionKeychain)
+                      │
+                      ├──▶ kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                      │       (requires unlocked device; blocks iCloud/backup migration)
+                      │
+                      └──▶ SecAccessControl (.biometryCurrentSet)
+                              └──▶ Secure Enclave (SEP) evaluates Face ID / Touch ID
+                                   before releasing key / signing ECDSA P-256
+```
+
+Three details trip up mobile teams in practice. First, omitting the `ThisDeviceOnly` suffix allows sensitive refresh tokens to migrate across iCloud Keychain or restore onto another device via encrypted Finder/iTunes backups. Second, using the deprecated `kSecAttrAccessibleAlways` (or relying on `AfterFirstUnlock` for high-privilege auth tokens) leaves credentials readable while a stolen device sits locked. Third, `WhenPasscodeSetThisDeviceOnly` is even stricter: it refuses to store the item unless a device passcode is configured, and automatically wipes the item if the user disables their passcode later.
 
 ---
 
-## Common Misconfigurations Across Keychain, ATS & Entitlements
+## Keychain Access Control, Biometry Binding, and Atomicity
 
-1. **Storing tokens with `kSecAttrAccessibleAlways` (deprecated) or missing `ThisDeviceOnly`:** Without `ThisDeviceOnly`, Keychain items can migrate across iCloud Keychain or unencrypted device backups. Furthermore, `Always` allows decryption even while the device sits locked before first unlock.
-2. **Global ATS opt-out (`NSAllowsArbitraryLoads = true`):** Developers often add a blanket ATS bypass during staging to reach `http://localhost` or legacy QA servers and forget to strip it before release.
-3. **Over-broad `keychain-access-groups` or `get-task-allow = true`:** Leaving `get-task-allow` enabled in a distributed binary permits debugger attachment (`lldb`), while wildcard or shared Keychain groups expose secrets to unrelated companion apps if one sibling has a vulnerability.
+For OAuth refresh tokens or session secrets, pair `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` with `SecAccessControlCreateWithFlags` and `.biometryCurrentSet`. Unlike `.userPresence`—which silently falls back to the device passcode if biometry fails—`.biometryCurrentSet` binds the item to the current enrolled Face ID or Touch ID state in the Secure Enclave. If someone adds an extra face or fingerprint later, the SEP invalidates access to that item automatically.
 
----
-
-## Reference Implementation: Keychain Access Control & Scoped ATS
-
-When storing high-value credentials (like refresh tokens or session keys), require `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (or `AfterFirstUnlockThisDeviceOnly` solely for background push-sync daemons) and gate signing operations behind `SecAccessControl` + Secure Enclave where supported:
+Note also that `SecItemAdd` returns `errSecDuplicateItem` (`-25299`) if an entry with the same `(service, account)` primary keys already exists, and on iOS/macOS unified builds `kSecUseDataProtectionKeychain: true` ensures the modern Data Protection Keychain is used consistently:
 
 ```swift
 import Foundation
@@ -67,17 +74,33 @@ func storeRefreshToken(_ tokenData: Data, account: String) throws {
         kSecUseDataProtectionKeychain as String: true
     ]
 
-    SecItemDelete(query as CFDictionary)
-    let status = SecItemAdd(query as CFDictionary, nil)
-    guard status == errSecSuccess else {
-        throw KeychainError.unexpectedStatus(status)
+    let deleteStatus = SecItemDelete(query as CFDictionary)
+    guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+        throw KeychainError.unexpectedStatus(deleteStatus)
+    }
+
+    let addStatus = SecItemAdd(query as CFDictionary, nil)
+    guard addStatus == errSecSuccess else {
+        throw KeychainError.unexpectedStatus(addStatus)
     }
 }
 ```
 
-Using `.biometryCurrentSet` automatically invalidates access if a new Face ID or Touch ID enrollment is added on the device, raising the bar against physical attacker coercion.
+When the threat model calls for **non-exportable device-bound proof-of-possession** (such as mTLS client auth or FIDO-style transaction signing), don't store a raw private key in the Keychain at all. Generate an ECDSA P-256 key directly inside the Secure Enclave using `SecKeyCreateRandomKey` with `kSecAttrTokenIDSecureEnclave`: the Keychain holds only an opaque encrypted key blob wrapped by the SEP's hardware UID, and `SecKeyCreateSignature` executes the elliptic-curve signature inside the Secure Enclave itself so raw private key bytes never enter application RAM—even when an analyst hooks Keychain APIs with Frida or attaches `lldb` on a jailbroken device.
 
-For network transport, keep `NSAllowsArbitraryLoads` set to `false` (or omitted completely, since strict ATS is the default) and scope any unavoidable legacy endpoint inside `NSExceptionDomains`:
+Also watch out for `SecItemAdd` inside background/foreground race paths: calling `SecItemDelete` followed by `SecItemAdd` is safe for single-writer flows, or you can update existing attributes atomically with `SecItemUpdate` when rotating tokens without changing `SecAccessControl`.
+
+---
+
+## Scoped App Transport Security Without Silent Downgrades
+
+By default, iOS ATS enforces HTTPS with TLS 1.2+, forward-secret ECDHE cipher suites, and SHA-256+ certificates signed by trusted CAs. Problems sneak in through three common shortcuts in `Info.plist`:
+
+- **`NSAllowsArbitraryLoads = true`:** Added for local staging and forgotten before release, disabling ATS globally across `URLSession`.
+- **`NSAllowsArbitraryLoadsInWebContent = true`:** Meant for general web browsers, it silently disables ATS protections inside `WKWebView` instances—where hybrid apps often handle OAuth redirects or session cookies.
+- **`NSAllowsLocalNetworking = true`:** Allows cleartext HTTP to `.local` domains and RFC 1918 addresses, which widens exposure if an attacker tricks the app into connecting over a hostile captive portal or local Wi-Fi network.
+
+Keep `NSAllowsArbitraryLoads` explicitly `false` (or omit `NSAppTransportSecurity` entirely if you have zero legacy hosts). When an old partner API genuinely requires a scoped relaxation, constrain it to one exact hostname with `NSIncludesSubdomains = false` and avoid `NSExceptionAllowsInsecureHTTPLoads`:
 
 ```xml
 <!-- Info.plist: Strict ATS with minimal scoped exception -->
@@ -100,7 +123,11 @@ For network transport, keep `NSAllowsArbitraryLoads` set to `false` (or omitted 
 </dict>
 ```
 
-Likewise, keep release `.entitlements` minimal and explicit:
+---
+
+## Auditing Compiled Entitlements and Mach-O Flags
+
+Never trust `.xcodeproj` settings alone when signing off on a release—Xcode build schemes, `.xcconfig` overrides, and provisioning profiles interact at archive time. At launch, Apple Mobile File Integrity (`AMFI`) validates that every entitlement embedded in the Mach-O code signature (`codesign`) falls within the allowlist signed into `embedded.mobileprovision`. Shipping `get-task-allow = true` outside development builds lets anyone attach a debugger (`lldb`) to inspect memory or bypass runtime checks, while wildcard or shared `keychain-access-groups` let a compromise in a companion app read your main app's tokens. Always inspect the compiled `.app` bundle inside the exported `.ipa`:
 
 ```xml
 <!-- Release.entitlements -->
@@ -120,39 +147,34 @@ Likewise, keep release `.entitlements` minimal and explicit:
 </plist>
 ```
 
----
-
-## Static Binary & Entitlement Verification Workflow
-
-Before signing off on a release `.ipa`, run deterministic checks against the unpacked app bundle in CI on macOS:
+Run deterministic verification commands in your macOS CI release job to catch debug entitlements (`get-task-allow`), broad Keychain sharing, ATS bypasses, or missing Mach-O exploit mitigations (`PIE` and stack canaries). Notice how `codesign` inspects what actually shipped inside the signed binary rather than trusting Xcode target checkboxes, while `security cms` decodes the provisioning profile ceiling that AMFI enforces at launch. For App Store builds, `otool -l` also confirms FairPlay encryption load commands (`LC_ENCRYPTION_INFO_64`) are present as expected in the final store-processed binary:
 
 ```bash
-$ unzip -q MyApp-Release.ipa -d /tmp/ipa_audit
-$ codesign -d --entitlements - --xml /tmp/ipa_audit/Payload/MyApp.app | plutil -p -
-{
-  "application-identifier" => "TEAMID1234.com.corp.mobile"
-  "aps-environment" => "production"
-  "com.apple.developer.team-identifier" => "TEAMID1234"
-  "keychain-access-groups" => [
-    0 => "TEAMID1234.com.corp.mobile"
-  ]
-}
+# 1. Unpack the release IPA and dump embedded entitlements
+unzip -q MyApp-Release.ipa -d /tmp/ipa_audit
+codesign -d --entitlements - --xml /tmp/ipa_audit/Payload/MyApp.app | plutil -p -
+# Confirm get-task-allow is absent (or false) and keychain-access-groups is minimal
 
-$ plutil -extract NSAppTransportSecurity xml1 -o - /tmp/ipa_audit/Payload/MyApp.app/Info.plist
-<key>NSAllowsArbitraryLoads</key>
-<false/>
+# 2. Inspect provisioning profile entitlement ceiling
+security cms -D -i /tmp/ipa_audit/Payload/MyApp.app/embedded.mobileprovision | plutil -p -
+
+# 3. Verify ATS configuration in Info.plist
+plutil -extract NSAppTransportSecurity xml1 -o - /tmp/ipa_audit/Payload/MyApp.app/Info.plist
+
+# 4. Check Mach-O PIE header flag and stack protector symbols
+otool -hv /tmp/ipa_audit/Payload/MyApp.app/MyApp
+nm -u /tmp/ipa_audit/Payload/MyApp.app/MyApp | grep stack_chk_fail
 ```
-
-Verify three invariants automatically in the pipeline: `get-task-allow` is absent or `false`, `NSAllowsArbitraryLoads` is never `true`, and `otool -l` confirms Position-Independent Executable (`PIE`) and stack protector symbols are present in the Mach-O binary.
 
 ---
 
-## AppSec Release Checklist
+## Release Gate Checklist
 
-- **Never put secrets in `UserDefaults` or `Info.plist`:** Use Keychain with `*ThisDeviceOnly` accessibility and `kSecUseDataProtectionKeychain`.
-- **Bind high-privilege keys to `.biometryCurrentSet` / Secure Enclave:** Prevent non-exportable signing keys from leaving hardware.
-- **Keep ATS strict in release builds:** Fail CI if `NSAllowsArbitraryLoads` or `NSExceptionAllowsInsecureHTTPLoads` appears in `Info.plist`.
-- **Audit entitlements on the compiled `.app`:** Verify `codesign -d --entitlements` output rather than trusting `.xcodeproj` build settings alone.
+- **Enforce `*ThisDeviceOnly` on all auth secrets:** Never store tokens in `UserDefaults`, `Info.plist`, or unencrypted SQLite files, and exclude sensitive offline caches from iCloud/Finder backups with `isExcludedFromBackup = true`.
+- **Keep `keychain-access-groups` tight:** Only share a group across sibling apps that genuinely share the same trust boundary; one vulnerable companion app or third-party extension inside the same group can read shared entries.
+- **Bind high-privilege signing keys inside the SEP:** Prefer hardware-backed ECDSA P-256 keys via `kSecAttrTokenIDSecureEnclave` with `.biometryCurrentSet` so private key material never hits user-space memory.
+- **Fail CI on `get-task-allow = true` or `NSAllowsArbitraryLoads = true`:** Always parse the signed `.app` bundle inside the `.ipa` rather than source templates, including checking `NSAllowsArbitraryLoadsInWebContent` and `NSAllowsLocalNetworking`.
+- **Disable UI snapshot leakage:** Clear sensitive views or overlay a privacy screen during `applicationWillResignActive` so iOS app-switcher snapshots don't cache account balances or OTP codes on disk.
 
 ---
 

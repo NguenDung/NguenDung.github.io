@@ -11,65 +11,79 @@ tags: ["picoctf", "pwn", "format-string", "mitigations"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Halloo, **SuiiKawaii** here! 👋✨ **Echo Valley** from picoCTF 2025 is a textbook reminder of how a single unformatted `printf(buf)` call can undermine ASLR/PIE even when every modern ELF mitigation is turned on. In this write-up, we inspect the binary's protections, verify how PIE base calculations work from a leaked stack pointer, and lock down the C source with compiler-enforced format hardening.
+Running `checksec` on a modern ELF and seeing green across every row—`Full RELRO`, `Stack Canary`, `NX`, and `PIE`—creates a dangerous sense of safety. None of those four mitigations prevent a single unguarded `printf(buf)` call from reading arbitrary stack frames or writing directly to pointers already sitting on the stack.
+
+That exact gap is what makes **picoCTF 2025 — Echo Valley** (written up here from my lab audit by **SuiiKawaii**) such a sharp case study. Instead of brute-forcing addresses or overflowing buffers, we measure how ELF protections interact with a format string vulnerability, verify PIE base recovery from a leaked return pointer, and lock down the C source at compile time.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Binary Mitigations & The Format String Flaw
+## Why Full Mitigations Don't Stop Format Strings
 
-When an ELF binary passes user-controlled input directly as the first argument to `printf(input)` instead of `printf("%s", input)`, the formatter treats any `%` sequences in `input` as instructions to read registers and stack slots (`%p`, `%x`, `%s`) or write byte counts to memory (`%n`, `%hn`).
+When C code passes user-controlled memory as the format template (`printf(input)`) instead of an argument (`printf("%s", input)`), `vfprintf` parses every `%` specifier inside `input` as a live formatting directive. Each standard ELF mitigation fails to block this for a different architectural reason:
 
-With **Position Independent Executable (PIE)** enabled, the kernel loads the binary's `.text` segment at a randomized base address on every execution. However, **relative offsets between functions and instructions inside the ELF remain constant**—meaning a single leaked code pointer from the stack immediately discloses the randomized PIE base.
+- **NX (No-Execute):** Blocks running shellcode on the stack or heap, but does nothing when execution redirects to existing `.text` functions such as `print_flag`.
+- **Stack Canary:** Protects the saved `RBP` and return `RIP` against *contiguous* buffer overflows (`gets`, `strcpy`). A format string write (`%hn`) jumps straight to a target stack slot without overwriting the canary word in between.
+- **Full RELRO:** Resolves all symbols at load time (`DT_BIND_NOW`) and maps `.got.plt` read-only (`PT_GNU_RELRO`), blocking classic GOT hijacking—which simply shifts attention to stack-resident return addresses.
+- **PIE (Position Independent Executable):** Compiles the binary as `ET_DYN` so the kernel randomizes its base address on every `execve`. However, every *relative offset* inside `.text` stays fixed across runs, meaning a single leaked code pointer collapses ASLR for the whole binary.
 
 ---
 
-## Inspecting Protections & Static Offsets
+## Auditing Protections & Static ELF Offsets
 
-Before debugging, verify which mitigations are active and inspect the static symbol offsets of the echo loop and any privileged target functions (such as `print_flag`):
+Start by verifying the ELF type, segment permissions, and symbol offsets before attaching a debugger:
 
 ```bash
-# Check ELF mitigations and inspect static function addresses
 checksec --file=./valley
-# [*] './valley'
-#     Arch:     amd64-64-little
-#     RELRO:    Full RELRO
-#     Stack:    Canary found
-#     NX:       NX enabled
-#     PIE:      PIE enabled
+# Arch: amd64-64-little | Full RELRO | Canary found | NX enabled | PIE enabled
 
-nm -n ./valley | grep -E "main|echo_valley|print_flag"
+readelf -h ./valley | grep -E "Type:|Entry"
+# Type: DYN (Position-Independent Executable file)
+
+nm -n ./valley | grep -E "print_flag|echo_valley|main"
 # 0000000000001269 T print_flag
 # 0000000000001300 T echo_valley
 # 000000000000140a T main
 
-objdump -d -M intel ./valley | grep -A 8 "<main>:"
+objdump -d -M intel ./valley | grep -A 10 "<main>:"
 ```
 
-Notice **Full RELRO** is enabled: the Global Offset Table (`.got.plt`) is mapped read-only after dynamic linking, so traditional GOT overwrites fail cleanly—forcing any stack corruption analysis to examine saved return addresses or stack frame pointers instead.
+Inspecting `<main>:` confirms the exact return instruction offset immediately after `call echo_valley` (for instance, `0x141f` relative to base `0x0`). Keep that static offset handy: every randomized run adds the exact same delta onto `pie_base`.
 
 ---
 
-## PIE Base Calculation & Stack Frame Verification
+## x86-64 Stack Layout & PIE Base Recovery
 
-In x86-64 System V ABI, `printf` consumes its first 5 varargs from registers (`RSI`, `RDX`, `RCX`, `R8`, `R9`) before walking `$RSP` upwards starting at positional parameter `%6$p`. By testing positional leaks locally in GDB, you can identify which stack slot holds the saved return address back into `main`:
+Under the **x86-64 System V ABI**, `printf(fmt, ...)` consumes its first five variadic arguments from registers (`RSI`, `RDX`, `RCX`, `R8`, `R9`) before walking upwards along `$RSP` starting at positional parameter `%6$p`:
 
 ```text
-pwndbg> b *echo_valley+0x8e   # Break right at call printf@plt
+  Register / Stack Slot       Format Index     Contents During printf(buf)
+  ---------------------------------------------------------------------------
+  RSI, RDX, RCX, R8, R9       %1$p .. %5$p     Unrelated caller / scratch regs
+  [RSP + 0x00]                %6$p             Top of stack (local buffer start)
+   ...                        ...              Local vars & input buffer bytes
+  [RSP + 0x88]                %20$p            Saved RBP / stack pointer
+  [RSP + 0x90]                %21$p            Saved RIP -> main + 0x15 (0x...41f)
+```
+
+Notice why testing in GDB (`pwndbg`) clarifies the math immediately:
+
+```text
+pwndbg> b *echo_valley+0x8e   # Break right on call printf@plt
 pwndbg> r <<< "%20\$p.%21\$p"
 pwndbg> x/22gx $rsp
 0x7fffffffe180: 0x252e702430322500  0x0000000000702431
 ...
-0x7fffffffe218: 0x000055555555541f  <- Saved RIP inside main+0x15
+0x7fffffffe218: 0x000055555555541f  <- Saved RIP inside main
 pwndbg> vmmap valley
     0x555555554000     0x555555555000 r--p     1000      0 /lab/valley
 ```
 
-Subtracting the static return offset (`0x141f`, confirmed via `objdump -d`) from the leaked runtime pointer `0x55555555541f` recovers the exact PIE base `0x555555554000`. Here is a clean local verification script that checks PIE base alignment (`base & 0xfff == 0`) across runs:
+Subtracting the static return offset (`0x141f`) from the leaked runtime pointer (`0x55555555541f`) yields `0x555555554000`. Because ELF load segments align on 4 KiB virtual memory pages, a valid PIE base must satisfy `pie_base & 0xfff == 0`. That bitmask assertion catches wrong stack-slot guesses immediately:
 
 ```python
 from pwn import context, ELF, process
@@ -95,39 +109,52 @@ def verify_pie_leak(slot: int, return_insn_offset: int) -> None:
 verify_pie_leak(slot=21, return_insn_offset=0x141F)
 ```
 
-Page alignment (`pie_base & 0xfff == 0`) is an essential sanity check: because ELF segments are mapped on 4 KiB page boundaries, a valid PIE base always ends in `000`.
+---
+
+## How Positional Parameters & Two-Stage Stack Writes Work
+
+Under the hood, glibc's `vfprintf` behaves differently the moment it encounters a positional specifier like `%21$p`. Instead of reading variadic arguments sequentially, it parses the entire format string in a first pass to build an argument-type table (`args_type[]`) up to the highest requested index, pulls register slots `1..5`, and walks the stack for slots `6..N`. That is why leaking `%21$p` does not require printing twenty noisy `%p` values beforehand—and also why supplying an absurd positional index can trigger out-of-bounds stack reads or `SIGSEGV`.
+
+In a full control-flow audit, recovering the PIE base is step one; step two relies on leaking a stack pointer (such as `%20$p`, the caller's saved `RBP`) so you can compute the exact runtime address of the stack slot holding saved `RIP`. Because ASLR maps the binary's `.text` segment on a 4 KiB boundary while `print_flag` (`+0x1269`) and `main+0x15` (`+0x141f`) reside inside the same 64 KiB window, their upper 48 bits match identically. Only the lowest 16 bits differ—meaning a single 2-byte `%hn` write (printing `0x1269` characters before `%<target_slot>$hn`, rather than billions of bytes for an 8-byte `%n`) cleanly swaps the lower two bytes of saved `RIP` without touching the stack canary or needing a full 64-bit write.
 
 ---
 
-## Enforcing Constant Format Strings & Compiler Hardening
+## Subtle Failure Modes in Format Auditing
 
-Format string vulnerabilities exist solely because a developer treated data as a format template. Fixing the root cause takes one line, and modern compiler flags guarantee the build fails if anyone reintroduces the pattern:
+Three real-world nuances frequently trip up engineers during format-string audits and verification:
+
+1. **Output buffering & input truncation:** If `fgets` caps input at 64 or 100 bytes, packing multiple `%<width>c%<slot>$hn` stages alongside trailing 8-byte pointers requires tight byte budgeting. Using `%c` width specifiers (`%4713c` instead of literal spaces) prints thousands of bytes while consuming only a few bytes of input buffer.
+2. **Null-byte truncation in 64-bit payloads:** Canonical x86-64 user-space addresses (`0x00007fff...`) begin with two leading zero bytes in memory. Placing a target address *before* format specifiers causes `printf` to stop scanning at `\x00`; any real payload must place the format string first and pad out to an 8-byte boundary before appending target pointers.
+3. **glibc `_FORTIFY_SOURCE` enforcement:** When compiled with `-D_FORTIFY_SOURCE=2` (or `3`) and `-O2`, glibc routes `printf` to `__printf_chk(1, ...)`. At runtime, `vfprintf` inspects whether the format string resides in read-only memory; if a writable heap or stack format string contains `%n`, glibc aborts immediately with `*** %n in writable segment detected ***`.
+
+---
+
+## Enforcing Constant Format Strings & CI Gates
+
+The root-cause fix is trivial: never treat untrusted buffers as format templates.
 
 ```c
-/* Vulnerable: user-controlled buffer interpreted as format string */
+/* Vulnerable: buffer parsed as formatting directives */
 // printf(buf);
 
-/* Hardened: constant format literal, or bypass printf entirely */
+/* Hardened: fixed literal format, or bypass printf altogether */
 printf("%s", buf);
-/* Better yet when no formatting is needed: */
 fputs(buf, stdout);
 ```
 
-Compile every C/C++ service with strict format diagnostics and `_FORTIFY_SOURCE=3` (which additionally blocks `%n` writes from non-read-only format strings at runtime in glibc):
+Notice the compiler distinction too: `-Wformat-security` only flags non-literal format strings that have **no extra arguments** (like `printf(buf)`), whereas `-Wformat-nonliteral` (included under `-Wformat=2`) catches dynamic format pointers even when additional arguments are supplied (like `snprintf(dst, n, user_fmt, val)`). For logging wrappers or custom formatters, use `fputs`, `fwrite`, or structured JSON loggers that never interpret user strings as formatting templates, and enforce both compiler and static-analysis gates in CI:
 
 ```bash
-gcc -O2 -Wall -Wextra -Werror=format-security -Wformat=2 \
+# Promote non-literal format strings to hard compile errors + runtime %n protection
+gcc -O2 -Wall -Wextra -Wformat=2 -Werror=format-security \
     -fstack-protector-strong -D_FORTIFY_SOURCE=3 \
     -fPIE -pie -Wl,-z,relro,-z,now -o valley_hardened valley.c
+
+# Static scan C repositories in CI for non-constant printf-family calls
+semgrep --config "r/c.lang.security.audit.format-string" ./src/
 ```
 
----
-
-## Defensive Checklist
-
-- **Promote format warnings to build errors:** Always pass `-Wformat=2 -Werror=format-security` in CI.
-- **Avoid `printf` for raw strings:** Use `fputs()` or `fwrite()` whenever formatting isn't required.
-- **Keep Full RELRO + Fortify enabled:** `_FORTIFY_SOURCE=3` catches writable format strings containing `%n` even if a bug slips past static review.
+For production detection, monitor `journald` / `auditd` and crash telemetry for `*** %n in writable segment detected ***` or unexpected `SIGABRT` spikes inside fortified C/C++ daemons—they are near-zero-false-positive indicators that someone probed a format string bug at runtime.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

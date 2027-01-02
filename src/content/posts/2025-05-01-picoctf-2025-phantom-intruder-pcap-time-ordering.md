@@ -14,77 +14,75 @@ comments: true
 readingTime: 5
 ---
 
-Opening a `.pcap` in Wireshark and immediately clicking **Follow → TCP Stream** works right up until the day the capture file lies about time. In **picoCTF 2025 — Phantom Intruder**, the exfiltrated data sits right there inside small TCP packets, yet reading the capture from top to bottom yields gibberish mixed with decoy traffic. The culprit is a classic forensic trap: **physical record order inside a packet capture is not guaranteed to match chronological packet order**.
+Hitting **Follow → TCP Stream** in Wireshark usually turns packet noise into readable text within three seconds—right up until the day your capture file lies about time. In **picoCTF 2025 — Phantom Intruder**, the exfiltrated data sits in plain sight inside small TCP payloads, yet concatenating frames top to bottom produces scrambled base64 chunks with `=` padding stranded in the middle. The root cause is a classic network-forensics gotcha: **physical record order on disk is not guaranteed to match chronological wire order**.
 
 ![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
-## Physical Frame Index vs. Wire Timeline
+## How PCAP Disk Layout Diverges from Wire Time
 
-A `.pcap` or `.pcapng` file is essentially a header followed by a flat sequence of packet records. Each record stores a capture timestamp (`ts_sec` and `ts_usec` or nanoseconds) alongside the raw link-layer bytes. When Wireshark displays `frame.number`, it is simply counting `1, 2, 3, ...` in the order those records sit on disk—not sorting by `frame.time_epoch`.
+A classic `.pcap` file starts with a 24-byte global header (carrying a magic number such as `0xa1b2c3d4` for microsecond resolution or `0xa1b23c4d` for nanoseconds, plus the link-layer encapsulation type) followed by flat packet records. Each record stores its own `ts_sec` and `ts_usec` capture timestamp ahead of `incl_len`, `orig_len`, and the raw frame bytes. Its modern successor, `.pcapng`, wraps frames inside Enhanced Packet Blocks (`EPB`) paired with Interface Description Blocks (`IDB`), allowing one file to interleave traffic captured across multiple network interfaces.
 
-In real incident-response captures, disk order and chronological order drift apart for several mundane reasons:
+When Wireshark displays `frame.number`, it is simply counting `1, 2, 3, ...` in file-offset order as it parses records sequentially—not sorting by `frame.time_epoch`. In production packet captures, disk order and wire timeline diverge for three common reasons:
 
-- **Concatenated captures:** Analysts or collection scripts combine multiple files with `mergecap -a` (append mode) instead of chronological merge.
-- **Multi-queue NIC ring buffers:** High-throughput capture interfaces flush independent hardware queues out of lockstep under burst load.
-- **Network-path reordering:** Asymmetric routing or middleboxes deliver later segments before earlier ones.
+- **Appended captures:** Analysts or collection daemons concatenate rolling capture files with `mergecap -a` instead of merging chronologically.
+- **Multi-queue RSS NIC buffers:** High-rate capture taps flush parallel RX ring buffers independently under burst load, landing later packets slightly earlier on disk.
+- **Asymmetric path reordering:** Middleboxes or multi-path routing deliver out-of-order TCP segments to the sensor.
 
 ```text
-Disk Record Order (frame.number)      Chronological Order (frame.time_epoch)
---------------------------------      --------------------------------------
-#12  t=1740120418.412  "dE0==\n"      #13  t=1740120415.104  "cGljb0..."
-#13  t=1740120415.104  "cGljb0..." -> #12  t=1740120418.412  "dE0==\n"
-#14  t=1740120419.887  "fQ==\n"       #14  t=1740120419.887  "fQ==\n"
+Disk Record Order (frame.number)        Chronological Order (frame.time_epoch)
+--------------------------------        --------------------------------------
+#12  t=1740120418.412  stream=4 "dE0=="  #13  t=1740120415.104  stream=5 "cGljb0"
+#13  t=1740120415.104  stream=5 "cGljb0" #12  t=1740120418.412  stream=4 "dE0=="
+#14  t=1740120419.887  stream=6 "fQ=="   #14  t=1740120419.887  stream=6 "fQ=="
 ```
 
-If you concatenate payloads in `frame.number` order, base64 slices end up transposed, padding bytes (`=` or `==`) land in the middle of the string, and decoding fails silently or spits out corrupted ASCII.
+Notice the second trap in that diagram: if an exfiltration script opens a *separate* short-lived TCP connection (`tcp.stream`) per chunk, Wireshark resets relative `tcp.seq` to `1` for each stream. That means neither `frame.number` nor `tcp.seq` can reassemble chunks across streams—only `frame.time_epoch` ties the fragments together!
 
 ---
 
-## Fingerprinting Signal vs. Decoy Traffic with `tshark`
+## Isolating Signal from Chaff with `capinfos` & `tshark`
 
-Every forensic triage starts by hashing the evidence read-only and checking high-level capture metadata before drilling into individual packets. Both `capinfos` and `tshark` give you an immediate map of timing anomalies, protocol mix, and payload lengths:
+Before touching packets, hash the original evidence read-only so you have a verifiable chain-of-custody baseline, then inspect capture metadata. `capinfos -o` runs a strict chronological check and immediately warns you if timestamps walk backward anywhere on disk. Pairing that with `tshark -z io,phs` (protocol hierarchy statistics) and `tshark -z conv,tcp` (conversation table showing frame counts, byte totals, and relative start times per 4-tuple) gives you an instant map of where data actually moved:
 
 ```bash
-# Hash the original capture and inspect capture order / duration metadata
 sha256sum myNetworkTraffic.pcap
 capinfos -o -u -c myNetworkTraffic.pcap
 
-# Survey protocol hierarchy and TCP conversations
+# Survey protocol mix and TCP conversation breakdown
 tshark -r myNetworkTraffic.pcap -q -z io,phs
 tshark -r myNetworkTraffic.pcap -q -z conv,tcp
 
-# List application-data frames with timestamps, flags, and payload lengths
+# Inspect data-carrying segments with epoch timestamps, stream IDs, and flags
 tshark -r myNetworkTraffic.pcap -Y "tcp.len > 0" \
   -T fields -e frame.number -e frame.time_epoch -e tcp.stream -e tcp.flags.str -e tcp.len -e tcp.payload | head -n 15
 ```
 
-Notice `capinfos -o`—its strict-time-order check tells you right away whether the capture contains out-of-order timestamps. From there, grouping `tcp.len` values exposes decoy noise versus structured exfiltration:
+Look closely at the `tcp.flags.str` column in that output. Wireshark renders active TCP flags as a fixed 12-character bitmask string: `·······AP···` marks `PSH,ACK` (push buffered application bytes immediately to the socket), `·······A····` marks a bare `ACK`, and `········S···` marks a `SYN`. Filtering out pure handshakes, teardowns, and zero-byte keep-alives narrows the noise down to frames carrying actual payload bytes. From there, grouping `tcp.len` values quickly separates scripted exfiltration from background chatter:
 
 ```bash
-# Compare payload byte lengths across all TCP segments carrying data
 tshark -r myNetworkTraffic.pcap -Y "tcp.len > 0" -T fields -e tcp.len | sort | uniq -c | sort -nr
 ```
 
-Covert scripts frequently stand out because they emit fixed-size chunks (for example, 4-byte or 12-byte base64 blocks with the `PSH,ACK` flag set, `tcp.flags.push == 1`), whereas background handshake traffic or random chaff varies widely in size and lacks consistent timing.
+Covert beaconing scripts frequently stand out by emitting small, uniform payloads (such as 4-byte or 12-byte base64 chunks) with the `PSH,ACK` flag set (`tcp.flags.push == 1`), whereas decoy chatter and normal handshakes scatter across erratic sizes and TCP states.
 
 ---
 
-## Reordering & Decoding Safely in Python
+## Normalizing Timestamps & Decoding Safely in Python
 
-You have two clean ways to normalize time before reassembly: run Wireshark's companion CLI `reordercap` to produce a chronologically sorted copy, or sort explicitly in Python by `(frame.time_epoch, tcp.seq)` so you control tie-breaking when two frames share identical microsecond timestamps:
+When you want Wireshark's GUI or Zeek to behave cleanly, build a chronologically sorted working copy with `reordercap` without modifying the original evidence:
 
 ```bash
-# Optional: create a chronologically sorted working copy without touching the original
 reordercap myNetworkTraffic.pcap sorted_traffic.pcap
+capinfos -o sorted_traffic.pcap
 ```
 
-When writing the reassembly script, watch out for three subtle edge cases:
+In automated Python extractors, sorting directly by `(frame.time_epoch, tcp.stream, tcp.seq)` handles multi-stream exfiltration and breaks ties deterministically if two packets land within the same microsecond. Why include all three fields in the sort key instead of `frame.time_epoch` alone? Because high-speed loopback or burst captures frequently log adjacent segments from the same TCP write with identical microsecond timestamps; adding `(tcp.stream, tcp.seq)` preserves byte order within each socket whenever timestamps collide. Three subtle parsing edge cases are worth guarding against before decoding:
 
-1. **Multi-stream collisions:** If multiple TCP streams exist, group or filter by `tcp.stream` (or 4-tuple) before sorting by `tcp.seq`, because Wireshark's relative `tcp.seq` restarts at `1` for every new connection.
-2. **Duplicate retransmissions:** A retransmitted segment carries the same `tcp.seq` and payload at a later `frame.time_epoch`; deduplicate or filter out `tcp.analysis.retransmission` so chunks aren't repeated.
-3. **Per-packet vs. continuous base64 framing:** A sender might base64-encode each 3-byte slice independently (leaving `=` padding inside the middle of the stream) or encode the full secret once and split it into 4-character segments.
+1. **`tshark` hex formatting differences:** Depending on Wireshark version and profile settings, `-e tcp.payload` prints either continuous hex (`63476c...`) or colon-separated octets (`63:47:6c:...`). Always `.replace(":", "")` before `bytes.fromhex()`.
+2. **Retransmissions & keep-alives:** Filter out `!tcp.analysis.retransmission` and require `tcp.len > 0` so duplicate frames or zero-window probes don't double-insert chunks.
+3. **Per-chunk vs. continuous base64 framing:** A sender may encode each 3-byte slice independently (leaving `=` padding inside intermediate packets) or base64-encode the whole payload once and split it into fixed slices. Calling `base64.b64decode(..., validate=True)` prevents invalid chaff bytes from silently decoding into garbage—and checking both decoding modes avoids false negatives when inspecting unknown exfiltration scripts.
 
 ```python
 import base64
@@ -114,10 +112,9 @@ def extract_ordered_chunks(pcap_path: str, display_filter: str) -> list[bytes]:
         ts = float(parts[0])
         stream_id = int(parts[1])
         seq = int(parts[2])
-        payload = bytes.fromhex(parts[3])
+        payload = bytes.fromhex(parts[3].replace(":", ""))
         records.append((ts, stream_id, seq, payload))
 
-    # Sort strictly by capture epoch first, then stream/sequence
     records.sort(key=lambda item: (item[0], item[1], item[2]))
     return [item[3] for item in records]
 
@@ -126,7 +123,6 @@ if __name__ == "__main__":
     combined = b"".join(chunks)
     print(f"Ordered {len(chunks)} chunks ({len(combined)} bytes): {combined!r}")
 
-    # Decode chunk-by-chunk first (handles independently padded base64 slices)
     decoded_parts = []
     for chunk in chunks:
         token = chunk.strip()
@@ -136,7 +132,6 @@ if __name__ == "__main__":
             decoded_parts.append(token)
     print("Per-chunk decode:", b"".join(decoded_parts))
 
-    # Fallback: decode as a single continuous base64 stream
     try:
         print("Stream decode:", base64.b64decode(combined.strip(), validate=True))
     except Exception:
@@ -147,15 +142,14 @@ if __name__ == "__main__":
 
 ## Forensic Hygiene & SOC Detection Takeaways
 
-- **Normalize before automated carving:** In incident pipelines using Zeek, Suricata, or custom Python extractors, run `capinfos -o` during ingestion and sort out-of-order captures with `reordercap` before running stream reassembly.
-- **Audit TCP anomalies explicitly:** Retransmissions, duplicate ACKs, and out-of-order flags often reveal packet loss, sensor overload, or deliberate evasion:
+- **Verify chronological order before automated carving:** In DFIR pipelines feeding Zeek, Suricata, or custom Python parsers, run `capinfos -o` on ingestion and normalize out-of-order captures with `reordercap` before stream reassembly.
+- **Keep sensor clocks synchronized:** When aggregating captures across multiple taps or SPAN ports, NTP/PTP clock skew of even a few milliseconds can reorder tightly spaced packets—making cross-stream correlation unreliable unless timestamps share a disciplined clock source.
+- **Hunt TCP anomalies and small `PSH,ACK` beacons:** Audit retransmission and out-of-order bursts explicitly, and flag periodic low-byte `PSH,ACK` flows carrying base64-alphabet ASCII (`[A-Za-z0-9+/=]`) to unusual ports:
 
 ```bash
 tshark -r myNetworkTraffic.pcap -Y "tcp.analysis.out_of_order or tcp.analysis.retransmission" \
   -T fields -e frame.number -e frame.time_epoch -e ip.src -e ip.dst -e tcp.seq | head -n 20
 ```
-
-- **Hunt low-and-slow `PSH,ACK` beaconing:** Periodic small `PSH,ACK` segments to non-standard ports—especially ASCII payloads matching `[A-Za-z0-9+/=]`—are high-confidence indicators of scripted C2 staging or covert exfiltration.
 
 ---
 

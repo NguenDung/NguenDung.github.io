@@ -8,41 +8,67 @@ difficulty: "Advanced"
 tags: ["playbook","cloud-security","networking","crypto","blue-team"]
 featured: false
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
-Yahallo! **SuiiKawaii** here — today we are tearing apart flat internal trust in Kubernetes clusters and building cryptographic workload identity from the ground up using **mTLS**, **SPIFFE/SPIRE**, and short-lived **X.509 SVIDs**. If your microservices still authenticate east-west calls with shared static bearer tokens or pod IP allowlists, this playbook is for you!
+In a busy Kubernetes cluster, a pod IP assigned to `checkout-svc` at 10:00 UTC can belong to an unrelated log-shipping daemon by 10:04 UTC. Meanwhile, a single SSRF or path-traversal read against `/proc/self/environ` is enough to extract a static `INTERNAL_API_KEY` and replay it across namespaces for weeks. Flat network trust and long-lived environment secrets break down the moment workloads become ephemeral. Moving to **cryptographic workload identity** with **mTLS**, **SPIFFE/SPIRE**, and short-lived **X.509 SVIDs** ties every east-west connection to a kernel-attested principal instead of an IP address or static bearer string.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Architecture & Threat Model
+## How SPIFFE & SPIRE Attest a Workload Without Pre-Shared Secrets
 
-In a traditional perimeter-centric cluster, east-west traffic between pods travels in plaintext or terminates TLS at an ingress controller, relying on `NetworkPolicy` IP rules or long-lived environment variables (`INTERNAL_API_KEY`) for service authentication. That model collapses under three common failure conditions:
+SPIFFE (Secure Production Identity Framework for Everyone) separates identity naming from infrastructure plumbing. Every workload receives a URI identity—such as `spiffe://prod.mesh/ns/payments/sa/ledger-api`—encoded inside the Subject Alternative Name (SAN) extension of a short-lived X.509 certificate (**X.509 SVID**).
 
-1. **Ephemeral IP churn:** Kubernetes reschedules pods continuously. An IP address authorized for `checkout-svc` at 10:00 UTC can belong to an unrelated, lower-trust batch job by 10:05 UTC.
-2. **Lateral credential harvesting:** An SSRF, path traversal, or sidecar leak exposing `/proc/self/environ` hands an attacker a static API key that stays valid across namespaces for months.
-3. **Permissive mTLS fallback:** Misconfigured service meshes running `PERMISSIVE` mode silently accept unauthenticated plaintext connections from compromised nodes or rogue debug containers.
+SPIRE implements that standard through a two-phase attestation chain so neither a rogue pod nor an unverified VM can mint someone else's certificate:
 
-SPIFFE (Secure Production Identity Framework for Everyone) solves identity at the workload layer by issuing every verified process a **SPIFFE ID** URI (such as `spiffe://prod.mesh/ns/payments/sa/ledger-api`) embedded in a short-lived X.509 **SVID** (SPIFFE Verifiable Identity Document). SPIRE acts as the control plane and node-level attester: it proves node identity via cloud instance metadata or join tokens, proves workload identity via kernel UID/cgroup/Kubernetes pod UID selectors, and streams fresh certificates over a Unix domain socket via the Envoy Secret Discovery Service (SDS) without ever writing private keys to disk.
+```text
+                       ┌──────────────────────────────────┐
+                       │          SPIRE Server            │
+                       │  (Issues Intermediate CA / SVIDs)│
+                       └────────────────▲─────────────────┘
+                                        │ 1. Node Attestation (AWS IID / GCP OIDC / PSAT)
+                                        │    + Batched SVID Signing
+                       ┌────────────────┴─────────────────┐
+                       │       SPIRE Agent (DaemonSet)    │
+                       │  Queries Kubelet + Kernel cgroup │
+                       └────────────────▲─────────────────┘
+                                        │ 2. Workload API (/run/spire/sockets/agent.sock)
+                                        │    SO_PEERCRED (PID/UID) + Envoy SDS Stream
+                       ┌────────────────┴─────────────────┐
+                       │   Pod (App + Envoy Sidecar)      │
+                       │   Memory-only ECDSA P-256 SVID   │
+                       └────────────────┬─────────────────┘
+                                        │ 3. TLS 1.3 mTLS (SAN URI verification)
+                                        ▼
+                               Peer Envoy Sidecar
+```
+
+1. **Node Attestation:** When a SPIRE Agent boots on a worker node, it proves the node itself belongs to the cluster using platform evidence—such as an AWS Instance Identity Document signed by EC2 metadata, a GCP shielded VM OIDC token, a hardware TPM quote, or a projected Kubernetes ServiceAccount Token (`k8s_psat`). Once verified, the Agent receives its own node SVID and authority to request workload certificates scoped to that node.
+2. **Workload Attestation:** When an Envoy sidecar (or SPIFFE-native app) connects to `/run/spire/sockets/agent.sock` over a Unix domain socket, the SPIRE Agent inspects `SO_PEERCRED` to obtain the caller's real kernel PID and UID—something a containerized process cannot spoof across the socket boundary. The Agent maps that PID through `/proc/<pid>/cgroup` and the local Kubelet API to extract exact selectors (`k8s:ns:payments`, `k8s:sa:checkout-svc`, pod UID, container image digest), generates an ECDSA P-256 keypair in memory, gets the CSR signed by SPIRE Server, and pushes the SVID over Envoy's **Secret Discovery Service (SDS)** without ever writing private keys to disk.
+
+By default, SPIRE Agents begin renewing each SVID at roughly **50% of its TTL** (for example, at 30 minutes on a 1-hour certificate) and stream updated `TlsCertificate` and `CertificateValidationContext` bundles atomically over the SDS gRPC channel. Envoy swaps active TLS contexts in memory without tearing down established HTTP/2 connections, giving operators a 30-minute runway to catch a control-plane or database outage before any workload certificate actually expires.
+
+Note the boundary between **X.509 SVIDs** and **JWT SVIDs** as well: use X.509 SVIDs for all direct service-to-service mTLS because the TLS handshake proves live possession of the private key. Reserve JWT SVIDs for Layer-7 HTTP hops through non-mTLS intermediaries or federated cloud IAM exchanges (such as AWS `AssumeRoleWithWebIdentity`), and keep JWT `aud` (audience) claims narrowly scoped since bearer JWTs lack proof-of-possession if leaked from a downstream header.
 
 ---
 
-## Common Mesh Misconfigurations
+## Mesh Misconfigurations That Quietly Break Zero Trust
 
-Even teams that deploy SPIRE or Istio frequently leave gaps that undercut zero-trust guarantees:
+Even clusters running SPIRE and Istio frequently leave gaps that allow lateral movement:
 
-- **Leaving `PeerAuthentication` in `PERMISSIVE` mode:** Useful during initial migration, fatal if forgotten in production because attackers simply dial the pod port without presenting a client certificate.
-- **Overly broad `ClusterSPIFFEID` selectors:** Matching `namespaceSelector` alone instead of binding `podSelector` and `serviceAccountName` lets any pod in the namespace mint the same SVID.
-- **Long SVID TTLs (>24h) without OCSP/CRL:** Revocation in high-churn meshes is impractical; security depends on keeping SVID lifetimes short (15–60 minutes) so stolen credentials expire rapidly on their own.
-- **Authorization rules matching `request.headers` instead of `source.principal`:** Trusting `X-Forwarded-Client-Cert` or custom `X-Service-Name` headers from untrusted hops lets callers spoof service identity.
+- **Leaving `PeerAuthentication` in `PERMISSIVE` mode:** Teams enable `PERMISSIVE` during rollout so legacy callers don't break, then forget to flip to `STRICT`. Any compromised pod outside the mesh simply connects directly to the target container port in plaintext and bypasses mTLS altogether.
+- **Over-broad `ClusterSPIFFEID` selectors:** Matching only `namespaceSelector` lets *any* pod in that namespace—including debug shells or cronjobs—obtain the same privileged SVID. Bind both `podSelector` and `workloadSelectorTemplates` (`k8s:ns`, `k8s:sa`).
+- **Multi-day SVID TTLs:** Certificate revocation lists (CRLs) and OCSP responders add fragile latency inside high-churn clusters. Keep X.509 SVID lifetimes between **15 and 60 minutes** so stolen keys self-expire rapidly without revocation infrastructure.
+- **Authorizing on HTTP headers instead of `source.principal`:** Checking `X-Service-Name` or trusting `X-Forwarded-Client-Cert` (XFCC) from untrusted edges lets callers forge service identities. Configure ingress Envoy listeners with `SANITIZE_SET` (never `APPEND_FORWARD` from untrusted networks) so external clients cannot inject synthetic XFCC headers, and bind mesh policy strictly to the authenticated TLS peer URI.
+- **Unscoped trust-domain federation and CA rotation gaps:** When federating staging and production SPIRE trust bundles, explicitly restrict which remote SPIFFE IDs an `AuthorizationPolicy` accepts—otherwise trusting a staging CA bundle lets staging workloads impersonate prod services if principal rules omit the trust domain. During root CA rotation, always publish the new CA into every workload's `TrustBundle` for at least one full SVID TTL *before* activating it for signing, and verify NTP clock synchronization across nodes so `notBefore` skew never breaks fresh handshakes.
 
 ---
 
-## Concrete Reference Implementation
+## Production Pattern: Scoped SVIDs & Strict Istio Policy
 
-Below is a production pattern pairing a scoped **SPIRE `ClusterSPIFFEID`** custom resource with **Istio `STRICT` mTLS** and a principal-bound **`AuthorizationPolicy`** for a billing backend. Notice how every rule binds directly to the cryptographic SAN URI rather than IPs or headers.
+The manifests below pair a tightly scoped **SPIRE `ClusterSPIFFEID`** with namespace-wide **`STRICT` mTLS** and a principal-bound **`AuthorizationPolicy`** for a billing service. Every authorization decision reads the cryptographic SAN URI negotiated during the TLS 1.3 handshake:
 
 ```yaml
 # 1. Mint a workload-specific SPIFFE ID via SPIRE Controller Manager
@@ -94,18 +120,21 @@ spec:
             paths: ["/v1/charges"]
 ```
 
+Notice that Istio's `principals` field omits the `spiffe://` scheme prefix (`<trust-domain>/ns/<ns>/sa/<sa>`). Including the scheme silently fails to match in Envoy RBAC filters—a common gotcha when migrating policies from raw Envoy configs.
+
 ---
 
-## Verification & Certificate Rotation Telemetry
+## Verifying Handshakes, Rotation & Control-Plane Telemetry
 
-Never assume mTLS or short-lived rotation works just because YAML applied cleanly. Verify both the **Workload API socket output** on a live node and the **TLS handshake behavior** against the listening Envoy sidecar.
+YAML applying cleanly proves nothing about live enforcement. Always verify three layers on a running cluster: the Workload API socket output, a negative TLS handshake test, and Envoy's active SDS certificate store.
 
-First, inspect the issued SVID directly through the SPIRE Agent socket and check its Subject Alternative Name (SAN) and remaining validity window:
+First, inspect the issued SVID directly through the SPIRE Agent socket (never leave exported keys on disk after testing):
 
 ```bash
 # Query the SPIRE Agent Workload API inside a debug-authorized pod shell
 spire-agent api fetch x509 -socketPath /run/spire/sockets/agent.sock -write /tmp/svid-check
 openssl x509 -in /tmp/svid-check/svid.0.pem -noout -subject -issuer -dates -ext subjectAltName
+rm -rf /tmp/svid-check
 
 # Output:
 # subject=O = SPIRE, C = US
@@ -116,22 +145,24 @@ openssl x509 -in /tmp/svid-check/svid.0.pem -noout -subject -issuer -dates -ext 
 #     URI:spiffe://prod.mesh/ns/payments/sa/checkout-svc
 ```
 
-Next, confirm that an unauthenticated TLS client cannot negotiate a session and that Envoy actively requires a trusted client certificate chain:
+Next, dial the target sidecar listener *without* a client certificate to prove `STRICT` mode terminates unauthenticated TLS clients immediately, and inspect Envoy's live secret state with `istioctl`:
 
 ```bash
-# Dial the sidecar listener without a client cert; STRICT mTLS must reject the handshake
+# 1. Confirm STRICT mTLS rejects clients lacking a trusted SVID
 openssl s_client -connect ledger-api.payments.svc.cluster.local:8443 -servername ledger-api </dev/null 2>&1 | grep -E "Verify return|Acceptable client|alert"
 
 # Output:
 # Acceptable client certificate CA names
 # O = SPIRE, C = US
 # SSL3 alert read:fatal:bad certificate
+
+# 2. Verify Envoy received the fresh SDS certificate in memory
+istioctl proxy-config secret deploy/ledger-api -n payments
 ```
 
-Finally, wire Prometheus alerts on Envoy SDS rotation health so certificate renewal failures page operators at 50% TTL—long before SVIDs expire across the fleet:
+Because short-lived SVIDs expire quickly by design, rotation outages become cluster-wide outages if unmonitored. Alert at 50% TTL on Envoy certificate expiry, and also monitor SPIRE Server/Agent metrics for bursts of failed node or workload attestations (`spire_server_node_attest_errors_total`) that signal either broken cluster join tokens or an attacker probing the attestation endpoint:
 
 ```yaml
-# Prometheus alert: catch stalled SVID rotation well before 1h expiry
 groups:
   - name: spiffe-svid-rotation
     rules:
@@ -146,14 +177,14 @@ groups:
 
 ---
 
-## Production Checklist
+## Hardening & Rollout Checklist
 
-- **Enforce `STRICT` mTLS namespace-wide:** Remove `PERMISSIVE` exceptions after rollout and verify rejection with `openssl s_client` from an unenrolled pod.
-- **Bind keys to memory-only SDS streams:** Ensure private keys stay in `tmpfs` or Envoy memory and never persist to container layers or ConfigMaps.
-- **Keep SVID TTLs between 15 and 60 minutes:** Short lifetimes eliminate the operational risk of stale CRL distribution.
-- **Alert on rotation latency:** Monitor `spire_agent_x509_svid_rotations_total` and Envoy cert-expiry gauges so node attestation hiccups surface immediately.
-- **Audit authorization principals:** Deny wildcard principals (`*`) in `AuthorizationPolicy` and scope every rule to exact `namespace + serviceAccount + HTTP method/path` tuples.
+- **Enforce `STRICT` mTLS namespace-wide:** Burn down `PERMISSIVE` exceptions on a fixed schedule and verify rejection with `openssl s_client` from an unenrolled pod.
+- **Keep private keys off persistent disk:** Stream SVIDs over SDS Unix sockets backed by memory-only buffers (`tmpfs` if any wrapper file is required).
+- **Hold SVID TTLs at 15–60 minutes:** Short lifetimes contain credential theft without maintaining brittle CRL distribution.
+- **Sanitize `X-Forwarded-Client-Cert` at ingress:** Strip client-supplied XFCC headers at the edge so external callers cannot spoof internal mesh identities.
+- **Scope `AuthorizationPolicy` tightly:** Deny wildcard principals (`*`) and pair exact `trust-domain/ns/sa` principals with explicit HTTP methods and paths.
 
-Until next time — **Otsumachi!!** 💙☄️✨
+**Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/images/behemoth/sui.gif)

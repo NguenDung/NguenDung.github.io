@@ -11,26 +11,36 @@ tags: ["picoctf", "web", "xss", "recon"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Today we're walking through **picoCTF 2024 — Bookmarklet**, a clean beginner Web challenge that highlights two timeless lessons: client-side JavaScript never hides logic from a reader, and blindly running `javascript:` snippets in your browser is a habit worth unlearning early.
+Try pasting `javascript:alert(1)` directly into Chrome or Firefox's address bar and the browser silently strips the `javascript:` scheme right off the front, turning it into a harmless text query. Browsers added that guardrail specifically to blunt **Self-XSS** social engineering, where attackers convince users to paste obfuscated payloads into the URL bar or DevTools console and hand over their active session.
+
+Yet **picoCTF 2024 — Bookmarklet** hands you a `javascript:(function() { ... })();` snippet in a read-only box and invites you to run it. Treating that as a static code-review task instead of blindly executing it in a live browser tab (**SuiiKawaii** checking in from a quick web audit) teaches two fundamentals at once: how bookmarklets actually execute against an origin, and why client-side transforms never protect secrets.
 
 ![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## Challenge Context & Safe Recon
+## Inspecting `javascript:` URIs Without Executing Them
 
-When you open the **Bookmarklet** challenge page, it presents a snippet formatted as a browser bookmarklet (`javascript:(function() { ... })();`) inside a read-only box and suggests running it in the browser.
+A bookmarklet is simply a URL using the `javascript:` pseudo-protocol. When clicked from a bookmark, the browser evaluates the expression inside the **currently open document's origin**—meaning it inherits full read/write access to the DOM, `localStorage`, non-`HttpOnly` cookies, and authenticated `fetch()` requests to that origin.
 
-Rather than pasting arbitrary `javascript:` code into a live browser tab—which executes with full access to that origin's DOM and cookies—it is good practice to fetch the page source with `curl` and inspect the JavaScript offline first:
+```text
+  [Untrusted Snippet]
+         |
+         +---> Pasted / clicked in Browser ---> Runs in Active Origin DOM (cookies, storage, CSRF)
+         |
+         +---> Fetched via curl & read offline ---> Zero execution; inspect algorithm & constants safely
+```
+
+Pulling the challenge page with `curl` lets you read the exact script as plain text before a JavaScript engine ever touches it:
 
 ```bash
-$ curl -s http://challenge.picoctf.local/ | grep -A 15 "textarea"
+$ curl -sS http://challenge.picoctf.local/ | grep -A 15 "textarea"
 <textarea id="bookmarkletCode" readonly>
 javascript:(function() {
-    var encryptedFlag = "àÒÆÞ¦È¬ëÙ£ÖÓÚåÛÑ¢ÕÓÒ¦ìØ";
+    var encryptedFlag = "àÒÆÞ¦È¬ëÙ£Ö–ÓÚåÛÑ¢ÕÓœÒ¦ìØ";
     var key = "picoctf";
     var decryptedFlag = "";
     for (var i = 0; i < encryptedFlag.length; i++) {
@@ -43,34 +53,26 @@ javascript:(function() {
 </textarea>
 ```
 
----
+No remote API endpoint is contacted, and nothing is computed on the server—the ciphertext, key, and decoding routine are all shipped verbatim in the HTML response.
 
-## Deconstructing the JavaScript Transform
-
-Reading the snippet reveals everything immediately—there is no server call, no hidden API, and no cryptographic secret:
-
-1. **`encryptedFlag` and `key` live in plaintext** inside the client payload.
-2. **Byte-wise repeating-key subtraction:** For every index `i`, the loop takes the UTF-16 code unit of `encryptedFlag[i]` and subtracts the corresponding character code of `key` (`"picoctf"`, cycling via `i % key.length`).
-3. **Why `+ 256` appears before `% 256`:** In JavaScript, the `%` operator is *remainder*, not Euclidean modulo—so `-5 % 256` evaluates to `-5` rather than `251`. Adding `256` keeps the dividend positive before reducing modulo `256`, wrapping character codes cleanly back into `0..255`.
-
-```javascript
-// Equivalent readable breakdown of the bookmarklet core
-function decodeBookmarklet(ciphertext, key) {
-  let out = '';
-  for (let i = 0; i < ciphertext.length; i++) {
-    const c = ciphertext.charCodeAt(i);
-    const k = key.charCodeAt(i % key.length);
-    out += String.fromCharCode((c - k + 256) % 256);
-  }
-  return out;
-}
-```
+That distinction also explains why browsers treat bookmarklets and page links differently under **Content Security Policy (CSP)**: a user-saved bookmark explicitly bypasses the active site's CSP in most browsers because the user installed it intentionally, whereas clicking `<a href="javascript:...">` injected into page markup *is* blocked by a strict `script-src` policy lacking `'unsafe-inline'`. On the other hand, pasting raw `javascript:` URIs from untrusted sites into the address bar or DevTools console runs entirely with your own privilege—which is why browsers strip the scheme on paste and display Self-XSS warnings before allowing console input.
 
 ---
 
-## Reproducing the Decode Safely Offline
+## JavaScript Modulo Quirks & UTF-16 Code Units
 
-You can replicate the exact arithmetic in a standalone Python script (note that Python's `%` operator *already* returns a non-negative remainder for positive divisors, so `(c - k) % 256` behaves identically to JavaScript's `(c - k + 256) % 256`):
+Looking closely at the arithmetic inside the loop reveals two language details worth understanding:
+
+1. **JavaScript `%` is remainder, not Euclidean modulo:** In JavaScript, `-5 % 256` evaluates to `-5` rather than `251`. Passing `-5` into `String.fromCharCode()` wraps via 16-bit unsigned integer conversion (`65531`), producing garbage instead of a printable ASCII byte. Adding `+ 256` keeps the dividend positive (`251`) before `% 256` reduces it cleanly into `0..255`.
+2. **UTF-8 on the wire vs. UTF-16 in the DOM:** Characters like `à` (`U+00E0`) or `–` (`U+2013`) travel over HTTP as multi-byte UTF-8 sequences (`0xC3 0xA0`, `0xE2 0x80 0x93`), which the browser parses into single 16-bit UTF-16 code units (`charCodeAt` returning `224` or `8211`). Because JavaScript reduces `(8211 - k + 256) % 256`, the modulo operation folds decoded Unicode code points cleanly back into a single byte—whereas running raw byte-wise subtraction on un-decoded UTF-8 bytes in C or Python `bytes` would misalign indices!
+
+When auditing real-world frontends where similar transforms are buried inside minified webpack chunks, Chrome DevTools **Pretty-print (`{}`)**, **Logpoints** (which print variable values without pausing or modifying production code), and local AST beautifiers recover the exact control flow without ever running an unknown `eval()` payload inside your primary browser profile.
+
+---
+
+## Offline Verification in Python & Node
+
+Because Python's `%` operator returns a non-negative remainder for positive divisors (`(-5) % 256 == 251`), and Python strings iterate over Unicode code points (`ord(ch)`), a standalone Python decoder matches the browser's `charCodeAt` math without touching a DOM:
 
 ```python
 # Offline decoder for repeating-key mod-256 character subtraction
@@ -82,38 +84,47 @@ def decode_flag(encrypted_flag: str, key: str) -> str:
     return "".join(chars)
 
 if __name__ == "__main__":
-    # Paste the exact extracted string from your challenge instance
+    # Paste the UTF-8 string exactly as extracted from the HTML response
     sample_cipher = input("Ciphertext: ")
     print(decode_flag(sample_cipher, "picoctf"))
 ```
 
-Running that locally prints `picoCTF{...}` without touching a browser DOM or trusting unfamiliar scripts in an active session.
+You can verify the exact same behavior locally in headless Node without an active browser profile:
 
-Why does this habit matter beyond CTFs? Modern browsers actively strip the `javascript:` prefix when you paste a snippet into the address bar specifically to blunt **Self-XSS** social engineering, where attackers trick users into running obfuscated bookmarklets or console payloads that exfiltrate active session tokens. Inspecting client scripts as static text—using `curl`, DevTools **Sources**, or a local Python/Node interpreter—lets you audit the exact logic safely with zero side effects on your browser profile.
+```bash
+node -e '
+const enc = process.argv[1], key = "picoctf";
+let out = "";
+for (let i = 0; i < enc.length; i++) {
+  out += String.fromCharCode((enc.charCodeAt(i) - key.charCodeAt(i % key.length) + 256) % 256);
+}
+console.log(out);
+' "àÒÆÞ¦È¬ëÙ£Ö–ÓÚåÛÑ¢ÕÓœÒ¦ìØ"
+```
+
+Note one shell gotcha when passing non-ASCII characters via `process.argv`: ensure your terminal locale is UTF-8 (`LANG=C.UTF-8` or `[Console]::OutputEncoding = [Text.Encoding]::UTF8`), otherwise shell transcoding corrupts characters above `0x7f` before Node or Python sees them.
 
 ---
 
-## Security Lessons: Client-Side Logic & `javascript:` URIs
+## Production Hardening: Client Secrets & `javascript:` URLs
 
-Even though **Bookmarklet** is a beginner puzzle, the underlying pattern shows up constantly in production web apps:
+Even though Bookmarklet is a beginner puzzle, both failure modes appear constantly in real web applications:
 
-- **Never put secrets or authorization checks in client JS:** Minification, custom char-code math, or bookmarklet wrappers only slow down casual skimming; DevTools and `curl` recover the exact algorithm and constants in seconds. Any license check, discount calculation, or feature flag enforced solely in browser code can be bypassed simply by replaying the underlying HTTP request.
-- **Treat `javascript:` URIs as code execution:** In web applications that render user-supplied links (`<a href={userUrl}>`), accepting `javascript:` turns any clickable link into stored XSS. Always parse URLs and allowlist `http:` / `https:`:
+- **Client-side transforms are never access control:** Minification, Base64, XOR, or custom `charCodeAt` math only delay casual skimming. Never place API secrets, pricing rules, license checks, or authorization gates in browser JavaScript—every client calculation can be inspected and bypassed with `curl`.
+- **Sanitize user-supplied URLs against `javascript:` and `data:`:** Whenever a web app renders user-provided links (`<a href={profileUrl}>`, Markdown links, or OAuth `redirect_uri` values), accepting `javascript:` turns a clickable link into Stored XSS. Parse the URL explicitly and allowlist only `http:` and `https:`:
 
 ```javascript
 export function safeHttpUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl, window.location.origin);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '#';
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
   } catch {
-    return '#';
+    return "#";
   }
 }
 ```
 
-- **Keep sensitive calculations and secrets server-side** behind authenticated endpoints.
-- **Reject `javascript:` and `data:` schemes** in link sanitizers and Markdown renderers.
-- **Enforce `Content-Security-Policy` without `'unsafe-inline'`** as defense-in-depth against injected script execution.
+- **Defense-in-depth with CSP & CI linting:** Ship a strict `Content-Security-Policy` header (`script-src 'self'; object-src 'none'`, omitting `'unsafe-inline'` and `'unsafe-eval'`) so injected `javascript:` handlers fail to execute in modern browsers, and add static rules (`semgrep` / `eslint-plugin-security`) in CI to flag unvalidated `href` bindings and `dangerouslySetInnerHTML`.
 
 ---
 

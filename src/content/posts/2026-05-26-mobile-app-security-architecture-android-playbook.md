@@ -8,29 +8,39 @@ difficulty: "Intermediate"
 tags: ["playbook", "mobile-security", "reverse-engineering", "api-security", "web"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Securing an Android application starts with accepting an uncomfortable truth: **the client runs on hardware you do not control**. Anyone can pull your APK off a device, run `jadx-gui` or `apktool`, attach Frida at runtime, and replay API traffic straight through Burp Suite. Real mobile security therefore pairs strict on-device component hygiene with zero-trust backend APIs.
+Pull a release APK off a test phone, run `jadx-gui`, and within five minutes you usually know whether a mobile team treated the Android client as a trusted boundary. Almost every serious mobile finding starts with the same assumption: someone hid an `is_premium` check in Kotlin, left an internal deep-link Activity exported by accident, or tucked an OAuth secret inside `BuildConfig`. Because the APK runs on hardware you do not own, Frida hooks and Burp proxies will strip client controls—so real Android defense separates **on-device data/IPC hygiene** from **zero-trust backend enforcement**.
 
 ![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
-## Threat Model & High-Impact Android Failure Modes
+## Trust Boundaries Between APK and Backend
 
-When auditing Android apps, the same four architectural flaws surface repeatedly:
+Map out which security properties actually hold on a user-controlled handset versus what must live strictly on your API servers:
 
-1. **Unintended IPC exposure:** Activities, Services, BroadcastReceivers, or ContentProviders marked `android:exported="true"` (or carrying an `<intent-filter>` without explicit restrictions) allow any malicious app on the same phone to invoke internal screens, trigger privileged actions, or read private content URIs.
-2. **Cleartext local persistence & backups:** Storing bearer tokens in standard `SharedPreferences`, SQLite, or `Log.d()` leaks credentials to rooted shells and ADB backups (`android:allowBackup="true"`).
-3. **Permissive `WebView` bridges:** Combining `javaScriptEnabled = true` with `allowFileAccess = true` or `@JavascriptInterface` on untrusted URLs lets an attacker pivot an XSS or deep-link redirect into local file exfiltration or native method invocation.
-4. **Client-enforced business logic:** Hiding "admin" screens or subscription checks inside Kotlin `if` statements collapses the moment someone patches Smali or calls the REST API directly.
+```text
+  [ Untrusted Handset ]                           [ Trusted Backend ]
+  ├─ IPC / Deep Links (Intent validation)         ├─ OAuth2 Auth Code + PKCE
+  ├─ WebView (scheme/host allowlist, no file://)  ├─ JWT scope + BOLA/IDOR checks
+  ├─ EncryptedSharedPrefs (Keystore AES-GCM)      ├─ Play Integrity risk scoring
+  └─ NetworkSecurityConfig (SPKI pin + backup)    └─ Per-account rate limits
+```
+
+Four recurring weaknesses show up across Android audits:
+
+1. **Transitive manifest leakage:** Gradle merges `AndroidManifest.xml` from every third-party AAR dependency at build time. Even when your `app/` manifest looks clean, an analytics or payment SDK can quietly merge an `android:exported="true"` Activity, Service, or ContentProvider—or flip `usesCleartextTraffic="true"`.
+2. **Cleartext local state & ADB backups:** Writing OAuth refresh tokens to standard `SharedPreferences`, Room SQLite without SQLCipher, or `Log.d()` leaks credentials to rooted shells and backups (`android:allowBackup="true"`).
+3. **WebView, ContentProvider & Intent redirection chains:** Mixing `javaScriptEnabled = true` with `allowFileAccess = true` or `@JavascriptInterface` lets a malicious redirect read local app files. Equally common: `ContentProvider` `openFile()` handlers that join `uri.lastPathSegment` into `File(baseDir, ...)` without checking `canonicalPath.startsWith(baseDir.canonicalPath)`, exposing `shared_prefs` or SQLite databases via `../` traversal, or passing an untrusted `getParcelableExtra("next_intent")` straight into `startActivity()` so a rogue app launches unexported internal Activities using *your* app's UID.
+4. **Custom-scheme OAuth hijacking & client-gated authorization:** Any entitlement check, admin toggle, or static API key compiled into DEX bytecode can be bypassed in minutes with Smali patching or Frida. Likewise, OAuth callbacks using custom schemes (`myapp://callback`) can be hijacked by another app on the same phone registering the same scheme; use verified HTTPS **Android App Links** (`android:autoVerify="true"` paired with `/.well-known/assetlinks.json` pinning your Play signing SHA-256 certificate) instead.
 
 ---
 
-## Hardening Manifest Boundaries & Network Policy
+## Manifest Hygiene & SPKI Pinning Tradeoffs
 
-Start in `AndroidManifest.xml`: disable cloud/ADB backups for sensitive apps, explicitly set `android:exported="false"` on every internal component, and restrict any necessary cross-app entry points with `signature`-level custom permissions or strict URI validation.
+Lock down backup behavior and component boundaries in `AndroidManifest.xml`. Starting with `targetSdk >= 31` (Android 12), any component declaring an `<intent-filter>` must explicitly specify `android:exported`, and Android replaces legacy `fullBackupContent` rules with `android:dataExtractionRules` for cloud backup and device-to-device transfers. Set both `allowBackup="false"` and an explicit `dataExtractionRules` XML excluding `sharedpref` and `database` directories so OS-level migrations never copy session tokens off a lost phone:
 
 ```xml
 <application
@@ -58,7 +68,9 @@ Start in `AndroidManifest.xml`: disable cloud/ADB backups for sensitive apps, ex
 </application>
 ```
 
-Next, lock down transport policy in `res/xml/network_security_config.xml`. Disable cleartext HTTP globally, trust only system CAs in release builds (never user-installed certificates unless explicitly scoped to a debug build variant), and—if your threat model requires certificate pinning—always ship **at least two pins** (active leaf/intermediate + backup key) with an expiration date so a routine cert rotation never bricks installed clients:
+Also watch `PendingIntent` flags: always pass `PendingIntent.FLAG_IMMUTABLE` unless a system surface (like inline notification replies) explicitly requires mutability, and never leave implicit `Intent` targets inside mutable `PendingIntent` wrappers where a malicious receiver can fill in the component.
+
+In `res/xml/network_security_config.xml`, disable cleartext HTTP globally and trust only system CAs in release builds. If your threat model calls for certificate pinning, pin the **SubjectPublicKeyInfo (SPKI) SHA-256 hash** of an intermediate or stable key pair rather than a 90-day leaf certificate—and **always include at least one offline backup pin** plus an `expiration` date. Without a backup pin, an emergency CA rotation bricks every installed app until users manually update from the Play Store:
 
 ```xml
 <!-- res/xml/network_security_config.xml -->
@@ -78,19 +90,27 @@ Next, lock down transport policy in `res/xml/network_security_config.xml`. Disab
 </network-security-config>
 ```
 
+Remember what pinning buys you: it stops casual proxy interception on non-rooted devices and corporate TLS inspection proxies, **not** a determined attacker with Frida hooking `TrustManagerImpl` at runtime.
+
 ---
 
-## Keystore-Backed Storage & Safe WebView Configuration
+## Keystore Encryption & WebView Guardrails
 
-Never write raw OAuth refresh tokens to plain `SharedPreferences`. Wrap storage with Android Keystore-backed encryption (`EncryptedSharedPreferences` or `DataStore` encrypted via Jetpack Security / Tink), and harden every `WebView` against file-scheme traversal and arbitrary origins:
+Back local token storage with the hardware-backed Android Keystore (TEE/StrongBox where available). `EncryptedSharedPreferences` encrypts preference keys deterministically with `AES256_SIV` and values with `AES256_GCM` under a Keystore master key. Note that Jetpack's `security-crypto` artifact was deprecated in favor of Tink + `DataStore`, so verify your wrapper uses Tink `AEAD` directly on newer greenfield projects. If you gate sensitive screens behind `BiometricPrompt`, always bind the prompt to a Keystore **`CryptoObject`** (`setUserAuthenticationRequired(true)`) so the hardware keystore releases the session decryption key only after a real biometric check—otherwise a one-line Frida hook on `onAuthenticationSucceeded()` skips the prompt completely.
+
+Similarly, if you share files with external apps via `FileProvider`, scope `<paths>` tightly to a dedicated subdirectory (`<files-path name="exports" path="exports/" />`) rather than exposing the entire app root (`path="."` or `<root-path>`), which would leak private tokens whenever `FLAG_GRANT_READ_URI_PERMISSION` is attached to an outgoing `Intent`.
+
+For embedded `WebView` surfaces, lock down file/content URI access and enforce origin checks on *both* navigation and subresource requests (`shouldInterceptRequest`), because `shouldOverrideUrlLoading` only fires for main-frame navigations—not `<img>`, `<script>`, or `fetch()` calls inside the page:
 
 ```kotlin
 import android.content.Context
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.io.ByteArrayInputStream
 
 fun createSecurePrefs(context: Context) = EncryptedSharedPreferences.create(
     context,
@@ -112,41 +132,52 @@ fun configureSafeWebView(webView: WebView, allowedHosts: Set<String>) {
             val uri = request.url
             return !(uri.scheme == "https" && uri.host in allowedHosts)
         }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val uri = request.url
+            if (uri.scheme != "https" || uri.host !in allowedHosts) {
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            }
+            return super.shouldInterceptRequest(view, request)
+        }
     }
 }
 ```
 
 ---
 
-## Lab Verification & Backend API Defense
+## APK Verification Commands & Backend Defense
 
-After building a release candidate, verify the compiled manifest in an authorized test emulator—don't guess based on source files, because third-party SDK AARs merge extra components into your final `AndroidManifest.xml` at build time:
+Audit the **compiled** release APK rather than guessing from Gradle source files. Every release build should run three fast checks: inspect the merged manifest via `aapt2`, verify unexported Activities reject external `adb shell am start` launches, test exposed `ContentProvider` URIs with `adb shell content query`, and compute your SPKI pins directly from the live TLS chain with `openssl`:
 
 ```bash
-# Inspect final merged manifest permissions and exported components
-$ aapt2 dump xmltree app-release.apk --file AndroidManifest.xml | grep -E "activity|service|provider|exported"
-# Attempt to launch an unexported activity from an external shell context (must fail with SecurityException)
-$ adb shell am start -n com.example.app/.ui.VaultActivity
-Security exception: Permission Denial: starting Intent ... not exported from uid 2000
+# 1. Inspect the final merged manifest from the compiled APK
+aapt2 dump xmltree app-release.apk --file AndroidManifest.xml | grep -E "activity|service|provider|exported|allowBackup"
+
+# 2. Verify unexported internal components reject external shell intents
+adb shell am start -n com.example.app/.ui.VaultActivity
+# Expected: SecurityException: Permission Denial: starting Intent ... not exported from uid 2000
+
+# 3. Compute the exact Base64 SHA-256 SPKI pin for network_security_config.xml
+openssl s_client -servername api.example.com -connect api.example.com:443 </dev/null 2>/dev/null \
+  | openssl x509 -pubkey -noout \
+  | openssl pkey -pubin -outform der \
+  | openssl dgst -sha256 -binary | openssl base64
 ```
 
-Finally, assume an attacker bypasses TLS pinning and strips client checks anyway:
+On the server side, build every mobile endpoint assuming the attacker already dumped your APK and bypassed pinning:
 
-- **Enforce authorization on every API call:** Validate JWT/session scopes and object ownership (`user_id == resource.owner_id`) server-side—never trust client-sent role flags or `is_premium=true` parameters.
-- **Keep OAuth secrets out of the APK:** Use **OAuth 2.0 Authorization Code Flow with PKCE**; never embed static `client_secret` values or cloud admin API keys in `BuildConfig` or `strings.xml`.
-- **Treat Play Integrity as a risk signal:** Device attestation raises the cost of automated abuse, but sensitive transactions should still require step-up auth and server-side rate limiting.
-
----
-
-## Production Checklist
-
-- **Audit merged manifests in CI:** Fail builds if unexpected `android:exported="true"` components or `usesCleartextTraffic="true"` flags appear from transitive dependencies.
-- **Strip debug logs via R8:** Configure ProGuard/R8 `-assumenosideeffects` for `android.util.Log` in release builds so sensitive fields never hit `logcat`.
-- **Maintain pin rotation hygiene:** Always include an offline backup CA/SPKI pin alongside your active pin and monitor pin-failure telemetry before expiration.
+- **OAuth 2.0 Auth Code + PKCE only:** Never ship a static `client_secret`, Firebase admin credential, or third-party cloud key in `BuildConfig` or `strings.xml`.
+- **Object-level authorization (BOLA/IDOR) on every route:** Validate JWT signature, `aud`/`azp`, and database ownership (`resource.owner_id == caller.sub`) server-side on every request.
+- **Play Integrity as risk telemetry:** Treat device attestation verdicts (`MEETS_STRONG_INTEGRITY`, `MEETS_DEVICE_INTEGRITY`) as abuse-scoring signals paired with step-up auth and rate limits—never as a substitute for session authentication.
 
 ---
 
-## Thanks for reading!
+## CI Gates & Release Hardening
+
+- **Fail builds on merged manifest drift:** Diff `merged_manifest/release/AndroidManifest.xml` in CI and reject unexpected `android:exported="true"`, `allowBackup="true"`, or `usesCleartextTraffic="true"` attributes introduced by SDK upgrades.
+- **Strip debug logging via R8:** Add `-assumenosideeffects` rules for `android.util.Log` (`d`, `v`, `i`) in `proguard-rules.pro` so bearer tokens or user PII never leak to `logcat` on release builds.
+- **Monitor pin-failure & replay telemetry:** Track TLS handshake drop rates before pin `expiration` dates, alert on bursts of `invalid_grant` PKCE errors or mismatched `device_id` token replays from single ASNs, and periodically grep decompiled release builds with `jadx` for stray staging URLs or debug flags.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

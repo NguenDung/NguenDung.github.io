@@ -8,53 +8,66 @@ difficulty: "Intermediate"
 tags: ["playbook", "web", "passkeys", "auth-bypass"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Password reuse and SMS OTP interception still drive most account takeovers—and even TOTP authenticator apps fall to Adversary-in-the-Middle (AitM) reverse proxies. Implementing **WebAuthn / FIDO2 passkeys** eliminates shared secrets by binding asymmetric signatures directly to the browser's verified TLS origin.
+Watch an Adversary-in-the-Middle (AitM) reverse proxy intercept a login flow in a lab and one limitation jumps out immediately: passwords and 6-digit TOTP codes sail straight through the proxy to the real identity provider, along with the freshly minted session cookie. Swap in a **WebAuthn / FIDO2 passkey**, and the same proxy hits a brick wall. The browser refuses to hand over a credential scoped to `app.example.com` while the address bar reads `app-example-login.com`—and even if tricked into signing, the signed `origin` field exposes the phishing domain on verification.
+
+Passkeys eliminate shared secrets by binding asymmetric signatures to the browser's TLS origin, yet weak server-side verification reintroduces replay, counter, and account-recovery bugs.
 
 ![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## Architecture & Phishing-Resistance Model
+## Inside the WebAuthn Signing Pipeline
 
-During passkey registration (`navigator.credentials.create`), the user's authenticator generates a fresh asymmetric key pair (typically ECDSA P-256 or Ed25519) scoped strictly to the Relying Party ID (`rp.id`, e.g., `app.example.com`). Only the public key and `credentialId` leave the device.
+When `navigator.credentials.create()` runs, the authenticator creates a fresh key pair (most commonly ECDSA P-256 `alg: -7` or Ed25519 `alg: -8`) bound to the Relying Party ID (`rp.id`, e.g., `app.example.com`). Only the `credentialId` and COSE-encoded public key are returned to the server; the private key never leaves the authenticator or its encrypted OS keychain sync fabric.
 
-At login (`navigator.credentials.get`), the server issues a high-entropy random `challenge`. The browser constructs `clientDataJSON` containing the **real top-level origin** from the address bar, and the authenticator signs `sha256(clientDataJSON) || authenticatorData`:
+During authentication (`navigator.credentials.get()`), the browser constructs `clientDataJSON` using the **true top-level origin** from the address bar, hashes it with SHA-256, and passes it to the authenticator over CTAP2:
 
-```json
-{
-  "type": "webauthn.get",
-  "challenge": "c29tZS1zaW5nbGUtdXNlLTMyLWJ5dGUtcmFuZG9tLW5vbmNl",
-  "origin": "https://app.example.com",
-  "crossOrigin": false
-}
+```text
+  Browser Address Bar (https://app.example.com)
+        │
+        ├──► clientDataJSON = {"type":"webauthn.get","challenge":...,"origin":"https://app.example.com"}
+        │          │
+        │          ▼ SHA-256 (32 bytes)
+        │    clientDataHash ──────────────────────┐
+        │                                         ▼
+  Authenticator ──► authenticatorData       [ ECDSA / Ed25519 Sign ] ──► assertion.signature
+                    ├─ rpIdHash (32 B)
+                    ├─ flags (1 B: UP|UV|BE|BS|AT|ED)
+                    └─ signCount (4 B big-endian)
 ```
 
-If an attacker tricks a user onto `https://app-example-login.com` via an AitM proxy, the browser refuses to present the `app.example.com` credential—or signs the attacker's origin, which your backend immediately rejects.
+Notice the exact byte layout the server must verify:
+- **`rpIdHash` (bytes 0..31):** `SHA-256("app.example.com")`. Must match your configured `rpId`.
+- **`flags` (byte 32):** Bitmask encoding **User Present** (`0x01`, `UP`), **User Verified** (`0x04`, `UV`), **Backup Eligibility** (`0x08`, `BE`), **Backup State** (`0x10`, `BS`), **Attested Credential Data** (`0x40`, `AT`), and **Extension Data** (`0x80`, `ED`).
+- **`signCount` (bytes 33..36):** Big-endian `uint32` signature counter.
+
+Because the signature covers `authenticatorData || sha256(clientDataJSON)`, an attacker cannot tamper with the challenge, swap the `rpId`, or strip the `UV` bit without invalidating the cryptographic signature. On registration, your server also validates the attested **COSE public key** (`kty`, `alg`, `crv`, `x`, `y`) and verifies that `alg` belongs to your strict allowlist (such as `-7` for ES256 and `-8` for EdDSA, avoiding legacy or unexpected algorithms). During authentication, check `clientDataJSON.type === "webauthn.get"` explicitly (and `"webauthn.create"` on registration) so cross-ceremony confusion is impossible.
 
 ---
 
-## Common WebAuthn Implementation Pitfalls
+## Where Real-World Integrations Break
 
-WebAuthn is cryptographically strong, yet flawed server integrations routinely reintroduce auth bypasses:
-- **Challenge replay:** Storing challenges in stateless signed cookies without server-side invalidation lets an attacker replay the same assertion response indefinitely.
-- **Permissive origin or `rpId` checks:** Skipping strict origin allowlists (or accepting `http://` outside `localhost`) breaks phishing resistance.
-- **Ignoring the `UV` (User Verified) flag:** Accepting assertions where only `UP` (User Present) is set allows someone with brief unlocked device access to bypass biometric/PIN verification on sensitive actions.
-- **Broken `signCount` handling for synced passkeys:** Hardware keys increment `signCount` to detect cloning, whereas cloud-synced passkeys (iCloud Keychain, Google Password Manager) often keep `signCount == 0`. Blindly rejecting `0` breaks legitimate multi-device logins.
-- **Insecure recovery fallback:** Leaving unauthenticated SMS OTP or magic-link reset enabled lets attackers downgrade passkey accounts back to phishable factors.
+Even when teams adopt a solid library instead of hand-rolling CBOR/COSE parsing, five implementation mistakes repeatedly undercut passkey security:
+
+1. **Non-atomic challenge consumption:** Storing the random 32-byte `challenge` inside a stateless HMAC cookie—or reading it from Redis without deleting it first—allows an attacker who intercepts one assertion payload to replay it until the TTL expires.
+2. **Ignoring the `UV` bit (`userVerification: "discouraged"`):** Accepting assertions where only `UP` (a simple tap) is set lets anyone with brief physical access to an unlocked laptop authenticate without biometric or PIN verification.
+3. **Naïve `signCount` enforcement on synced passkeys:** Hardware security keys increment `signCount` on each signature to detect physical cloning. Cloud-synced passkeys (iCloud Keychain, Google Password Manager) routinely keep `signCount == 0` across devices because coordinating monotonic counters across offline phones causes race conditions. Rejecting `0` breaks legitimate multi-device logins.
+4. **Over-broad `rpId` or permissive origin allowlists:** Accepting `http://` outside `localhost`, omitting `crossOrigin: false` checks, or setting `rpId` to a shared multi-tenant suffix lets sibling subdomains mint or trigger assertions.
+5. **Phishable recovery downgrades:** Requiring passkeys for login while leaving SMS OTP or clickable magic-link password resets active reduces account security to the weakest recovery channel.
 
 ---
 
-## Reference Server-Side Registration & Assertion Flow
+## Server Verification & Counter Logic
 
-Use a maintained FIDO2 library (such as `@simplewebauthn/server` or `py_webauthn`) rather than hand-rolling COSE/CBOR parsing, and bind every challenge to a single-use Redis `GETDEL` slot:
+Use a vetted FIDO2 server library (`@simplewebauthn/server`, `py_webauthn`, or `go-webauthn`), consume challenges atomically with Redis `GETDEL`, and store the `BE` (`credentialBackedUp`) flag alongside the public key:
 
 ```typescript
 import {
-  verifyRegistrationResponse,
   verifyAuthenticationResponse,
+  type AuthenticationResponseJSON,
 } from "@simplewebauthn/server";
 
 const RP_ID = "app.example.com";
@@ -94,7 +107,7 @@ export async function finishPasskeyLogin(
 }
 ```
 
-Handle `signCount` and backup-eligibility flags (`credentialBackedUp` / `BE` & `BS`) explicitly after verification so you catch cloned hardware tokens without breaking synced passkeys:
+Evaluate `signCount` separately using the backup flags (`BE` / `BS`) so you flag hardware cloning without breaking cloud-synced credentials:
 
 ```typescript
 export function evaluateCounter(
@@ -114,11 +127,34 @@ export function evaluateCounter(
 }
 ```
 
+Watch three subtle edge cases during rollout:
+- **Account enumeration via `allowCredentials`:** Returning a user's `credentialId` list on an unauthenticated email-lookup endpoint reveals whether that email has an account. Prefer **discoverable credentials** (`residentKey: "required"`) with empty `allowCredentials` (conditional UI / passkey autofill) so `userHandle` arrives inside the signed assertion instead.
+- **Cross-origin iframe assertions:** If an embedded third-party checkout or payment widget calls WebAuthn inside an `<iframe>`, the browser requires `allow="publickey-credentials-get *"` on the frame and sets `crossOrigin: true` inside `clientDataJSON`. Always reject `crossOrigin: true` on your primary authentication endpoints unless you intentionally operate a dedicated cross-origin federation architecture.
+- **Domain migrations and Related Origin Requests:** If you serve users across multiple brand domains such as `login.example.com` and `app.example.net`, serve WebAuthn's `.well-known/webauthn` Related Origin Requests JSON manifest rather than relaxing `expectedOrigin` or setting `rpId` to a broad multi-tenant suffix.
+
 ---
 
-## Verification, Virtual Authenticators & Telemetry
+## Inspecting Raw Assertions & Automated CI Tests
 
-Test registration, UV rejection, and origin-mismatch rejection automatically in CI using Chrome DevTools Protocol (CDP) virtual authenticators in Playwright:
+During debugging, you can decode `authenticatorData` and `clientDataJSON` directly from a captured assertion in Python to confirm `rpIdHash`, `UV`, and `BE` flags match expectations:
+
+```python
+import base64, hashlib, json, struct
+
+def b64u_decode(data: str) -> bytes:
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+def inspect_assertion(client_data_b64: str, auth_data_b64: str, expected_rpid: str) -> None:
+    cd = json.loads(b64u_decode(client_data_b64))
+    ad = b64u_decode(auth_data_b64)
+    rp_hash, flags, sign_count = struct.unpack(">32sBI", ad[:37])
+    print("Origin:", cd["origin"], "CrossOrigin:", cd.get("crossOrigin"))
+    print("RP ID hash matches:", rp_hash == hashlib.sha256(expected_rpid.encode()).digest())
+    print(f"Flags=0x{flags:02x} (UP={bool(flags&1)} UV={bool(flags&4)} BE={bool(flags&8)} BS={bool(flags&16)})")
+    print("signCount:", sign_count)
+```
+
+In CI, exercise both happy paths and negative security invariants using Chrome DevTools Protocol (CDP) virtual authenticators in Playwright—specifically testing replayed challenges, `isUserVerified: false`, and spoofed `origin` headers. You can also run a quick `curl` regression against your assertion endpoint with a captured payload: the first POST returns `200 OK`, and an immediate replay of the exact same JSON body must fail with `400` or `401` because Redis already popped the challenge:
 
 ```typescript
 const cdp = await page.context().newCDPSession(page);
@@ -134,17 +170,16 @@ await cdp.send("WebAuthn.addVirtualAuthenticator", {
 });
 ```
 
-Emit structured audit telemetry on every registration and login—recording `aaguid`, `userVerified`, `credentialDeviceType` (`singleDevice` vs `multiDevice`), `signCount`, and origin failures—so security teams spot anomalous downgrades or spoofed-origin attempts early.
-
 ---
 
-## Production Rollout Checklist
+## Production Telemetry & Rollout Hardening
 
-- Consume challenges atomically from a short-TTL server store (`GETDEL` in Redis) and reject reused or missing challenges.
-- Enforce exact `expectedOrigin` (`https://`) and `expectedRPID` matches in every verification call.
-- Require `userVerified: true` (`UV`) for initial sign-in and step-up authorization (payouts, email changes, API key creation).
-- Support multi-passkey enrollment per user and gate account recovery behind identity-verified or phishing-resistant fallback policies—never silent SMS downgrade.
-- Automate negative WebAuthn tests (wrong origin, replayed challenge, `isUserVerified: false`) in CI using CDP virtual authenticators.
+Log structured WebAuthn verification telemetry (`aaguid`, `userVerified`, `credentialDeviceType`, `credentialBackedUp`, `signCount`, and failure reason) on every assertion. Alert your SOC when a single account generates a `suspicious_clone` counter event, repeated `origin_mismatch` errors (an active phishing proxy targeting your users), or a sudden switch from a hardware `aaguid` to an email/SMS recovery flow.
+
+- **Atomic single-use challenges:** Read and delete challenges via Redis `GETDEL` with a 120–300 second TTL.
+- **Strict origin & RP binding:** Pin `expectedOrigin` to exact `https://` origins and enforce `requireUserVerification: true` for sign-in and sensitive step-up actions.
+- **Multi-passkey enrollment & strong recovery:** Let users register at least two passkeys (e.g., phone + laptop or hardware key) and require identity proofing or backup hardware keys for recovery instead of silent SMS fallback.
+- **Attestation policy by risk tier:** Use `attestation: "none"` for consumer passkeys, and enforce FIDO Metadata Service (MDS3) AAGUID allowlists only when compliance requires hardware-bound enterprise tokens.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

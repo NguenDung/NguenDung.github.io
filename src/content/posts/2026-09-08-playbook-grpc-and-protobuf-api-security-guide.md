@@ -8,29 +8,54 @@ difficulty: "Intermediate"
 tags: ["playbook", "web", "grpc", "api-security"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Because gRPC runs over binary HTTP/2 framing instead of human-readable JSON, teams often assume internal `.proto` contracts are "obscure enough" to stay safe. In reality, unhardened gRPC services routinely leak their entire RPC catalog via Server Reflection, accept unbounded `repeated` payloads, and leave long-lived HTTP/2 streams vulnerable to resource exhaustion. Let's lock them down!
+Because gRPC traffic crosses the wire as binary length-prefixed Protobuf frames over HTTP/2 rather than readable JSON, engineering teams frequently assume internal service contracts stay obscure enough to avoid casual abuse. Then someone points `grpcurl list` at a misconfigured gateway and dumps every service name, enum value, and administrative RPC in one second—or sends a 4 MiB `repeated` array that stalls worker goroutines without tripping a single WAF rule. Securing gRPC means hardening the HTTP/2 transport, the schema boundary, and per-method authorization together.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
-## gRPC & HTTP/2 Threat Model
+## How gRPC Changes the API Attack Surface
 
-gRPC multiplexes binary Protobuf frames over persistent HTTP/2 connections. That architecture delivers low latency, but it changes how classic API vulnerabilities manifest:
+A gRPC call rides inside multiplexed HTTP/2 `DATA` and `HEADERS` frames rather than one-shot HTTP/1.1 requests:
 
-- **Schema discovery via Server Reflection:** Leaving `grpc.reflection.v1` / `v1alpha` enabled on public or semi-trusted ingress exposes every package name, RPC method, enum, and message field to any caller running `grpcurl list`.
-- **Deserialization & allocation DoS:** While Protobuf avoids arbitrary type-instantiation gadgets like Java serialization, an attacker can still send deeply nested messages or multi-megabyte `repeated` / `bytes` fields up to `MaxRecvMsgSize` (defaulting to 4 MiB in many SDKs, or higher when bumped carelessly for file uploads).
-- **Missing deadlines & HTTP/2 stream exhaustion:** Without enforced client/server `grpc-timeout` headers and HTTP/2 `MAX_CONCURRENT_STREAMS` caps, slow callers or Rapid Reset (`RST_STREAM`) floods pin worker goroutines and database connections indefinitely.
-- **Transport vs. method-level authorization gaps:** Verifying mTLS at an Envoy proxy only proves *which service* connected—not whether that caller is authorized to invoke `AdminService/DeleteTenant` instead of `OrderService/GetOrder`.
+```text
+Caller (HTTP/2 + Protobuf Wire)
+   │  :authority, :path (/orders.v1.OrderService/BatchLookup), grpc-timeout
+   ▼
+L7 Proxy / Envoy (Stream Caps, TLS Termination, Route Timeout)
+   │
+   ▼
+gRPC Server (Frame Size Cap ──► mTLS Peer Check ──► Interceptors)
+   │                                                    ├─► Deadline Clamp
+   │                                                    ├─► Protovalidate
+   │                                                    └─► FullMethod RBAC
+   ▼
+RPC Handler & Downstream Context Propagation
+```
+
+Protobuf's wire format (tag + varint / length-delimited byte slices) eliminates classic Java/PHP type-instantiation RCE gadgets, because the receiver only materializes statically compiled message types. However, three protocol quirks still cause real production bugs:
+
+1. **Zero-value defaults in `proto3`:** Omitted fields do not fail parsing; strings silently become `""`, integers become `0`, and enums become their `0` variant. If a handler forgets to check for an empty `tenant_id` or `ROLE_UNSPECIFIED = 0`, validation passes by accident—and when JSON-to-Protobuf transcoding (`grpc-gateway` or Envoy gRPC-JSON transcoder) sits in front of the service, `camelCase` vs `snake_case` naming or `google.protobuf.Any` polymorphic fields can introduce subtle type-confusion mismatches between the REST edge and the gRPC backend.
+2. **Unknown fields and allocation pressure:** Protobuf decoders preserve unknown field tags by default, and deeply nested recursive messages or oversized `repeated` / `bytes` slices up to `MaxRecvMsgSize` (often 4 MiB by default, or raised carelessly for uploads) can trigger CPU and heap exhaustion before business logic runs.
+3. **Long-lived HTTP/2 streams:** Unlike unary JSON APIs, bidirectional streams stay open indefinitely unless bounded by `MAX_CONCURRENT_STREAMS`, keepalive enforcement, and idle timeouts—making gRPC endpoints prime targets for HTTP/2 stream exhaustion, slow-loris frame dripping, and `RST_STREAM` Rapid Reset floods.
 
 ---
 
-## Concrete Hardened Contract & Server Pattern
+## Four Common Failure Modes in Production
 
-Defense starts inside the `.proto` schema using **Protovalidate** (`buf.validate`) constraints so malformed inputs fail before business logic ever runs:
+- **Server Reflection left enabled outside dev:** Registering `grpc.reflection.v1` / `v1alpha` on staging or internet-facing listeners lets any client enumerate packages, message layouts, and hidden admin methods without possessing `.proto` files.
+- **Transport mTLS mistaken for method-level RBAC:** Validating a client certificate only proves *which service* opened the HTTP/2 connection. Without checking `info.FullMethod` (such as `/admin.v1.BillingAdmin/RefundOrder`) against the caller's certificate SAN or JWT scopes, a compromised read-only microservice can invoke write or admin RPCs on the same server.
+- **Untrusted gRPC metadata headers:** Gateways often read caller identity from incoming `x-user-id` or `x-tenant-id` metadata. If the edge proxy fails to strip and overwrite those keys—or forwards arbitrary HTTP headers mapped into `metadata.FromIncomingContext`—callers behind a permissive route can spoof any tenant.
+- **Unbounded server execution and verbose internal errors:** If a server sets no maximum `context.WithTimeout`, a caller sending no `grpc-timeout` header (or setting `999999H`) can pin expensive SQL joins long after the client disappears. Equally common, returning raw `err.Error()` inside `status.Error(codes.Internal, err.Error())` leaks database table names, SQL syntax, or internal hostnames straight back to unprivileged callers.
+
+---
+
+## Schema-First Validation & Hardened Go Server
+
+Start in the `.proto` contract itself using **Protovalidate** (`buf.validate`). Explicit field rules catch `proto3` zero-value omissions, malformed IDs, and oversized `repeated` slices before your database layer sees them:
 
 ```protobuf
 syntax = "proto3";
@@ -48,7 +73,7 @@ message BatchLookupRequest {
 }
 ```
 
-Next, wire strict transport, message-size bounds, HTTP/2 keepalive enforcement, deadline clamping, and schema validation into the gRPC server initialization (shown here in Go):
+At the server layer, combine TLS 1.3 mutual auth, tight frame and stream limits, keepalive ping enforcement, deadline clamping, schema validation, and explicit method-level authorization. Keep one crucial detail in mind: **`grpc.UnaryInterceptor` only guards unary calls**—if your service exposes server-side or bidirectional streaming RPCs, wire a matching `grpc.StreamInterceptor` that validates each `RecvMsg` and enforces stream lifetimes too:
 
 ```go
 package main
@@ -65,6 +90,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -72,16 +98,21 @@ import (
 
 func buildHardenedServer(caPool *x509.CertPool, serverCert tls.Certificate, v protovalidate.Validator) *grpc.Server {
 	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS13,
-		ClientAuth: tls.RequireAndVerifyClientCert,
-		ClientCAs:  caPool,
+		MinVersion:   tls.VersionTLS13,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		ClientCAs:    caPool,
 		Certificates: []tls.Certificate{serverCert},
 	}
 
-	// Enforce validation + maximum 5s server deadline on every unary RPC
 	unaryGuard := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
+
+		if p, ok := peer.FromContext(ctx); ok {
+			if tlsInfo, ok := p.AuthInfo.(credentials.TLSInfo); !ok || len(tlsInfo.State.VerifiedChains) == 0 {
+				return nil, status.Error(codes.Unauthenticated, "valid client cert required")
+			}
+		}
 		if msg, ok := req.(proto.Message); ok {
 			if err := v.Validate(msg); err != nil {
 				return nil, status.Error(codes.InvalidArgument, "schema validation failed")
@@ -101,7 +132,7 @@ func buildHardenedServer(caPool *x509.CertPool, serverCert tls.Certificate, v pr
 		grpc.UnaryInterceptor(unaryGuard),
 	)
 
-	// Never expose Server Reflection in production builds
+	// Distribute descriptors via Buf Schema Registry / CI; never expose Reflection in prod
 	if os.Getenv("ENV") == "local-dev" {
 		reflection.Register(srv)
 	}
@@ -111,16 +142,16 @@ func buildHardenedServer(caPool *x509.CertPool, serverCert tls.Certificate, v pr
 
 ---
 
-## Lab Verification with `grpcurl`
+## Staging Verification & Ingress Framing
 
-Validate these invariants against your staging listener using `grpcurl`. First, verify that reflection probes fail closed outside local development, and confirm that malformed identifiers or oversized `repeated` arrays return `InvalidArgument` at the interceptor boundary before touching any downstream database queries. Notice how deadline propagation works across hops too: when an upstream API gateway sets a 2-second `grpc-timeout`, downstream microservices inherit the remaining budget automatically through `context.Context` rather than spinning forever on hung backends.
+Verify reflection suppression, input validation, and deadline propagation directly against your staging listener using `grpcurl`. Notice how `grpc-timeout` propagates across service hops: when an API gateway sets `grpc-timeout: 2S`, downstream services inherit the remaining budget through `context.Context` rather than running detached queries after the edge times out:
 
 ```bash
-# 1. Confirm Server Reflection is disabled outside local-dev
+# 1. Confirm Server Reflection fails closed outside local-dev
 grpcurl -cert client.crt -key client.key -cacert ca.crt api.internal:8443 list
 # Failed to list services: server does not support the reflection API
 
-# 2. Send a malformed tenant_id using compiled proto descriptors; expect InvalidArgument
+# 2. Send a malformed tenant_id using compiled descriptors; expect InvalidArgument
 grpcurl -proto orders.proto -cert client.crt -key client.key -cacert ca.crt \
   -d '{"tenant_id":"not-a-uuid","order_ids":["ord_abc123456789"]}' \
   api.internal:8443 orders.v1.OrderService/BatchLookup
@@ -129,10 +160,9 @@ grpcurl -proto orders.proto -cert client.crt -key client.key -cacert ca.crt \
 #   Message: schema validation failed
 ```
 
-At the ingress / Envoy layer, also cap HTTP/2 stream concurrency and propagate `x-grpc-timeout` / route timeouts so upstream handlers abort cleanly when a client drops:
+At the Envoy / ingress proxy layer, bound HTTP/2 stream concurrency and flow-control windows so slow-reading clients cannot buffer megabytes per connection:
 
 ```yaml
-# Envoy HTTP/2 connection manager hardening snippet
 http2_protocol_options:
   max_concurrent_streams: 100
   initial_stream_window_size: 65536
@@ -141,16 +171,21 @@ route:
   timeout: 5s
 ```
 
+If your edge exposes **gRPC-Web** (`application/grpc-web`) or **Envoy gRPC-JSON transcoding** to browsers, verify two additional boundaries before shipping. First, browsers send CORS preflights (`OPTIONS`) and cookies automatically—so every cookie-authenticated gRPC-Web gateway needs strict `Origin` allowlists and CSRF defenses just like a REST endpoint. Second, treat `google.protobuf.Any` and deeply nested map fields with extra suspicion in transcoded routes, because malformed JSON can trigger excessive reflection or validation allocations inside the proxy before the upstream gRPC server even sees the frame.
+
+For method-level authorization in Go or Envoy RBAC, map every RPC `FullMethod` (`/orders.v1.OrderService/BatchLookup`) explicitly to allowed caller SAN URIs or JWT scopes, defaulting unknown methods to `codes.PermissionDenied`. Whenever a service introduces streaming RPCs, wrap `grpc.ServerStream` inside a `StreamInterceptor` that enforces `v.Validate(msg)` on every `RecvMsg` call and caps total stream duration—never rely on connection establishment checks alone.
+
 ---
 
-## Production Hardening Checklist
+## Telemetry & Production Hardening
 
-- **Disable `reflection.Register` in production:** Distribute versioned `.proto` descriptors via Buf Schema Registry (BSR) or CI artifacts instead.
-- **Require TLS 1.3 mTLS (`RequireAndVerifyClientCert`):** Never run `insecure.NewCredentials()` across cluster nodes or VPC boundaries.
-- **Cap `MaxRecvMsgSize` and `MaxConcurrentStreams`:** Tune them per service rather than inheriting permissive multi-megabyte defaults.
-- **Enforce `protovalidate` and method-level RBAC in interceptors:** Bind client certificate SANs or JWT claims to exact `FullMethod` allowlists (`/orders.v1.OrderService/BatchLookup`).
-- **Clamp server-side deadlines:** Always wrap handlers with a maximum `context.WithTimeout` even if the caller supplies no `grpc-timeout` header.
+Emit structured access logs keyed by `grpc.service`, `grpc.method`, `grpc.code`, peer certificate SAN (`spiffe://...` or DNS SAN), and latency—while explicitly avoiding dumping raw Protobuf payloads that may hold PII or tokens. Alert on spikes in `Unauthenticated`, `PermissionDenied`, `InvalidArgument`, and `ResourceExhausted` status codes; repeated `InvalidArgument` hits on a single RPC often reveal automated fuzzing against compiled descriptors.
 
-Until next time — **Otsumachi!!** 💙☄️✨
+- **Disable `reflection.Register` in staging and production:** Share versioned `.proto` descriptors through Buf Schema Registry (BSR) or build artifacts.
+- **Enforce TLS 1.3 mTLS (`RequireAndVerifyClientCert`):** Eliminate `insecure.NewCredentials()` across VPC and cluster boundaries.
+- **Bind `FullMethod` RBAC to peer identity:** Map client certificate SANs or verified JWT claims to explicit RPC allowlists, and cover streaming RPCs with `StreamInterceptor`.
+- **Cap frame sizes, stream windows, and deadlines:** Tune `MaxRecvMsgSize`, `MaxConcurrentStreams`, and server `context.WithTimeout` per service rather than keeping multi-megabyte defaults.
+
+**Otsumachi!!** 💙☄️✨
 
 ![Otsumachi](/assets/images/linux/suimaid.gif)

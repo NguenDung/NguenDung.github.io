@@ -11,20 +11,18 @@ tags: ["picoctf", "web", "lfi-rfi", "php"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Yahallo — **SuiiKawaii** here! 💙✨ Today we're reviewing **picoCTF 2022 — Forbidden Paths**, a clean Beginner Web challenge that demonstrates why blocking absolute paths in PHP does almost nothing when relative `../` sequences remain valid. Let's look at how the working directory shapes path resolution and how `basename()`, `realpath()`, and explicit lookup maps lock file reads down completely.
+Blocking paths that start with `/` looks completely reasonable in a quick code review—until you remember how POSIX resolves a relative filename against the PHP process's current working directory (`getcwd()`). **picoCTF 2022 — Forbidden Paths** sits right on that gap: a document reader hosted under `/usr/share/nginx/html/` rejects leading slashes while leaving `../` traversal untouched, letting a relative path walk straight up to `/flag.txt`.
 
 ![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
-## Challenge Overview & Directory Layout
+## How VFS Resolution Defeats Leading-Slash Checks
 
-In **Forbidden Paths**, the web application hosts a small document reader under `/usr/share/nginx/html/` (for example, `index.php` and `read.php`) alongside a text file sitting several levels higher at `/flag.txt`. The UI lets visitors supply a `filename` parameter to read static `.txt` files placed in the web root.
-
-When you submit a path starting with `/`, the backend rejects it as an "unauthorized" or "forbidden" path. That gives the *illusion* of confinement to the web directory—until you remember how POSIX filesystems resolve relative paths against the PHP process's current working directory (`getcwd()`).
+In the challenge setup, the web app serves files from `/usr/share/nginx/html/` while the target file resides at `/flag.txt`. Sending an absolute path triggers a rejection message:
 
 ```http
 POST /read.php HTTP/1.1
@@ -39,15 +37,11 @@ Content-Type: text/html; charset=UTF-8
 <p>Path not allowed: absolute paths are blocked.</p>
 ```
 
----
-
-## Dissecting the Filter Bypass
-
-The core flaw in this class of PHP file-reader vulnerabilities is checking *what the user string starts with* instead of checking *where the resolved inode actually lives*. Consider a simplified PHP handler representing the broken logic:
+Behind the scenes, the vulnerable handler validates only the first byte of the raw string before concatenating it onto the web root:
 
 ```php
 <?php
-// Vulnerable pattern: rejects leading '/', ignores relative traversal
+// Vulnerable: inspects only leading '/', ignores relative traversal and wrappers
 $filename = $_POST['filename'] ?? '';
 
 if (str_starts_with($filename, '/')) {
@@ -64,29 +58,49 @@ if (file_exists($target)) {
 }
 ```
 
-Because `str_starts_with($filename, '/')` only inspects the first byte, a relative payload such as `../../../../flag.txt` sails straight past the check. When concatenated onto `/usr/share/nginx/html/`, the kernel's VFS layer walks up four parent directories:
+Because `str_starts_with($filename, '/')` checks syntax rather than the resolved inode, `../../../../flag.txt` passes unimpeded. Once PHP hands `/usr/share/nginx/html/../../../../flag.txt` to the Linux VFS layer, each `..` dentry steps up one directory toward `/` (and any extra `..` at `/` simply stays at `/`):
 
-1. `/usr/share/nginx/html/..` → `/usr/share/nginx`
-2. `/usr/share/nginx/..` → `/usr/share`
-3. `/usr/share/..` → `/usr`
-4. `/usr/..` → `/`
+```text
+  Concatenated path: /usr/share/nginx/html/../../../../flag.txt
+                       │    │     │    │    ▲   ▲   ▲   ▲
+                       └────┴─────┴────┴────┘   │   │   │
+                        4x '..' walks up to '/' ┘   │   │
+                                                    ▼
+                                              Resolves to /flag.txt
+```
 
-From `/`, `flag.txt` resolves directly to `/flag.txt`. Even worse, adding naive string replacements like `str_replace('../', '', $filename)` fails against nested sequences (`....//`) or backslash normalization on cross-platform stacks.
+Notice why knowing the server's working directory (`getcwd()`) or web root depth barely slows anyone down: because `..` at the filesystem root `/` is a no-op that resolves right back to `/`, sending extra `../` segments (say, eight or twelve instead of four) still lands cleanly on `/flag.txt`. Unlike reading `/etc/passwd` through an exact depth guess, over-shooting with extra `../` levels reliably anchors any relative traversal back to `/` regardless of how deeply nested the document root happens to be. In practice, checking `getcwd()` inside PHP only proves how fragile relative-path assumptions are whenever container base images or Nginx vhost directories shift across deployments.
+
+Notice that naive string-stripping fixes like `str_replace('../', '', $filename)` fail just as badly: a nested string like `....//` collapses back into `../` in a single pass, and mixed separators (`..\`) behave inconsistently across platforms or reverse proxies. Even worse, if an application ever concatenates user input without fixing a directory prefix first, PHP's `file_get_contents()` passes the string through `php_stream_open_wrapper()`—meaning stream wrappers such as `php://filter/convert.base64-encode/resource=/etc/passwd` can execute without touching traditional directory traversal at all.
+
+Because the HTTP `POST` body is parsed directly into `$_POST['filename']` after one URL-decoding pass, double-encoding tricks (`%252e%252e%252f`) will fail against a plain `$_POST` lookup unless the application runs an extra `urldecode()` manually. Calling `urldecode()` on `$_GET` or `$_POST` values is itself a classic footgun: it silently re-introduces `%2e%2e%2f` traversal *after* an upstream WAF or router rule already inspected the single-decoded request.
 
 ---
 
-## How PHP Resolves Relative Paths vs. Naive Prefix Checks
+## Subtle PHP Canonicalization Bugs: Sibling Prefixes & Symlinks
 
-Another common half-measure is calling `realpath()` and checking `str_starts_with($resolved, $baseDir)` *without* appending a trailing directory separator. Suppose the allowed base directory is `/var/www/docs`:
+Even teams that reach for `realpath()` routinely ship two classic edge-case bugs:
 
-- If `$baseDir` is checked without a trailing `/`, a sibling directory named `/var/www/docs_private/secret.txt` satisfies `str_starts_with('/var/www/docs_private/secret.txt', '/var/www/docs')`!
-- Similarly, if symlinks exist inside `/var/www/docs`, `realpath()` follows the symlink to its target—meaning checking the *un-resolved* string before `realpath()` still exposes arbitrary files, whereas checking the *post-`realpath()`* string with a trailing `DIRECTORY_SEPARATOR` catches both `../` and symlink escapes.
+1. **Missing trailing `DIRECTORY_SEPARATOR` in prefix checks:** Suppose your allowed directory is `/var/www/docs` (`$baseReal`) and a sibling directory `/var/www/docs_private/secret.txt` exists on disk. Calling `str_starts_with($fileReal, $baseReal)` *without* appending `DIRECTORY_SEPARATOR` evaluates to `true` because `"/var/www/docs_private/secret.txt"` starts with `"/var/www/docs"`!
+2. **Checking before canonicalization (`realpath()`):** Lexical string normalization alone does not follow symlinks. If an untrusted archive or upload workflow drops a symlink inside `/var/www/docs` pointing to `/etc/passwd`, only `realpath()` (which invokes `lstat()`/`readlink()` along every path component) combined with a trailing-separator prefix check catches the escape. When you intentionally want to forbid symlinks even inside the allowed directory, add `!is_link($candidatePath)` before opening the file.
+3. **Forgetting `realpath()` returns `false` on missing files:** Unlike lexical path helpers, `realpath()` queries the kernel filesystem and returns `false` whenever any component does not exist or lacks execute (`+x`) traversal permission on parent directories. Always check `$baseReal !== false && $fileReal !== false` before calling `str_starts_with()`, or PHP 8's strict typing will throw a `TypeError` (or implicitly coerce in older versions).
+
+You can observe both behaviors directly from the PHP CLI:
+
+```bash
+$ php -r '
+$base = "/var/www/docs";
+$sibling = "/var/www/docs_private/secret.txt";
+var_dump(str_starts_with($sibling, $base));                       // bool(true)  <-- BUG!
+var_dump(str_starts_with($sibling, $base . DIRECTORY_SEPARATOR)); // bool(false) <-- SAFE
+'
+```
 
 ---
 
-## Hardening PHP File Reads with basename(), realpath(), and Allowlists
+## Hardening PHP File Reads: Allowlist Maps + `realpath()`
 
-The strongest defense eliminates user-controlled filesystem paths altogether, or pairs canonicalization with a strict allowlist map:
+The cleanest fix removes filesystem path arithmetic from user input entirely by mapping opaque public slugs to server-controlled filenames, then keeping `basename()` and canonical `realpath()` containment as defense-in-depth:
 
 ```php
 <?php
@@ -94,7 +108,7 @@ declare(strict_types=1);
 
 const DOCS_DIR = '/usr/share/nginx/html/docs';
 
-// 1. Best practice: map opaque public keys to fixed, server-controlled paths
+// 1. Primary control: map opaque keys to fixed filenames
 const ALLOWED_DOCS = [
     'welcome' => 'welcome.txt',
     'faq'     => 'faq.txt',
@@ -108,10 +122,10 @@ function readSafeDocument(string $requestedKey): string
         exit('Document not found.');
     }
 
-    // 2. Defense-in-depth: strip any directory components and canonicalize
+    // 2. Defense-in-depth: strip directory segments, canonicalize, and verify file type
     $safeName = basename(ALLOWED_DOCS[$requestedKey]);
     $baseReal = realpath(DOCS_DIR);
-    $fileReal = realpath($baseReal . DIRECTORY_SEPARATOR . $safeName);
+    $fileReal = $baseReal !== false ? realpath($baseReal . DIRECTORY_SEPARATOR . $safeName) : false;
 
     if (
         $baseReal === false ||
@@ -128,17 +142,13 @@ function readSafeDocument(string $requestedKey): string
 }
 ```
 
-Why does combining an allowlist map with `basename()` and `realpath()` work so well?
-
-- **Zero path arithmetic on user input:** The user picks `'faq'`, never `faq.txt` or `../`. Unrecognized keys fail immediately at `array_key_exists`.
-- **Canonical boundary check:** `realpath()` resolves all `.`, `..`, and symlinks before `str_starts_with($fileReal, $baseReal . DIRECTORY_SEPARATOR)` verifies strict containment inside `DOCS_DIR/`.
-- **Type check with `is_file()`:** Ensures directories, FIFOs, and special device files cannot be opened.
+Checking `is_file($fileReal)` after `realpath()` ensures directories, FIFOs, and device files (such as `/dev/zero`, which would exhaust memory in `file_get_contents()`) cannot be opened even if someone discovers a valid subpath. For large downloadable assets, pair that check with `readfile()` or `X-Accel-Redirect` (Nginx) / `X-Sendfile` (Apache) so PHP never buffers multi-megabyte files in worker memory.
 
 ---
 
-## Verification & Container Isolation Takeaways
+## Local Verification, `open_basedir` & Runtime Monitoring
 
-You can test the hardened handler locally with PHP's built-in development server and `curl` to confirm that traversal attempts, sibling-directory prefixes, and invalid keys all return `403`/`404`:
+Test the hardened endpoint locally with PHP's built-in server and `curl` across valid slugs, raw traversal, and URL-encoded `..%2f` payloads:
 
 ```bash
 $ php -S 127.0.0.1:8088 -t ./public >/dev/null 2>&1 &
@@ -150,12 +160,16 @@ traversal=404
 
 $ curl -s -o /dev/null -w "encoded=%{http_code}\n" -d "doc=..%2f..%2fflag.txt" http://127.0.0.1:8088/read.php
 encoded=404
+
+# Verify PHP's open_basedir restriction in the active runtime
+$ php -i | grep -i '^open_basedir'
 ```
 
-### Runtime & PHP Hardening Checklist
-- **Prefer ID/slug allowlists:** Never pass raw filenames from `$_GET` or `$_POST` to `file_get_contents()`, `readfile()`, or `include()`.
-- **Configure `open_basedir`:** In `php.ini` or PHP-FPM pool configs, restrict `open_basedir = /usr/share/nginx/html/docs:/tmp` so even a future regression cannot read `/etc/passwd` or `/flag.txt`.
-- **Use least-privilege filesystem permissions:** Run PHP-FPM workers as an unprivileged user (`www-data`) and never place application secrets inside readable parent directories of the web root.
+### Hardening & Detection Checklist
+- **Prefer opaque ID/slug lookups:** Never pass user-supplied paths directly into `file_get_contents()`, `readfile()`, `fopen()`, or `include()`, and never call `urldecode()` manually on `$_GET`/`$_POST` values.
+- **Enforce `open_basedir` in `php.ini` / PHP-FPM:** Setting `open_basedir = /usr/share/nginx/html/docs:/tmp` prevents PHP file functions from opening files outside the designated tree even if an application bug is introduced later. Note that `open_basedir` is enforced at the PHP stream layer, so pair it with container/OS isolation if the app also invokes external CLI tools via `proc_open()`.
+- **Isolate filesystem permissions:** Run PHP-FPM as an unprivileged service account (`www-data`) with read-only mounts where possible, and never store secrets or flags in parent directories readable by the web user.
+- **Alert on traversal probes:** Track Nginx/Apache access logs and WAF events for spikes in `../`, `..%2f`, `%2e%2e`, `..%252f`, or `php://` sequences targeting file-serving routes, especially when paired with repeated `403` or `404` status codes from a single client IP.
 
 ---
 

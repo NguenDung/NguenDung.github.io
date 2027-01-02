@@ -15,7 +15,7 @@ readingTime: 5
 
 # picoCTF 2022 — Inspect HTML & Includes
 
-Right-clicking "Inspect Element" in a browser shows you the browser's **reconstructed DOM tree**—after the parser auto-closed malformed tags, stripped HTTP headers from view, and started running scripts that can mutate nodes on the fly. That is why the first rule of web recon is reading the raw bytes off the wire before trusting what the viewport renders. Two beginner **picoCTF 2022** challenges—**Inspect HTML** and **Includes**—drill that habit cleanly across HTML documents, CSS stylesheets, and external JavaScript.
+If you load a web page in Chromium and compare `curl -s` output byte-for-byte against the **Elements** panel, they rarely match. An HTML5 parser following the WHATWG tree-construction spec auto-closes missing tags, normalizes attributes, converts `<!-- ... -->` into `Comment` DOM nodes (`nodeType === 8`) hidden from CSS layout, and immediately lets JavaScript mutate or wipe nodes on mount. Reading raw bytes straight off the wire before the browser renders anything is the habit behind **Inspect HTML** and **Includes** from **picoCTF 2022**.
 
 ![Wink](/assets/images/advice/suihi.gif)
 
@@ -34,7 +34,9 @@ When you load a single URL, your browser rarely makes a single request. It parse
              |-- <script src="script.js"> --> GET /script.js  [// JS comments]
 ```
 
-**Inspect HTML** hides its flag inside an HTML comment (`<!-- ... -->`) in the root response. **Includes** leaves `/` clean and splits the flag across two external files: part 1 inside a CSS comment in `style.css`, and part 2 inside a JavaScript comment in `script.js`. Understanding that split—one origin, multiple independent HTTP responses, three different comment syntaxes—matters far beyond CTFs whenever you audit single-page apps or static sites.
+**Inspect HTML** hides its flag inside an HTML comment (`<!-- ... -->`) in the root response. **Includes** leaves `/` clean and splits the flag across two external files: part 1 inside a CSS comment in `style.css`, and part 2 inside a JavaScript comment in `script.js`. Understanding that split—one origin, multiple independent HTTP responses, three different comment syntaxes, and distinct MIME types—matters far beyond CTFs whenever you audit single-page apps, multi-bundle frontends, or static hosting buckets.
+
+Browser URL resolution also introduces subtle edge cases worth keeping in mind during recon. Relative references like `href="style.css"` resolve against the current directory path unless an HTML `<base href="...">` tag overrides the resolution base, whereas root-relative `/style.css` always anchors to the origin root. In real targets behind reverse proxies or path-prefixed gateways, missing that `<base>` tag sends manual `curl` requests to the wrong path and produces misleading `404` responses.
 
 ---
 
@@ -61,7 +63,7 @@ Content-Length: 482
 </html>
 ```
 
-Why bother with `curl -i` instead of only hitting `Ctrl+U` (View Page Source)? First, headers expose server stacks (`Server`, `X-Powered-By`), caching rules (`Cache-Control`, `ETag`), and security policies (`Content-Security-Policy`, `X-Frame-Options`). Second, `curl` does not follow JavaScript redirects or execute DOM-wiping scripts, so comments or template fragments that client-side frameworks overwrite on mount remain visible in the initial HTTP payload.
+Why bother with `curl -i` instead of only hitting `Ctrl+U` (View Page Source)? First, headers expose server stacks (`Server`, `X-Powered-By`), caching rules (`Cache-Control`, `ETag`), MIME enforcement (`X-Content-Type-Options: nosniff`), and security policies (`Content-Security-Policy`, `X-Frame-Options`). Second, `curl` does not follow `window.location` JavaScript redirects or execute DOM-wiping scripts, so comments or server-rendered template fragments that client-side frameworks overwrite during hydration remain visible in the initial HTTP payload. Adding `--compressed` sends `Accept-Encoding: gzip, deflate, br` and transparently decodes compressed bodies so you never mistake binary gzip streams for garbled output.
 
 ---
 
@@ -90,7 +92,7 @@ function greet() {
 //  f7w_2of2_...}
 ```
 
-Concatenating both fragments reassembles the flag. Notice a subtle trap for scripted recon: comment tokens differ across MIME types (`<!-- ... -->` in HTML, `/* ... */` in CSS, and `//` or `/* ... */` in JS), while inline URLs inside strings (`"https://..."`) contain `//` too—so naive `grep "//"` over minified JS bundles generates endless false positives unless you anchor or filter carefully.
+Concatenating both fragments reassembles the flag. Notice a subtle parser trap for scripted recon: comment rules differ strictly across MIME types. HTML uses `<!-- ... -->`; JavaScript allows both `//` and `/* ... */`; **CSS Syntax Level 3 only defines `/* ... */`**. Developers who forget that and write `// disabled` inside a `.css` file don't create a comment—the CSS parser treats `//` as an invalid token and silently drops or corrupts the next rule. Meanwhile, naive `grep "//"` over minified JS bundles trips endlessly on URLs inside string literals (`"https://..."`), so regexes need anchoring or proper lexing before you trust automated hits.
 
 ---
 
@@ -133,7 +135,7 @@ for path in [""] + parser.assets:
         print(f"[{full_url}] -> {hits}")
 ```
 
-Notice two practical details in that script: `urljoin` handles relative paths, root-relative `/assets/...` paths, and external CDN URLs cleanly, while checking `Content-Type` avoids trying to regex-scan `.png` icons or `.woff2` fonts referenced by `<link rel="icon">` or `preload` tags. In browser DevTools, enabling **Disable cache** under the **Network** tab and filtering by `JS`/`CSS` forces fresh `200 OK` fetches instead of `304 Not Modified` cache hits, while the **Sources** tab lets you search across all loaded files at once with `Ctrl+Shift+F`.
+Notice two practical details in that script: `urljoin` handles relative paths, root-relative `/assets/...` paths, `<base>` overrides if extracted, and external CDN URLs cleanly, while checking `Content-Type` prevents regex-scanning binary `.png` icons or `.woff2` fonts referenced by `<link rel="icon">` or `<link rel="preload" as="font">`. A real production caveat: modern apps also ship `<link rel="modulepreload">` hints and dynamically `import()` hashed chunks (`assets/admin-3f9a1c.js`) that never appear in initial HTML tags, so static HTML parsing should be paired with inspecting the **Network** tab in DevTools (with **Disable cache** enabled so you inspect fresh `200 OK` payloads rather than `304 Not Modified` stubs) or running `Ctrl+Shift+F` across all loaded resources in **Sources**.
 
 ---
 
@@ -141,9 +143,10 @@ Notice two practical details in that script: `urljoin` handles relative paths, r
 
 Client-side reconnaissance works in production for the exact same reason it works here: anything shipped to the browser is readable by anyone with `curl`. Real engineering teams routinely leak internal staging hostnames, feature-flag names, admin endpoints, or public-client API keys inside HTML templates, compiled JS bundles, and exposed `.js.map` source maps.
 
-- **Strip comments and lock down source maps:** Configure Vite, Webpack, or esbuild to strip comments in production builds and either set `sourcemap: "hidden"` (uploading `.map` files solely to private error trackers like Sentry) or block `*.map` at the CDN/reverse proxy.
-- **Keep secrets off client bundles:** Anything prefixed with `VITE_*`, `NEXT_PUBLIC_*`, or `REACT_APP_*` is inlined verbatim into browser-facing JS at build time; keep privileged credentials strictly behind server-side API routes.
-- **Scan build artifacts in CI:** Run automated secret scanners (`gitleaks` or `trufflehog`) against the final `dist/` output before deploying static assets, and enforce Subresource Integrity (`integrity="sha384-..."`) on any third-party `<script>` or `<link>` loaded from external CDNs.
+- **Strip comments and lock down bundler output:** Configure esbuild/Vite (`esbuild: { legalComments: "none" }`) or Terser (`format: { comments: false }`) to drop ordinary and license comments from production bundles, and keep `sourcemap: "hidden"` so `.map` files upload solely to private error trackers rather than public CDNs.
+- **Keep secrets off client bundles:** Anything prefixed with `VITE_*`, `NEXT_PUBLIC_*`, or `REACT_APP_*` is substituted at build time directly into browser-facing JS; keep privileged tokens, internal staging URLs, and admin keys strictly behind server-side endpoints.
+- **Enforce asset integrity and MIME headers:** Serve static files with `X-Content-Type-Options: nosniff`, lock down script origins via `Content-Security-Policy` (`script-src 'self'`), and attach Subresource Integrity (`integrity="sha384-..." crossorigin="anonymous"`) to every third-party `<script>` or `<link>`.
+- **Audit compiled artifacts in CI:** Run `trufflehog filesystem dist/` or `gitleaks detect --no-git --source dist/` after `npm run build`, and monitor reverse-proxy logs for automated reconnaissance probing `/*.map` or comment-laden debug paths.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

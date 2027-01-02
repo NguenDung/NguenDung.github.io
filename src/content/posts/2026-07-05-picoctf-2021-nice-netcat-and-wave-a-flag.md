@@ -15,7 +15,7 @@ readingTime: 5
 
 # picoCTF 2021 — Nice Netcat & Wave a Flag
 
-Two things trip people up during their first week on a Linux box: a remote socket that dumps raw numbers and hangs up without a prompt, and a freshly downloaded binary that refuses to run with `Permission denied`. Neither is a quirk of CTF tooling—they are POSIX defaults in action. **picoCTF 2021 — Nice Netcat** and **Wave a Flag** pair those two behaviors into fast, practical drills on TCP byte streams, filesystem mode bits, and ELF binary triage.
+Two POSIX defaults catch nearly everyone during their first week on a Linux terminal: a raw TCP socket that streams unlabeled numbers and closes without an interactive prompt, and a freshly downloaded ELF binary that refuses to run with `Permission denied`. Neither behavior is a CTF quirk—they come straight from how `SOCK_STREAM` sockets work and how `execve(2)` validates inode permissions. **picoCTF 2021 — Nice Netcat** and **Wave a Flag** pair those two mechanics into fast drills on byte-stream decoding, file mode bits, and passive ELF triage.
 
 ![Suisei Linux](/assets/images/picoctf/suisei-6.gif)
 
@@ -23,9 +23,9 @@ Two things trip people up during their first week on a Linux box: a remote socke
 
 ## Part 1 — Nice Netcat: Raw TCP Streams Without Framing
 
-Connecting to the remote service with `nc` (`netcat`) prints a vertical column of decimal integers and exits. Because `nc` opens a plain TCP socket via `connect(2)` and copies bytes straight to `stdout`, there is no HTTP status line, no framing header, and no guarantee that the server sends a clean `FIN` promptly.
+Connecting to the remote service with `nc` (`netcat`) prints a vertical column of decimal integers and exits. Because `nc` opens an unframed `SOCK_STREAM` TCP socket via `connect(2)` and loops `read()` -> `write(stdout)` until the peer closes with `FIN`, there is no HTTP status line, no delimiter contract, and no built-in encoding hint.
 
-Capturing the socket output once—wrapped in `timeout` so a stalled remote endpoint never locks your shell—lets you inspect and decode offline without hammering the challenge host:
+Wrapping the capture in GNU `timeout` guarantees a stalled socket never hangs your terminal, and saving the raw output once lets you inspect line counts and byte endings offline without hammering the challenge host:
 
 ```text
   [nc mercury.picoctf.net 43239] ---> stream.txt ("112 \n105 \n...")
@@ -52,7 +52,9 @@ $ head -n 8 stream.txt
 123 
 ```
 
-Running `head -n 4 stream.txt | od -c` reveals a subtle detail: every line has a trailing space (`0x20`) before `\n` (and some remote services emit `\r\n` CRLF endings). Meanwhile, recognizing common decimal ASCII anchors—`48` for `'0'`, `65` for `'A'`, `97` for `'a'`, and `112 105 99 111` for `pico`—immediately confirms the encoding before you write a line of code.
+Running `head -n 4 stream.txt | od -tx1 -tc` exposes a detail invisible in a plain terminal dump: every line ends with a trailing space (`0x20`) before `\n` (and some remote services emit `\r\n` CRLF pairs). Before writing a decoder, check the numeric range to rule out octal or hexadecimal encoding: values sitting between `32` and `126` (plus `10` for newline), anchored by `112 105 99 111` (`p i c o`), confirm decimal ASCII immediately.
+
+One subtle tooling trap worth knowing: `netcat` behaves differently across distros. On Debian/Ubuntu (`netcat-openbsd`), `-w 5` sets an idle/connect timeout; on BusyBox or older GNU builds, missing `-q` or half-closed sockets (`shutdown(SHUT_WR)`) can leave `nc` waiting indefinitely after stdin hits EOF. Using `timeout 5 nc ...` gives deterministic wall-clock bounding regardless of which `nc` binary is installed.
 
 ### Decoding Cleanly in `awk` and Python
 
@@ -77,21 +79,23 @@ Running `python3 decode_ascii.py < stream.txt` strips trailing spaces and CRLF a
 
 ## Part 2 — Wave a Flag: Permissions, ELF Triage & `-h`
 
-In **Wave a Flag**, downloading `warm` via `curl` or `wget` creates a regular file with permissions governed by your shell's `umask` (typically `0022`, yielding `0644` `-rw-r--r--`). Files created over HTTP never arrive with execute bits set—so `./warm` immediately triggers `EACCES` (`Permission denied`).
+In **Wave a Flag**, downloading `warm` via `curl` or `wget` creates a regular file masked by your shell's `umask` (typically `0022`, yielding `0644` `-rw-r--r--`). Files written by HTTP clients never arrive with execute bits set—so `./warm` immediately fails in the kernel's `execve(2)` permission check with `EACCES` (`Permission denied`).
 
-Before changing permissions or executing an unfamiliar binary, inspect its metadata and readable strings passively:
+Before granting execute bits or running an unfamiliar artifact, inspect its ELF metadata, dynamic linker, and embedded strings passively:
 
 ```bash
 $ ls -la warm
 -rw-r--r-- 1 suii suii 10936 Oct 22 10:12 warm
 $ file warm
 warm: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, stripped
-$ strings warm | grep -E "Hello|help|flag|picoCTF"
+$ readelf -l warm | grep interpreter
+      [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]
+$ strings -n 6 warm | grep -E "Hello|help|flag|picoCTF"
 Hello user! Pass me a -h to learn what I can do!
 Oh, help? I actually don't do much, but I do have this flag here: %s
 ```
 
-From `file` (or `readelf -l warm | grep interpreter`), we know it is a 64-bit x86-64 PIE ELF binary dynamically linked against `ld-linux-x86-64.so.2`, and `strings` already exposes its expected CLI flag (`-h`). Grant execute permission strictly to the owner (`chmod u+x`, never `chmod 777` which makes files world-writable and executable), then invoke it explicitly with `./`:
+From `file` and `readelf -l`, we see a 64-bit x86-64 PIE (`ET_DYN`) ELF executable dynamically linked against `ld-linux-x86-64.so.2`. Notice `strings -n 6` filters out noisy 4-byte accidental ASCII runs (and if a binary comes from Windows or Go/Rust UTF-16 literals, adding `-e l` scans little-endian 16-bit strings too). Because `warm` is stripped (`strip` removed `.symtab`), `nm` won't list internal function names, yet `strings` already exposes its expected CLI flag (`-h`). Grant execute permission strictly to the owner (`chmod u+x`, never `chmod 777` which leaves files world-writable), then run it explicitly with `./`:
 
 ```bash
 $ chmod u+x warm
@@ -112,9 +116,9 @@ Two POSIX mechanics sit right beneath those four commands:
 
 ## Practical Hygiene & Linux Server Hardening
 
-- **Isolate unknown binaries:** Run `file`, `strings`, and `readelf -d` (shared library dependencies) before setting `+x`, verify checksums with `sha256sum` when provided, and execute untrusted binaries inside a disposable container or VM rather than your primary workstation.
-- **Harden writable mounts in production:** Mount `/tmp`, `/var/tmp`, and `/dev/shm` with `noexec,nosuid,nodev` in `/etc/fstab` so dropped payloads cannot be invoked even if an attacker runs `chmod +x`.
-- **Detect suspicious executions:** On Linux endpoints, `auditd` rules monitoring `execve` syscalls originating from `/tmp` or `/dev/shm` catch post-exploitation binary drops and interpreter abuse (`ld-linux` direct invocation bypasses `noexec` if not monitored).
+- **Isolate unknown binaries:** Run `file`, `strings`, and `readelf -d` (dynamic library `DT_NEEDED` entries) before setting `+x`, verify checksums with `sha256sum` when provided, and execute untrusted binaries inside a disposable container or VM rather than your primary host. If `strings` doesn't reveal flags or arguments, `objdump -d -M intel` or `ltrace ./warm` exposes library calls like `strcmp` and `getopt` without running blind.
+- **Harden writable mounts in production:** Mount `/tmp`, `/var/tmp`, and `/dev/shm` with `noexec,nosuid,nodev` in `/etc/fstab` so the kernel blocks direct `execve()` of dropped payloads even after `chmod +x`.
+- **Detect `noexec` bypasses and temp executions:** Mounting `noexec` alone does not stop an attacker who invokes the dynamic linker explicitly (`/lib64/ld-linux-x86-64.so.2 /tmp/payload`), because the kernel executes `ld-linux` on an executable filesystem and `ld-linux` maps the payload via `mmap(PROT_EXEC)`. Add `auditd` rules watching `execve`/`execveat` syscalls and `openat` calls under `/tmp` and `/dev/shm` (`auditctl -a always,exit -F dir=/tmp -F perm=x -k tmp_exec`) to catch staged binaries reliably.
 
 Thanks for reading! — **Otsumachi!!** 💙☄️✨
 

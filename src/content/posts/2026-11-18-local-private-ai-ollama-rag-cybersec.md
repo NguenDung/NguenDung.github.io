@@ -8,12 +8,12 @@ difficulty: "Beginner"
 tags: ["playbook", "ai-security", "local-ai", "lab-setup", "automation", "yara", "sigma"]
 featured: false
 comments: true
-readingTime: 11
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ One of the fastest ways to make a rookie mistake in cybersecurity work is pasting proprietary source code, internal network maps, client PCAP snippets, or incident logs straight into a public cloud chatbot.
+Pasting an internal nginx config, a client PCAP transcript, or decompiled Ghidra pseudocode into a public web chatbot is one of the easiest OPSEC mistakes to make during a late-night triage or CTF session. Even with opt-out toggles, sensitive strings still cross external networks and third-party logging pipelines.
 
-The good news in **2026**? Open-weight models have become ridiculously capable on consumer hardware. With **Ollama** + a lightweight **local RAG index**, you can run a 100% private coding, reverse-engineering, and study assistant right on your own laptop or home lab — completely offline if you want!
+Running **Ollama** alongside a small **local RAG index** keeps the entire loop—model weights, embeddings, and your personal Markdown notes—inside loopback (`127.0.0.1`) on your own hardware, with zero internet required once models are pulled.
 
 ![AI Local Workbench](/assets/images/manpage/suipad.gif)
 
@@ -21,7 +21,7 @@ The good news in **2026**? Open-weight models have become ridiculously capable o
 
 ## 🎬 Watch First: Hosting Private Local AI with Ollama
 
-If you haven't spun up a local inference stack yet, NetworkChuck's two walkthroughs are super beginner-friendly and show the full local workflow end-to-end:
+If you haven't spun up a local inference stack yet, NetworkChuck's two walkthroughs are beginner-friendly and show the full local workflow end-to-end:
 
 <div class="embed-16x9">
   <iframe src="https://www.youtube.com/embed/Wjrdr0NU4Sk"
@@ -37,86 +37,103 @@ If you haven't spun up a local inference stack yet, NetworkChuck's two walkthrou
 
 ---
 
-## 1. When Local AI Beats Cloud APIs (and When It Doesn't)
+## Loopback Workbench Architecture & Tradeoffs
 
-| Use Case | Local AI (Ollama / llama.cpp) | Frontier Cloud API | Recommendation |
+Before pulling gigabytes of weights, understand how local components talk to each other—and where cloud models still have an edge:
+
+```text
++-----------------------+   127.0.0.1:11434    +---------------------------+
+| Python RAG / OpenWebUI| -------------------> | Ollama Daemon (llama.cpp) |
+| (Chunks + Cosine TopK)|                      | GGUF Weights + KV Cache   |
++-----------+-----------+                      +---------------------------+
+            |                                                |
+            v                                                v
+  ./notes/*.md + SQLite Cache                     Zero Outbound WAN Egress
+```
+
+| Use Case | Local AI (Ollama / llama.cpp) | Frontier Cloud API | Practical Choice |
 |---|---|---|---|
-| **Client logs, PCAPs, internal configs** | Zero external data egress; works offline | Requires enterprise DPA + zero-retention tier | **Local AI** (always safer by default) |
-| **CTF syntax helpers, regex, Python scripts** | Sub-second streaming, zero API cost | Great, but overkill for quick helpers | **Local AI** (7B–14B coding models crush this) |
-| **Searching your own Obsidian / write-up notes** | Private embeddings + instant local RAG | Requires uploading your personal vault | **Local AI + Local RAG** |
-| **Huge multi-file architectural audits (200k+ ctx)** | Limited by local VRAM / KV-cache size | Massive context + frontier reasoning | **Sanitized Cloud API** (redact first!) |
+| **Client logs, PCAPs, internal configs** | Zero external egress; works offline | Requires enterprise DPA + zero-retention tier | **Local AI** (safe by default) |
+| **CTF syntax helpers, regex, Python scripts** | Sub-second streaming, zero API cost | Great, but overkill for quick helpers | **Local AI** (7B–14B coding models excel here) |
+| **Searching your own Obsidian / write-up notes** | Private embeddings + local RAG | Requires uploading your personal vault | **Local AI + Local RAG** |
+| **Huge multi-file audits (200k+ context)** | Limited by local VRAM & KV-cache RAM | Massive context + frontier reasoning | **Sanitized Cloud API** (redact secrets first) |
 
 ---
 
-## 2. 2026 Hardware Sizing & Model Selection Guide
+## Hardware Sizing, Quantization & KV-Cache Math
 
-Quantization (`Q4_K_M` / `Q8_0`) lets modern models run smoothly on everyday rigs. Pick the right weight class for your GPU VRAM (or unified RAM on Apple Silicon):
+Two numbers govern whether a local model flies or crawls: **weight quantization** and **KV-cache memory**. `Q4_K_M` (4-bit mixed k-quantization) shrinks a 7B model from ~14 GB (FP16) down to roughly 4.5 GB while keeping coding accuracy sharp. However, increasing your context length (`num_ctx`) from `4096` to `32768` grows the KV-cache linearly in VRAM—if that pushes total memory past your GPU's capacity, Ollama spills layers onto system RAM and tokens/sec drops sharply.
 
 | Hardware Tier | Comfortable Model Size | Ideal Roles in Your Security Lab |
 |---|---|---|
 | **CPU-only / 8 GB RAM** | `3B–4B` (`Q4_K_M`) + tiny embedder | Fast CLI cheat-sheets, log formatting, quick Markdown search. |
-| **8 GB VRAM GPU** | `7B–9B` (`Q4_K_M`) | Daily coding helper, Bash/Python refactoring, decompiled C explanations. |
-| **12–16 GB VRAM GPU** | `14B` (`Q4_K_M`) | Strong reasoning, CTF write-up drafting, YARA/Sigma rule prototyping. |
-| **24 GB+ VRAM / 32 GB+ Unified** | `24B–32B` (`Q4_K_M`) | Near-cloud coding quality, complex multi-function reverse-engineering assistance. |
+| **8 GB VRAM GPU** | `7B–9B` (`Q4_K_M`, 8k ctx) | Daily coding helper, Bash/Python refactoring, decompiled C explanations. |
+| **12–16 GB VRAM GPU** | `14B` (`Q4_K_M`, 16k ctx) | Strong reasoning, CTF write-up drafting, YARA/Sigma rule prototyping. |
+| **24 GB+ VRAM / 32 GB+ Unified** | `24B–32B` (`Q4_K_M`) | Complex multi-function reverse-engineering assistance and review. |
 
-**Quick Ollama Setup (Linux / WSL2 / macOS / Windows):**
+Verify your daemon and pull both a coding model and an embedding model locally:
 
 ```bash
-# 1. Verify Ollama is installed and running locally
+# 1. Verify Ollama is installed and check downloaded models
 ollama --version
+ollama list
 
 # 2. Pull a fast coding/reasoning model + a lightweight local embedding model
 ollama pull qwen2.5-coder:7b
 ollama pull nomic-embed-text
 
-# 3. Quick offline CLI test
-ollama run qwen2.5-coder:7b "Explain what checksec NX, PIE, and Full RELRO mean in 5 bullet points."
+# 3. Quick offline CLI test + inspect GPU/CPU layer split while loaded
+ollama run qwen2.5-coder:7b --verbose "Explain what checksec NX, PIE, and Full RELRO mean in 5 bullet points."
+ollama ps
 ```
+
+Passing `--verbose` prints exact `prompt eval rate` and `eval rate` (tokens/sec), so you can spot CPU fallback immediately. When analyzing long crash logs or decompiled functions on an 8 GB GPU, create a tuned local `Modelfile` (`FROM qwen2.5-coder:7b`, `PARAMETER num_ctx 8192`, `PARAMETER temperature 0.2`) with `ollama create sec-coder -f Modelfile` to lock low-hallucination decoding and prevent KV-cache allocations from spilling into system RAM.
 
 ---
 
-## 3. Hardening Your Local AI Stack (Don't Expose Port `11434`!)
+## Locking Down Local Inference (Ports, CORS, and Air-Gap Checks)
 
-A super common home-lab blunder in 2025–2026 is binding Ollama (`11434`) or Open WebUI to `0.0.0.0` on a shared Wi-Fi network or cloud VPS with **no authentication**. Anyone on the network can then burn your GPU, pull rogue models, or read chat history!
+Two common home-lab mistakes turn a "private" AI box into an open target:
 
-**Hardening Checklist for Local Inference:**
+1. **Binding port `11434` to `0.0.0.0`:** Anyone on shared café Wi-Fi or your LAN can query `/api/generate`, exhaust your GPU, or pull arbitrary models with zero auth. Keep `OLLAMA_HOST=127.0.0.1:11434`.
+2. **Permissive `OLLAMA_ORIGINS=*`:** Even when bound to `127.0.0.1`, allowing wildcard CORS origins lets any malicious website you open in your browser issue cross-origin `fetch("http://127.0.0.1:11434/api/...")` calls from JavaScript. Leave `OLLAMA_ORIGINS` restricted to localhost or your specific WebUI origin.
+
+Verify socket bindings and test an air-gapped Docker UI setup:
 
 ```bash
-# Verify Ollama is bound ONLY to loopback (127.0.0.1), NOT 0.0.0.0 or [::]
+# Confirm Ollama listens ONLY on 127.0.0.1:11434 (not 0.0.0.0 or [::])
 ss -tulpn | grep 11434
-# Expected: 127.0.0.1:11434
+curl -s http://127.0.0.1:11434/api/tags | head -c 200
+
+# Run Open WebUI bound strictly to loopback
+docker run -d \
+  --name open-webui \
+  --restart unless-stopped \
+  -p 127.0.0.1:3000:8080 \
+  --add-host=host.docker.internal:host-gateway \
+  -e OLLAMA_BASE_URL=http://host.docker.internal:11434 \
+  -v open-webui:/app/backend/data \
+  ghcr.io/open-webui/open-webui:main
 ```
 
-- **Keep `OLLAMA_HOST=127.0.0.1:11434`** unless you deliberately front it with a reverse proxy + TLS + auth (or a private Tailscale/WireGuard tailnet).
-- **Use Docker with loopback-only port publishing** if running Open WebUI:
-  ```bash
-  docker run -d \
-    --name open-webui \
-    --restart unless-stopped \
-    -p 127.0.0.1:3000:8080 \
-    --add-host=host.docker.internal:host-gateway \
-    -e OLLAMA_BASE_URL=http://host.docker.internal:11434 \
-    -v open-webui:/app/backend/data \
-    ghcr.io/open-webui/open-webui:main
-  ```
-- **Verify digests & stick to GGUF/safetensors:** Avoid loading untrusted arbitrary PyTorch `.bin`/`.pkl` checkpoints from unknown repos.
-- **Air-gap test:** Unplug Wi-Fi or block outbound traffic on your lab VM container (`--network=none`) to verify your local assistant truly sends **zero telemetry** outside the machine.
+Stick to `GGUF` or `safetensors` formats rather than unverified `.pkl` checkpoints, and validate air-gap isolation once by running your client container with `--network=none` (or disabling Wi-Fi) to prove zero outbound requests are needed.
 
 ![Suisei Chill](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
-## 4. Build a 50-Line Private CTF Note RAG Assistant (Python + Ollama)
+## Chunked Local RAG Over Your CTF Notes (With Caching)
 
-Instead of manually grepping 250+ write-ups and cheat-sheets during a weekend CTF, you can index your own Markdown notes locally using Ollama's `/api/embeddings` endpoint and query them offline:
+A naive RAG script that truncates each file to 1,800 characters drops anything past page one, and re-embedding 250 Markdown files on every question wastes minutes. Split notes into overlapping chunks, cache vectors in a local SQLite database by `(path, mtime)`, and keep an important security caveat in mind: **never mix untrusted public write-ups with sensitive prompts**, because adversarial text hidden in a downloaded Markdown file can still prompt-inject your local assistant.
 
 ```python
 #!/usr/bin/env python3
-"""Minimal 100% local Markdown RAG over your own CTF notes using Ollama."""
+"""Minimal offline Markdown RAG over CTF notes with chunking and SQLite vector cache."""
 import json
 import math
-from pathlib import Path
+import sqlite3
 import urllib.request
+from pathlib import Path
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 EMBED_MODEL = "nomic-embed-text"
@@ -134,39 +151,51 @@ def post_json(path: str, payload: dict) -> dict:
 def embed(text: str) -> list[float]:
     return post_json("/api/embeddings", {"model": EMBED_MODEL, "prompt": text})["embedding"]
 
+def chunk_text(text: str, size: int = 1200, overlap: int = 200) -> list[str]:
+    step = max(1, size - overlap)
+    return [text[i : i + size] for i in range(0, len(text), step) if text[i : i + size].strip()]
+
 def cosine(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     na = math.sqrt(sum(x * x for x in a)) or 1.0
     nb = math.sqrt(sum(y * y for y in b)) or 1.0
     return dot / (na * nb)
 
-def search_notes(notes_dir: str, question: str, top_k: int = 3) -> str:
-    q_vec = embed(question)
-    scored = []
+def sync_index(db: sqlite3.Connection, notes_dir: str) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS chunks (path TEXT, mtime REAL, chunk TEXT, vec TEXT)")
     for md in Path(notes_dir).rglob("*.md"):
-        snippet = md.read_text(encoding="utf-8", errors="ignore")[:1800]
-        score = cosine(q_vec, embed(snippet))
-        scored.append((score, md.name, snippet))
+        mtime = md.stat().st_mtime
+        row = db.execute("SELECT mtime FROM chunks WHERE path=? LIMIT 1", (str(md),)).fetchone()
+        if row and row[0] == mtime:
+            continue
+        db.execute("DELETE FROM chunks WHERE path=?", (str(md),))
+        for piece in chunk_text(md.read_text(encoding="utf-8", errors="ignore")):
+            db.execute(
+                "INSERT INTO chunks VALUES (?, ?, ?, ?)",
+                (str(md), mtime, piece, json.dumps(embed(piece))),
+            )
+    db.commit()
+
+def search_notes(notes_dir: str, question: str, top_k: int = 4) -> str:
+    with sqlite3.connect("ctf_rag.db") as db:
+        sync_index(db, notes_dir)
+        q_vec = embed(question)
+        scored = []
+        for path, _, chunk, vec_json in db.execute("SELECT * FROM chunks"):
+            scored.append((cosine(q_vec, json.loads(vec_json)), Path(path).name, chunk))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     context = "\n\n---\n\n".join(f"[{name}]\n{text}" for _, name, text in scored[:top_k])
-
-    prompt = (
-        "Answer strictly using the local CTF notes below. Cite filenames.\n\n"
-        f"{context}\n\nQuestion: {question}"
-    )
-    res = post_json("/api/generate", {"model": CHAT_MODEL, "prompt": prompt, "stream": False})
-    return res["response"]
+    prompt = f"Answer using only the local CTF notes below. Cite filenames.\n\n{context}\n\nQuestion: {question}"
+    return post_json("/api/generate", {"model": CHAT_MODEL, "prompt": prompt, "stream": False})["response"]
 
 if __name__ == "__main__":
     print(search_notes("./notes", "How do I check SUID binaries and Linux capabilities?"))
 ```
 
-*(Pro tip: For hundreds of notes, cache the computed vectors to a local SQLite / JSON index once so searches stay instant!)*
-
 ---
 
-## 5. Lab Hygiene & Pairings
+## Lab Hygiene & Pairings
 
 Pair your local AI workbench with these foundational lab guides on this blog:
 - [Build a Home Cybersecurity Lab](/posts/home-cyber-lab/) — Isolated VLANs, VM snapshots, and safe test targets.

@@ -14,52 +14,53 @@ comments: true
 readingTime: 6
 ---
 
-In C or C++, use-after-free bugs, dangling pointers, and accidental buffer aliasing compile quietly and only detonate later under AddressSanitizer or in production. In Rust, the compiler refuses to emit a binary until you prove those invariants up front. The **picoCTF 2025 — Rust Fixme 1 → 3** trilogy packages that exact confrontation into three tiny Cargo workspaces, stepping from basic expression syntax (`Fixme 1`) through ownership and mutability (`Fixme 2`) right up to raw-pointer FFI boundaries (`Fixme 3`).
+Run `cargo check` on a broken C-style port to Rust and the compiler feels stubborn at first—rejecting missing semicolons, moving strings out from under `println!`, and refusing to turn a raw pointer into a slice. Yet every error `rustc` emits corresponds to a memory invariant that C would happily compile into undefined behavior and only reveal later under AddressSanitizer or an exploit chain. The **picoCTF 2025 — Rust Fixme 1 → 3** trilogy walks through three compact Cargo crates that climb straight up that ladder: expression semantics (`Fixme 1`), ownership and exclusive borrows (`Fixme 2`), and raw-pointer FFI soundness (`Fixme 3`).
 
 ![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
-## Reading `rustc` Like a Systems Debugger
+## Using `rustc` Diagnostics as a Static Analyzer
 
-Each challenge archive unpacks into a standard Cargo project containing `Cargo.toml`, `src/main.rs`, and a small XOR decryption dependency (`xor_cryptor`) acting on a byte array. Rather than guessing edits blindly, treat `cargo check` and `rustc --explain` as static-analysis tools:
+Each challenge unpacks into a standard Cargo crate (`Cargo.toml`, `src/main.rs`, and a small `xor_cryptor` dependency decrypting an embedded byte slice). Rather than poking lines at random, use `cargo check` and `rustc --explain` to inspect the exact compiler invariant being violated:
 
 ```bash
 tar -xzf rust_fixme1.tar.gz && cd fixme1
 cargo check --message-format=short
 
-# Inspect detailed compiler rationale offline for any error code
+# Read full compiler rationale and minimal reproducers offline
 rustc --explain E0382 | head -n 25
+rustc --explain E0133 | head -n 25
 ```
 
-Every diagnostic maps to a concrete memory or type invariant:
+Every stage isolates a distinct layer of the Rust memory and type model:
 
 | Stage | Compiler Error | Underlying Systems Rule | Typical Root Cause |
 |---|---|---|---|
-| **Fixme 1** | Syntax / `E0308` | Statements vs. tail expressions, `Display` vs. `Debug` | Missing `;`, `ret` instead of `return`, `{}` on non-`Display` types |
-| **Fixme 2** | `E0382` / `E0596` | Single owner per value; exclusive `&mut` borrow | Moving a `String` into a helper then reading it afterward |
+| **Fixme 1** | Syntax / `E0308` | Statements vs. tail expressions, `Display` vs. `Debug` | Stray `;`, `ret` instead of `return`, `{}` on non-`Display` types |
+| **Fixme 2** | `E0382` / `E0596` | Single owner per buffer; exclusive `&mut` borrow | Moving a `String` into a helper then reading it afterward |
 | **Fixme 3** | `E0133` | Raw pointer dereference requires `unsafe` | Calling `slice::from_raw_parts` outside a verified `unsafe` block |
 
 ---
 
-## Expressions, Ownership & Mutable Borrowing (Parts 1 & 2)
+## Expressions, Moves & Exclusive Borrows (Parts 1 & 2)
 
-**Fixme 1** is mostly muscle memory if you switch between Python, C, and Rust. Rust separates statements (terminated with `;`, evaluating to unit `()`) from expressions: putting a semicolon on a function's final line silently changes its return type to `()`, triggering `E0308`. Meanwhile, `println!("{}")` requires `std::fmt::Display`, whereas byte slices (`&[u8]`) or `Vec<u8>` only implement `std::fmt::Debug` (`{:?}`).
+**Fixme 1** highlights two habits that trip up engineers switching from C or Python. First, Rust is expression-oriented: a trailing expression without a semicolon returns its value from the block, whereas adding `;` turns it into a statement evaluating to `()` (unit), triggering `E0308` (`expected String, found ()`). Second, `println!("{}")` requires `std::fmt::Display`, which byte slices (`&[u8]`) and `Vec<u8>` intentionally do *not* implement because raw bytes aren't guaranteed to be valid UTF-8. Use `Debug` (`{:?}` or `{:02x?}`) for raw bytes, or explicitly validate UTF-8 first.
 
-**Fixme 2** hits the borrow checker's core invariant—**aliasing XOR mutability**:
+**Fixme 2** moves into heap ownership. On the stack, a `Vec<u8>` or `String` is a three-word header `(ptr, len, capacity)` pointing to a heap buffer. Passing `raw` by value copies those three words into the callee and invalidates the caller's binding so `Drop` frees the heap allocation **exactly once** (eliminating double-free at compile time). Trying to read `raw` afterward triggers `E0382` (*borrow of moved value*).
 
 ```text
 Move (Ownership Transfer)               Exclusive Borrow (&mut [u8])
 -------------------------               ----------------------------
-caller owns `raw`                       caller owns `raw`
+caller owns `raw` (ptr, len, cap)       caller owns `raw` (ptr, len, cap)
    |                                       |
-   +--> decode(raw)  [caller loses `raw`]  +--> xor_in_place(&mut raw)
-   |                                       |       (mutates buffer in place)
+   +--> decode(raw)  [ownership moved]     +--> xor_in_place(&mut raw)
+   |     (heap freed when callee exits)    |       (mutates buffer in place)
    x  println!(raw) -> E0382!              v
                                         caller still owns `raw` -> valid!
 ```
 
-When a helper function takes `buf: Vec<u8>` or `s: String` by value, ownership moves into the callee and the buffer is dropped when the callee returns. Instead of cloning heap allocations just to satisfy the compiler, accept a mutable slice `&mut [u8]` or `&mut String`:
+Instead of `.clone()`-ing sensitive buffers just to placate the compiler, pass an exclusive mutable slice (`&mut [u8]`):
 
 ```rust
 use std::string::FromUtf8Error;
@@ -81,27 +82,29 @@ fn decode_flag(mut raw: Vec<u8>, key: &[u8]) -> Result<String, FromUtf8Error> {
 }
 ```
 
-Borrowing `&mut [u8]` has two practical advantages in security tooling: it avoids duplicating sensitive plaintext or key material across heap allocations, and it works identically whether the caller owns a `Vec<u8>` or a fixed stack array `[u8; 32]`. Returning `Result` rather than calling `.unwrap()` everywhere ensures malformed UTF-8 bytes fail cleanly instead of panicking.
+Borrowing `&mut [u8]` works identically for heap `Vec<u8>` buffers and stack arrays `[u8; 32]`, avoids duplicating key material or plaintext in RAM, and returns `Result` so malformed bytes fail cleanly instead of panicking inside `.unwrap()`.
+
+Understanding *why* Rust allows either many shared `&T` readers or one exclusive `&mut T` writer—never both at the same time—also explains `E0502` (*cannot borrow as mutable because it is also borrowed as immutable*). If a function holds an immutable slice `&raw[..]` pointing into a `Vec<u8>` while another reference calls `raw.push(b)`, the vector may reallocate its heap buffer and free the old memory, turning that slice into a dangling pointer. Under Non-Lexical Lifetimes (NLL), the compiler tracks the *last actual use* of each borrow rather than its lexical scope block, rejecting overlapping lifetimes statically so iterator invalidation never compiles.
 
 ---
 
 ## Containing `unsafe` at FFI Boundaries (Part 3)
 
-**Fixme 3** introduces `std::slice::from_raw_parts`, which constructs a borrowed Rust slice from a raw pointer `*const u8` and a length `usize`, raising `E0133`. The worst way to fix `E0133` is wrapping an entire function body in `unsafe { ... }`—that suppresses compiler checks on unrelated safe code and makes future audits painful.
+**Fixme 3** introduces `std::slice::from_raw_parts`, which constructs a borrowed Rust slice from a raw `*const u8` and `usize` length, raising `E0133`. Wrapping the entire `main()` function in `unsafe { ... }` makes the error disappear—and completely defeats the point of Rust by disabling borrow- and pointer-safety audits across unrelated code.
 
-Think carefully about what `slice::from_raw_parts(ptr, len)` assumes even when `ptr` looks non-null:
+Notice an essential Rust rule: *creating* raw pointers (`as *const u8`) is safe, because an unused address cannot corrupt memory. *Dereferencing* a raw pointer or turning it into a reference (`&[u8]`) is `unsafe` because `slice::from_raw_parts(ptr, len)` carries strict preconditions:
 
-1. `ptr` must be non-null and properly aligned for `T` (`u8` has alignment 1, whereas `*const u32` must be 4-byte aligned—even for `len == 0`!).
-2. `len * size_of::<T>()` must not exceed `isize::MAX`, or pointer arithmetic causes undefined behavior.
-3. The entire `[ptr, ptr + len)` range must point to initialized memory within a single allocation that remains immutable for the returned lifetime `'a`.
+1. `ptr` must be non-null and properly aligned for `T` (`u8` has alignment 1, whereas `*const u32` requires 4-byte alignment—even when `len == 0`!).
+2. `len * size_of::<T>()` cannot exceed `isize::MAX`, or LLVM pointer-offset assumptions break.
+3. The entire `[ptr, ptr + len)` span must point to initialized bytes inside a single live allocation that stays immutable for lifetime `'a`.
 
-Validate every machine-checkable precondition in safe Rust first, isolate the `unsafe` expression to a single line, and record the remaining human-verified contract in a `// SAFETY:` comment:
+Validate every machine-checkable precondition in safe Rust first, isolate `unsafe` to the single call, and mark the wrapper itself `unsafe fn` whenever caller-side allocation validity cannot be verified at runtime:
 
 ```rust
+#![deny(unsafe_op_in_unsafe_fn)]
 use std::slice;
 
 /// Converts a C-style pointer + length pair into a borrowed Rust byte slice.
-/// Returns `None` if the pointer is null or `len` exceeds `isize::MAX`.
 ///
 /// # Safety
 /// If `ptr` is non-null, the caller must guarantee `len` contiguous initialized
@@ -116,35 +119,35 @@ unsafe fn slice_from_ffi<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
 }
 ```
 
-Notice why marking `slice_from_ffi` itself `unsafe fn` matters in production FFI wrappers: checking `ptr.is_null()` cannot prove that `ptr` isn't dangling or pointing past the end of a C `malloc` buffer. Exposing a safe wrapper over an arbitrary raw pointer would be unsound, so the safe/unsafe boundary stays honest.
+Enabling `#![deny(unsafe_op_in_unsafe_fn)]` (the default in Rust 2024 edition) ensures even an `unsafe fn` still requires explicit inner `unsafe { ... }` blocks with tight `// SAFETY:` comments.
 
 ---
 
 ## Automated Verification & CI Guardrails
 
-Once your crate compiles cleanly, wire automated checks into CI so `unsafe` sprawl, panicking `.unwrap()` calls, and vulnerable crates cannot slip into production Linux binaries:
+Once your crate compiles cleanly, enforce static and dynamic checks in CI so `unsafe` sprawl, panicking `.unwrap()` calls, and vulnerable dependencies stay out of production Linux tooling:
 
 ```bash
-# Require // SAFETY: comments on every unsafe block and deny warnings
+# Require // SAFETY: comments on every unsafe block and deny panicky unwrap paths
 cargo clippy --all-targets -- \
     -D warnings \
     -W clippy::undocumented_unsafe_blocks \
     -W clippy::unwrap_used
 
-# Audit dependencies against RustSec advisories and check for undefined behavior under Miri
+# Check dependencies against RustSec advisories and test unsafe code under Miri
 cargo audit
 cargo +nightly miri test
 ```
 
-For pure-Rust crates that need zero FFI, add `#![forbid(unsafe_code)]` at the top of `src/lib.rs` or `src/main.rs` so no dependency refactor or pull request can quietly reintroduce raw-pointer blocks.
+Running `cargo +nightly miri test` executes your unit tests inside Rust's mid-level IR interpreter, catching Stacked/Tree Borrows aliasing violations, uninitialized reads, and out-of-bounds pointer arithmetic that normal `cargo test` silently misses. And for pure-Rust crates that never touch C FFI, place `#![forbid(unsafe_code)]` at the top of `src/lib.rs` so no pull request can quietly reintroduce raw pointers.
 
 ---
 
 ## Key Takeaways
 
-- **Treat borrow-checker errors as design feedback:** `E0382` and `E0596` almost always signal that a function should borrow `&T` or `&mut [u8]` instead of taking ownership.
-- **Keep `unsafe` blocks tiny and honest:** Check null/alignment/`isize::MAX` bounds before entering `unsafe`, and mark wrappers `unsafe fn` whenever raw pointer validity cannot be verified at runtime.
-- **Verify unsafe code dynamically:** Pair `clippy::undocumented_unsafe_blocks` with `cargo miri test` whenever you wrap C pointers or manual memory layouts.
+- **Read compiler codes as memory invariants:** `E0382` and `E0596` almost always point to missing `&T` or `&mut [u8]` borrows rather than a need to `.clone()`.
+- **Minimize and document `unsafe`:** Check null, alignment, and `isize::MAX` bounds before entering `unsafe`, and never hide an unverified raw pointer behind a safe `fn`.
+- **Audit unsafe paths dynamically:** Pair `clippy::undocumented_unsafe_blocks` with `cargo miri test` whenever you wrap raw pointers or custom allocators.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

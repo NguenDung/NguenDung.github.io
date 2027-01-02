@@ -8,39 +8,65 @@ difficulty: "Intermediate"
 tags: ["playbook", "web", "file-upload", "polyglot"]
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Konmachi — **SuiiKawaii** here! ☄️📚 Accepting user uploads—avatars, invoices, diagnostic archives—looks routine until an attacker uploads an HTML-disguised PNG, an SVG carrying inline JavaScript, or a polyglot archive that hijacks your main origin. Let's design a zero-trust file upload pipeline that neutralizes payloads structurally before any user or internal service ever touches them.
+A file-upload endpoint is never just moving passive bytes. Every time an app accepts an avatar, invoice PDF, or diagnostic ZIP, it feeds untrusted input straight into three separate attack surfaces: backend image and archive parsers, cloud/filesystem storage layers, and the browser rendering engine that opens those bytes later.
+
+If your defense stops at checking `Content-Type`, inspecting the first four magic bytes, or saving files to `/var/www/uploads`, a single polyglot file or inline SVG can still execute JavaScript on your primary origin or overwrite files outside the target directory. Treating every upload as hostile until structurally rebuilt closes those gaps cleanly.
 
 ![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
-## 1. Architecture & Threat Model
+## Isolating Untrusted Bytes Across Three Zones
 
-Never treat uploaded bytes as passive static assets. Browsers sniff MIME types, image parsers invoke external delegates, and archive extractors follow symlinks. A resilient pipeline isolates untrusted bytes across two separate storage zones and a stateless processing worker:
+The cleanest way to eliminate local path traversal, parser lateral movement, and same-origin XSS at once is splitting upload handling into three decoupled zones:
 
-1. **Ingress Zone (`quarantine` bucket):** Accepts pre-signed uploads directly to object storage—never to the application server's local disk—under strict content-length policies, short-lived signatures, and randomized UUID object keys. Keeping untrusted bytes off web application servers prevents local path-traversal writes and disk exhaustion before validation even begins.
-2. **Sanitization Worker (ephemeral container, no internet egress):** Streams bytes from quarantine inside a read-only root filesystem with strict `ulimit` memory caps, verifies magic signatures, scans with ClamAV, and **re-encodes** images or flattens PDFs into clean new files rather than passing original bytes through. If a parser crashes on malformed input, the ephemeral container dies harmlessly without exposing lateral network access.
-3. **Delivery Zone (`clean-assets` bucket on an isolated domain):** Serves verified artifacts from a distinct origin (e.g., `usercontent.example-sandbox.net`) with locked-down response headers so no cookie, `localStorage`, or same-origin script capability is shared with the main application domain.
+```text
+  Client Browser
+        |  (1) Presigned PUT, strict Content-Length, opaque UUID key
+        v
++-------------------------+
+| Zone 1: Quarantine      |  <-- Private bucket, public GetObject denied
+| Object Storage          |      Raw user bytes never touch app-server disk
++-------------------------+
+        |
+        v
++-------------------------+
+| Zone 2: Sanitizer Pod   |  <-- Ephemeral container, no internet egress,
+| (Read-only rootfs)      |      ulimit memory cap, ClamAV + re-encode/flatten
++-------------------------+
+        |
+        v
++-------------------------+
+| Zone 3: Clean Delivery  |  <-- Separate eTLD+1 domain (no shared cookies),
+| Isolated Origin         |      nosniff + sandbox CSP + forced attachment
++-------------------------+
+```
+
+Keeping raw uploads off application web workers via short-lived presigned URLs avoids tying up threads on slow uploads and removes local disk-write bugs altogether. Running the sanitizer inside an ephemeral container with zero outbound network access ensures that even if a malformed TIFF or PDF triggers a native parser memory corruption bug, the blast radius dies with the container.
+
+Separating storage zones also simplifies access-control audits. Your main application API only ever issues upload grants to the quarantine bucket and read URLs pointing at the clean delivery origin—no single service principal needs both public upload exposure and direct read access to unverified internal objects. That strict split stops cross-user race conditions where a second request guesses or polls a freshly uploaded key before antivirus and re-encoding finish.
 
 ---
 
-## 2. Why Naive Upload Filters Break
+## Where Traditional Upload Checks Quietly Fail
 
-- **Trusting `Content-Type` or filenames:** Both are attacker-controlled strings. Double extensions (`shell.php.jpg`), uppercase tricks, or trailing spaces fool naive regex checks.
-- **Accepting SVG as an "image":** SVG is XML and natively executes `<script>` and `onload=` event handlers when rendered inline on your primary origin. Treat SVG as active code unless rendered through an isolated sandbox domain or rasterized to PNG.
-- **Checking magic bytes without re-encoding:** A polyglot JPEG can start with valid `FF D8 FF` bytes and still embed executable scripts, malicious EXIF comments, or appended ZIP/PHAR archives after the EOI (`FF D9`) marker.
-- **Unbounded archive extraction:** A 42 KB ZIP bomb expands to gigabytes in memory, while Zip-Slip entries (`../../etc/cron.d/pwn`) or symlinks escape extraction directories.
+Most upload vulnerabilities come from checking metadata instead of rebuilding the underlying data structure:
+
+- **Trusting `Content-Type` or extensions:** Request headers and filenames are trivially forged. Double extensions (`avatar.php.jpg`), null bytes in older stacks, trailing dots on Windows, or semicolon path parameters fool naive allowlists.
+- **Accepting SVG as an ordinary image:** SVG is XML, not a raster bitmap. Rendered inline on your primary origin, `<svg onload="fetch(...)">` executes JavaScript with full access to your app's DOM and non-`HttpOnly` storage. Either rasterize SVGs to PNG inside a sandbox or serve them strictly under an isolated sandbox domain with `Content-Disposition: attachment`.
+- **Checking magic bytes without re-encoding:** A JPEG starts with `FF D8 FF` and ends with the End-of-Image marker `FF D9`. An attacker can craft a polyglot that passes magic-byte inspection while embedding malicious EXIF metadata, HTML/script tags inside PNG `tEXt`/`iTXt` chunks, or an entire ZIP/PHAR archive appended after `FF D9`.
+- **Unbounded decompression and archive traversal:** A 42 KB ZIP bomb or a 1x1 PNG header claiming `65535 x 65535` pixels can OOM-kill a worker in milliseconds. Archive extractors that omit symlink checks (`0o120000`) or `..` traversal guards fall to Zip-Slip directory escapes.
 
 ---
 
-## 3. Concrete Reference Implementation
+## Structural Sanitization: Re-Encoding, ClamAV, and Isolated Delivery
 
-### A. Magic-Byte Validation & Destructive Re-Encoding
+### Magic-Byte Inspection & Destructive Raster Re-Encoding
 
-The safest way to strip EXIF payloads, steganographic trailers, and polyglot chunks from raster images is decoding pixels into memory and writing a brand-new image file with Pillow:
+The surest way to strip steganographic trailers, malicious PNG text chunks, and EXIF payloads from raster uploads is decoding pixels into a fresh canvas in memory and writing a brand-new image file. Notice `Image.MAX_IMAGE_PIXELS` caps pixel allocation before decoding, and `safe_extract_zip` blocks symlinks, traversal paths, and cumulative uncompressed size bombs:
 
 ```python
 import io
@@ -48,7 +74,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from PIL import Image, ImageOps
 
-Image.MAX_IMAGE_PIXELS = 25_000_000  # Mitigate decompression bombs
+Image.MAX_IMAGE_PIXELS = 25_000_000  # Block pixel-dimension decompression bombs
 ALLOWED_IMAGE_FORMATS = {"PNG", "JPEG", "WEBP"}
 
 def sanitize_raster_image(raw_bytes: bytes) -> tuple[bytes, str]:
@@ -56,7 +82,7 @@ def sanitize_raster_image(raw_bytes: bytes) -> tuple[bytes, str]:
         if img.format not in ALLOWED_IMAGE_FORMATS:
             raise ValueError(f"Disallowed image format: {img.format}")
 
-        # Apply EXIF orientation before dropping all metadata
+        # Apply EXIF orientation first, then discard all EXIF/tEXt/iTXt chunks
         normalized = ImageOps.exif_transpose(img)
         clean = Image.new(normalized.mode, normalized.size)
         clean.putdata(list(normalized.getdata()))
@@ -72,7 +98,7 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path, max_total_bytes: int = 50_0
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         for info in zf.infolist():
-            # Reject symlinks (Unix mode 0o120000 in upper 16 bits of external_attr)
+            # Reject symlinks (Unix S_IFLNK 0o120000 in upper 16 bits of external_attr)
             if (info.external_attr >> 16) & 0o170000 == 0o120000:
                 raise ValueError(f"Symlink entry blocked: {info.filename}")
 
@@ -82,40 +108,43 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path, max_total_bytes: int = 50_0
 
             extracted_bytes += info.file_size
             if extracted_bytes > max_total_bytes:
-                raise ValueError("Archive exceeds maximum uncompressed quota")
+                raise ValueError("Archive exceeds uncompressed size quota")
 
             target = (dest_resolved / rel).resolve()
             if not target.is_relative_to(dest_resolved):
                 raise ValueError("Resolved path escaped sandbox root")
+            zf.extract(info, dest_resolved)
 ```
 
-### B. ClamAV Stream Scanning & PDF Flattening
+One edge case with `info.file_size` in ZIP files: a forged central-directory header can lie about uncompressed size! In production, read each entry in bounded chunks (`zf.open(info).read(chunk_size)`) and count actual decompressed bytes rather than trusting header metadata alone. Similarly, avoid calling generic ImageMagick (`convert`) delegates on untrusted files unless you lock down `policy.xml` completely—in-memory libraries like Pillow or `libvips` with explicit format allowlists eliminate whole classes of ghostscript and SVG delegate bugs.
 
-Run `clamd` as a sidecar or dedicated scanning service with fresh signatures (`freshclam`), and flatten untrusted PDFs with `qpdf` or rasterization when interactive forms/JS are not required:
+### ClamAV Stream Scanning & PDF Sanitization
+
+Run `clamd` with fresh signatures (`freshclam`) and stream bytes directly over a socket or pipe so untrusted filenames never hit host paths. Keep in mind that `qpdf --linearize` normalizes PDF structure and strips unreferenced objects, **not** active PDF features such as `/JavaScript`, `/OpenAction`, `/Launch`, or external `/URI` annotations. When interactive forms aren't needed, strip action dictionaries during preprocessing, rasterize preview thumbnails to PNG inside the sandbox, and force `Content-Disposition: attachment` on the raw PDF download:
 
 ```bash
-# Stream untrusted artifact through clamd without touching host filesystem paths
+# Stream untrusted artifact through clamd without relying on filename extensions
 clamdscan --stream --no-summary /quarantine/7b8e1c92.bin
 
-# Strip unreferenced objects, linearize, and inspect PDF actions in sandbox
+# Linearize PDF and inspect for active JavaScript/OpenAction triggers inside sandbox
 qpdf --warning-exit-0 --linearize /quarantine/doc.pdf /clean/doc-clean.pdf
 ```
 
-### C. Isolated Delivery Origin (`nginx`)
+### Atomic Promotion & Isolated Delivery Origin (`nginx`)
 
-Serve clean downloads from a **separate domain** (`usercontent.example-sandbox.net`) that carries zero session cookies and locks down browser rendering:
+Never mark an upload as available in your database until ClamAV scanning, structural re-encoding, and metadata persistence all succeed atomically—and configure an object-storage lifecycle rule to purge orphaned quarantine objects after 24 hours. Finally, never serve user uploads from `uploads.example.com` if your session cookies carry `Domain=.example.com`—a subdomain still shares cookies and `document.domain` heritage! Host clean artifacts on a completely separate apex domain (`example-usercontent.net`) with strict browser headers:
 
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name usercontent.example-sandbox.net;
+    server_name example-usercontent.net;
 
     add_header X-Content-Type-Options "nosniff" always;
     add_header Content-Security-Policy "default-src 'none'; sandbox" always;
     add_header Cross-Origin-Resource-Policy "cross-origin" always;
 
     location /artifacts/ {
-        # Force download for non-image formats such as PDF/XML/HTML
+        # Force download for non-image formats such as PDF/XML/HTML/SVG
         if ($request_uri ~* "\.(pdf|html|htm|svg|xml|txt)$") {
             add_header Content-Disposition "attachment" always;
         }
@@ -126,31 +155,32 @@ server {
 
 ---
 
-## 4. Verification & Lab Checks
+## Lab Verification: EICAR, Polyglot & Header Probes
 
-Test your quarantine and delivery pipeline in a local lab using benign industry-standard probes—the EICAR antivirus test string and a harmless SVG script probe:
+Verify every defense stage in staging or a local lab using benign probes—the standard EICAR test string, a JPEG with trailing bytes after `FF D9`, and HTTP header assertions:
 
 ```bash
-# 1. Verify ClamAV rejects EICAR test payload in quarantine
+# 1. Confirm ClamAV flags EICAR via stream scan
 printf 'X5O!P%%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\n' > /tmp/eicar.txt
 clamdscan --stream --no-summary /tmp/eicar.txt
 # stream: Win.Test.EICAR_HDB-1 FOUND
 
-# 2. Verify isolated delivery headers on clean PDF endpoint
-curl -sI https://usercontent.example-sandbox.net/artifacts/invoice-1042.pdf | grep -iE 'content-security-policy|x-content-type|content-disposition'
-# content-security-policy: default-src 'none'; sandbox
-# x-content-type-options: nosniff
-# content-disposition: attachment
+# 2. Confirm re-encoding strips trailing bytes / EXIF metadata from a test JPEG
+exiftool -All= -o /dev/null /clean/7b8e1c92.jpg || python3 -c "
+from PIL import Image; print(Image.open('/clean/7b8e1c92.jpg').info)
+"
+
+# 3. Verify delivery headers on isolated origin
+curl -sI https://example-usercontent.net/artifacts/invoice-1042.pdf | grep -iE 'content-security-policy|x-content-type|content-disposition'
 ```
 
 ---
 
-## 5. Production Checklist
+## Production Hardening & Detection Signals
 
-- **Decouple ingress from compute:** Use short-lived pre-signed URLs so large uploads never exhaust web worker threads.
-- **Assign opaque UUID object keys:** Never pass user-supplied filenames into filesystem paths, `Content-Disposition` headers without RFC 5987 escaping, or database keys.
-- **Cap pixel dimensions and compression ratios** before decoding images or archives to prevent OOM DoS.
-- **Keep `clean-assets` on a separate apex/domain** (not just a subdomain if cookies are scoped to `.example.com`) so no cookie or DOM trust boundary is shared.
+- **Enforce presigned upload bounds:** Lock `content-length-range` and an opaque UUID object key in the presigned policy; store the original filename only as sanitized database metadata (escaped via RFC 5987 if ever surfaced in `Content-Disposition`).
+- **Keep quarantine non-public:** Verify bucket IAM/ACLs block any `GetObject` outside the sanitizer worker role so unverified uploads are never fetched directly.
+- **Alert on pipeline anomalies:** Log every `clamd` `FOUND` signature, worker OOM kill, and magic-byte mismatch (`extension != detected_format`) to your SIEM—repeated polyglot or bomb attempts against `/upload` are reliable indicators of active exploitation probing.
 
 ---
 

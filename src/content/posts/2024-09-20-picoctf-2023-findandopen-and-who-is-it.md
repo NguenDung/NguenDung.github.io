@@ -12,7 +12,7 @@ comments: true
 readingTime: 5
 ---
 
-Two common artifacts sit at the center of everyday SOC triage: a suspicious packet capture paired with a locked archive, and a raw `.eml` export whose `From:` line looks official enough to fool a tired user. **FindAndOpen** and **Who Is It** from picoCTF 2023 strip both scenarios down to their protocol fundamentals—extracting covert payloads out of link-layer and ICMP traffic, and tracing SMTP `Received:` hops past forged display headers.
+During incident triage, you rarely get a clean narrative—you get raw artifacts: a packet capture paired with a password-protected archive, or an `.eml` export whose `From:` line looks plausible enough to pass a quick glance. **FindAndOpen** and **Who Is It** from picoCTF 2023 cut straight to the protocol layers that matter in both cases: pulling covert bytes out of Ethernet/ICMP encapsulation, and reading SMTP `Received:` chains past forged display headers.
 
 ![Suisei Focus](/assets/images/picoctf/suisei-3.gif)
 
@@ -27,7 +27,7 @@ $ capinfos dump.pcap
 $ tshark -r dump.pcap -q -z io,phs
 ```
 
-`io,phs` (Protocol Hierarchy Statistics) lists every encapsulated protocol and byte count in the capture. Whenever a challenge—or real-world data exfiltration tool—wants to slip strings past noisy HTTP or DNS filters, it frequently stuffs payloads into raw Ethernet frames or ICMP Echo Request/Reply data fields. Under RFC 792, ICMP `Type 8` (Echo) and `Type 0` (Echo Reply) carry an arbitrary optional data payload after the 8-byte header; standard `ping` fills it with predictable ASCII or incrementing bytes, so Base64 blobs or high-entropy chunks stand out immediately.
+`io,phs` (Protocol Hierarchy Statistics) lists every encapsulated protocol and byte count in the capture. Inside `dump.pcap`, each frame stacks headers cleanly from link layer upward—Ethernet II (14 bytes, EtherType `0x0800` for IPv4), IPv4 (20 bytes, protocol `1` for ICMP), and an 8-byte ICMP header (`Type`, `Code`, `Checksum`, `Identifier`, `Sequence`)—before reaching optional payload bytes. Whenever an exfiltration tool or challenge wants to slip strings past HTTP/DNS-centric rules, it stuffs bytes into raw Ethernet frames (`eth.type` anomalies) or ICMP Echo Request/Reply data (`Type 8` / `Type 0` under RFC 792), where standard `ping` normally writes predictable incrementing or repeating padding.
 
 Pull those candidate frames directly with a `tshark` display filter:
 
@@ -57,7 +57,7 @@ for token in sorted(set(re.findall(r"[A-Za-z0-9+/=]{12,}", raw))):
         continue
 ```
 
-Notice the `validate=True` check: it rejects random alphanumeric strings that only happen to match `[A-Za-z0-9+/=]` without valid padding or 4-character alignment, though in real captures where a payload was truncated mid-stream or lacks trailing `=` padding, you may want to fall back to `validate=False` and strip non-printable bytes.
+Notice two practical subtleties in that extraction loop. First, `validate=True` rejects ordinary words that match `[A-Za-z0-9+/=]` without valid padding or 4-character block alignment, though if a capture truncates a packet mid-stream or strips trailing `=` padding, you may need `validate=False` (or URL-safe `urlsafe_b64decode`) and filter on printable output. Second, Wireshark only populates `data.text` when bytes decode cleanly as text; querying `data.data` instead returns raw hex for *every* unrecognized trailing payload, which you can pass through `bytes.fromhex()` to catch binary headers or mixed-byte chunks.
 
 ### Safe Archive Extraction Habits
 
@@ -82,9 +82,9 @@ Checking `unzip -l` first catches **Zip Slip** traversal paths (`../../.ssh/auth
 
 **Who Is It** drops a single `email-export.eml` file claiming to originate from an official sender and asks who actually owns the originating IP address.
 
-To understand why email spoofing works, separate **RFC 5321 (SMTP envelope)** from **RFC 5322 (message headers)**. The `From:` header displayed by mail clients lives inside the SMTP `DATA` payload—any client can set it to whatever text it wants unless downstream checks enforce alignment. What the sender *cannot* forge is the `Received:` header written by *your own* perimeter mail transfer agent (MTA) when it accepts the TCP connection.
+To understand why email spoofing works, separate **RFC 5321 (SMTP envelope)** from **RFC 5322 (message headers)**. The `From:` header shown by mail clients lives inside the `DATA` payload alongside `Subject:`—any client can set `From:` to arbitrary display text unless strict alignment checks reject it. Even `SPF` only validates the envelope `MAIL FROM` bounce domain by default: without `DMARC` (`p=reject` aligning `Header.From` with `SPF` or `DKIM`), an attacker can pass `SPF` on a throwaway domain while forging the visible `From:` address.
 
-Because each MTA prepends its own `Received:` line at the **top** of the header block, analysts read delivery chains **bottom to top**:
+What the sender *cannot* forge is the `Received:` line written by *your own* perimeter mail transfer agent (MTA) when it accepts the TCP connection. Look closely at `Received:` anatomy: `from <EHLO-string> (<rDNS> [<peer-ip>]) by <your-mx> ...`. The remote client supplies `<EHLO-string>`, whereas your MTA fills `[<peer-ip>]` directly from the kernel's `getpeername(2)` socket peer address. Because each hop prepends its `Received:` header at the **top** of the block, analysts read delivery chains **bottom to top**:
 
 ```text
   [Top of .eml]    From: "Official Support" <support@trusted-brand.example>   <-- attacker-controlled
@@ -110,15 +110,15 @@ person:         Wilhelm Zander
 $ curl -s https://rdap.db.ripe.net/ip/173.249.33.206 | python3 -m json.tool | head -n 25
 ```
 
-Wrapping the registered `person` name inside `picoCTF{...}` solves the challenge. In real investigations, keep an important caveat in mind: when an IP belongs to a VPS or cloud hosting provider like Contabo, the `person` or `role` object in WHOIS/RDAP usually identifies the hosting operator or abuse contact—not the threat actor renting the VM. From there, analysts pivot to passive DNS, TLS certificate transparency logs, and MTA banner patterns to cluster related infrastructure.
+Wrapping the registered `person` name inside `picoCTF{...}` solves the challenge. In modern investigations, expect two real-world caveats: GDPR/privacy redactions on RIPE and ARIN records frequently hide individual `person` fields behind generic `abuse-c` or `org-name` objects, and when an IP belongs to a VPS provider like Contabo, WHOIS/RDAP identifies the hosting operator rather than the tenant renting the box. Also ignore spoofable convenience headers like `X-Originating-IP` unless stamped by a trusted internal relay; pivot instead from the verified perimeter `[<peer-ip>]` to passive DNS, TLS certificate transparency logs, and MTA banner fingerprints.
 
 ---
 
 ## Production Hardening & Detection
 
-- **Flag covert ICMP payloads:** Monitor network sensors (Suricata or Zeek) for ICMP Echo traffic with unusually large payload lengths (`dsize > 64`), asymmetric request/reply payload bytes, or high Shannon entropy inside `icmp.data`.
-- **Enforce strict mail authentication:** Publish `SPF` records ending in `-all`, sign outbound mail with 2048-bit `DKIM`, and enforce `DMARC` (`p=reject`) with reporting (`rua=`) so spoofed `From:` headers never reach user inboxes silently.
-- **Quarantine attachments safely:** Never auto-unpack untrusted `.zip` files in privileged directories; validate member paths (`os.path.realpath` prefix checks) and file magic bytes before rendering or indexing extracted artifacts.
+- **Flag covert ICMP payloads:** Monitor network sensors (Zeek or Suricata) for oversized ICMP Echo packets (`alert icmp any any -> any any (msg:"Oversized ICMP Echo payload"; itype:8; dsize:>64; sid:1000001; rev:1;)`), asymmetric request/reply byte sizes, or high Shannon entropy inside `icmp.data`.
+- **Enforce aligned mail authentication:** Publish `SPF` ending in `-all`, sign outbound mail with 2048-bit `DKIM`, and enforce `DMARC` (`p=reject`) with `rua=` aggregate reporting so unaligned `From:` headers are blocked before reaching mailboxes.
+- **Quarantine archives safely:** Never auto-extract untrusted `.zip` files into privileged paths; verify resolved extraction paths stay inside the target directory (`os.path.realpath(dest).startswith(base_dir)`), cap uncompressed size (`file_size`), and check file magic bytes before rendering artifacts.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

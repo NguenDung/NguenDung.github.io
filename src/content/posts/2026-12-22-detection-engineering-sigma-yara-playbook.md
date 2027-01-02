@@ -8,30 +8,41 @@ difficulty: "Intermediate"
 tags: ["playbook", "blue-team", "sigma", "yara", "threat-hunting", "sql-injection", "sysmon"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Writing a detection rule directly inside a SIEM web UI without version control, peer review, or test fixtures is how teams end up drowning in silent regressions and alert fatigue. In this playbook, we build a resilient **Detection-as-Code** workflow combining **Sigma** for behavioral log analytics and **YARA** for binary/artifact triage, backed by automated CI validation.
+Edit a SIEM correlation rule directly inside a web UI on a Friday afternoon, drop one parenthesis in an exclusion clause, and you can silently mute credential-dumping alerts for three weeks. Push an untested YARA rule with a two-byte wildcard string, and endpoint scanners spike CPU across every build agent in the fleet.
+
+Treating detections like disposable search queries guarantees silent regressions and analyst burnout. A resilient **Detection-as-Code** workflow puts **Sigma** (for normalized behavioral log analytics) and **YARA** (for binary and memory triage) through the same version control, schema linting, synthetic replay tests, and precision telemetry as production application code.
 
 ![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
-## Detection-as-Code Architecture & Pyramid of Pain
+## Detection-as-Code Architecture & Behavioral Invariants
 
-Static file hashes and single IP indicators expire in hours because recompiling a payload or rotating a proxy costs attackers seconds. High-durability detections target **behavioral invariants** near the top of the Pyramid of Pain:
+Atomic indicators—SHA-256 hashes, single C2 IPs, or raw domain strings—decay within hours because recompiling a binary or rotating an edge proxy takes seconds. Durable rules sit near the top of the Pyramid of Pain, matching **behavioral invariants** attackers struggle to eliminate without breaking their own tooling:
 
-- **Process ancestry & privilege transitions** (e.g., a database engine or web worker spawning an interactive shell via `xp_cmdshell` or `sqlcmd`).
-- **Structural binary traits** (e.g., suspicious PE section entropy paired with specific Win32 API import combinations).
-- **Schema-normalized log pipelines** using **Sigma** so one Git-reviewed YAML rule compiles cleanly to Splunk SPL, Microsoft Sentinel KQL, or Elastic EQL without vendor lock-in.
+- **Process ancestry & privilege transitions:** A database service or web worker spawning an interactive shell (`xp_cmdshell`, `sqlcmd`, or `curl`) rather than running normal client queries.
+- **Structural binary traits:** Non-standard PE section entropy paired with virtual memory allocation/protection Win32 APIs and missing authenticode metadata.
+- **Pipeline-compiled schemas:** Authoring rules once in **Sigma** so `pySigma` backend pipelines translate generic fields (`ParentImage`, `CommandLine`) cleanly into Splunk SPL, Sentinel KQL, or Elastic EQL without duplicating logic across SIEMs.
 
-Treat every rule like production software: PR review, mandatory MITRE ATT&CK tagging, synthetic true-positive/false-positive unit tests, and automated CI gating before deployment.
+```text
+  Git PR (Sigma + YARA + JSON Fixtures)
+         │
+         ├──▶ sigma check + convert (pySigma Sysmon/Windows pipelines)
+         ├──▶ yarac -w (atom quality + regex/unreferenced string lint)
+         └──▶ pytest TP/FP replay (must match attack event, ignore benign admin event)
+                   │
+                   ▼
+         Deploy as status: test ──▶ 14-day ticket precision >= 70% ──▶ Promote to stable
+```
 
 ---
 
-## Authoring High-Signal Behavioral Sigma Rules
+## Sigma Mechanics: Ancestry, Field Mapping & Silent Failures
 
-Good Sigma rules avoid brittle exact-path strings and instead match **parent-child execution anomalies**. Notice how filtering on parent image (`sqlservr.exe`, `postgres.exe`, `mysqld.exe`) plus unexpected child shells catches both SQL-injection-to-RCE chains and post-exploitation misuse without alerting on normal DBA maintenance scripts run from interactive terminals.
+Robust Sigma rules anchor on **unexpected parent-child execution trees** rather than brittle full-path or filename matches. Filtering on database server parents (`sqlservr.exe`, `mysqld.exe`, `postgres.exe`) spawning shells or living-off-the-land utilities catches SQL-injection-to-RCE chains regardless of which temporary directory the payload lands in:
 
 ```yaml
 title: Database Engine Spawning Interactive Shell or Recon Utility
@@ -71,11 +82,19 @@ tags:
   - attack.t1059
 ```
 
+### Real-World Sigma Pitfalls
+- **Missing telemetry fields fail closed:** Windows Security `EventID 4688` only populates `CommandLine` and `ParentProcessName` when specific Group Policy audit sub-categories are enabled; otherwise `filter_known_backup` or `selection_parent` compiles to a query that never matches. Always verify your `pySigma` pipeline maps `ParentImage` to the exact field actually ingested in production (such as Sysmon `EventID 1`), and inspect the generated SPL/KQL output whenever a pipeline changes.
+- **Modifier semantics and case sensitivity:** Sigma's `|endswith` and `|contains` modifiers are case-insensitive on most SIEM backends, while `|re` regexes may inherit case sensitivity from the target engine. When matching flags like `-enc` or `/c`, prefer `|windash` (so `-` and `/` variants both match) instead of duplicating patterns manually.
+- **Over-broad exclusion filters:** Writing `not filter_known_backup` with `CommandLine|contains: 'db_snapshot'` allows an attacker to bypass the rule simply by appending `--db_snapshot` to a malicious payload. Anchor exclusions on full signed paths or specific `ParentCommandLine` + `User` pairs.
+- **PID reuse in long time windows:** When correlating process creation across minutes, join on `ProcessGuid` / `ParentProcessGuid` (Sysmon) rather than numeric PIDs, which Windows aggressively recycles. Pair `EventID 1` process trees with Sysmon `EventID 3` (network connections) or `EventID 7` (unsigned DLL loads) when hunting in-memory database implants that never spawn `cmd.exe`.
+
 ---
 
-## Writing Structural YARA Rules That Survive Minor Rebuilds
+## YARA Under the Hood: Atoms, Entropy & PE Constraints
 
-Brittle YARA rules fail when an author strips debug symbols or flips a single C2 domain. Resilient YARA rules combine **file-format headers (`pe` module)**, **section constraints**, and **multiple independent behavioral indicators** (API imports + encoded staging markers):
+Underneath its readable syntax, YARA compiles strings into an **Aho-Corasick state machine** indexed by short 4-byte **atoms**. If a string starts with repeated `0x00` padding, wildcards (`??`), or fewer than 4 distinct bytes, the engine falls back to weak atoms, triggering massive candidate-offset verification and spiking endpoint scan latency.
+
+Compiling with `yarac -w` catches weak atoms, unreferenced strings, and slow regex backtracking before deployment. Pairing `pe` module checks (`pe.is_64bit()`, `pe.sections`) with `math.entropy()` prevents scanning non-PE files and isolates genuinely anomalous payloads:
 
 ```yara
 import "pe"
@@ -105,13 +124,46 @@ rule SUSPICIOUS_Stager_HighEntropy_Section_Win64 {
 }
 ```
 
-Compiling rules with `yarac -w` catches slow regexes, unreferenced strings, and syntax mistakes before they ever hit an endpoint EDR scanner.
+Notice the deliberate design choices here: legitimate installers routinely pack icons, manifests, and compressed archives inside `.rsrc` with entropy above `7.2`, so excluding `.rsrc` avoids false positives on commercial software. Checking `pe.imports("KERNEL32.dll", "VirtualAlloc")` (exact IAT import parsing) is even stricter than scanning raw ASCII strings when binaries are unpacked, though keeping `$api_*` strings lets the rule still catch custom dynamic-import stubs that embed API names for `GetProcAddress` resolution.
+
+Similarly, placing `uint16(0) == 0x5A4D` first short-circuits the `pe` parser immediately on non-MZ files. Just remember that YARA evaluates `strings:` across the buffer *before* running the `condition:` expression—so keeping your string atoms specific (`VirtualProtect`, `CreateThread` rather than two-byte opcodes) is what actually protects endpoint scan speed, and decomposing shared header logic into `private rule is_win64_pe` keeps larger rulebases modular without emitting duplicate alerts.
+
+Verify rules locally before opening a pull request:
+
+```bash
+# Treat YARA performance/atom warnings as hard errors and test against a sample directory
+yarac -w rules/yara/stager_entropy.yar build/stager.yac
+yara -s -m build/stager.yac tests/samples/
+```
 
 ---
 
-## Automated CI Validation & Synthetic Log Testing
+## CI Validation & Synthetic Replay Testing
 
-Never merge a rule that hasn't been tested against **both** positive attack telemetry and benign administrative logs. Using `sigma-cli` (`pySigma`) and `yarac`, your CI pipeline can validate syntax, compile SIEM queries, and run deterministic replay tests in seconds:
+Never merge a rule without testing it against **both** a positive attack fixture and a negative administrative log event. Each Sigma rule should ship with paired Sysmon `EventID 1` JSON fixtures (`tests/fixtures/<rule_id>.json`):
+
+```json
+{
+  "true_positives": [
+    {
+      "EventID": 1,
+      "ParentImage": "C:\\Program Files\\Microsoft SQL Server\\MSSQL16\\MSSQL\\Binn\\sqlservr.exe",
+      "Image": "C:\\Windows\\System32\\cmd.exe",
+      "CommandLine": "cmd.exe /c powershell -enc SQBFAFgA..."
+    }
+  ],
+  "true_negatives": [
+    {
+      "EventID": 1,
+      "ParentImage": "C:\\Program Files\\Microsoft SQL Server\\MSSQL16\\MSSQL\\Binn\\sqlservr.exe",
+      "Image": "C:\\Windows\\System32\\cmd.exe",
+      "CommandLine": "cmd.exe /c C:\\Program Files\\AcmeBackup\\db_snapshot.cmd"
+    }
+  ]
+}
+```
+
+Wire `sigma-cli`, `yarac`, and `pytest` into CI so syntax breaks, backend pipeline mismatches, or accidental exclusion regressions fail the PR automatically. In `test_detection_fixtures.py`, parse each rule's `detection:` blocks or execute the compiled query against an ephemeral local DuckDB/SQLite/Logscale test runner so every `true_positives` row fires and every `true_negatives` row stays silent:
 
 ```yaml
 # .github/workflows/detection-ci.yml
@@ -135,13 +187,11 @@ jobs:
           pytest tests/test_detection_fixtures.py -v
 ```
 
-Each rule directory should carry a paired fixture file (`tests/fixtures/<rule_id>.json`) containing at least one Sysmon `EventID 1` JSON event that **must** trigger and one benign DBA/admin event that **must not** trigger.
-
 ---
 
-## Fidelity Telemetry & Operational Checklist
+## Production Fidelity Telemetry & Rule Lifecycle
 
-Once rules deploy, measure **rule health** continuously so noisy detections are tuned or retired rather than ignored by analysts:
+Deploying a rule is step one; keeping alert precision high requires closing the feedback loop with closed SOC triage tickets. Track **benign true positives (BTP)** separately from genuine **false positives (FP)**: when `sqlservr.exe` really *did* spawn `cmd.exe` for an undocumented maintenance job, the rule worked—it just needs a tight, ticket-backed exclusion rather than deletion.
 
 ```python
 # Compute per-rule precision and alert volume from closed SOC triage tickets
@@ -156,9 +206,9 @@ def summarize_rule_health(tickets: list[dict]) -> dict[str, dict]:
     return stats
 ```
 
-- **Target behavioral invariants:** Prefer parent-child process trees and structural PE checks over raw hashes or static IPs.
-- **Mandate triage runbooks:** Every PR adding a Sigma/YARA rule must link a short analyst playbook (scope, containment, known FPs).
-- **Quarantine noisy rules automatically:** Any rule dropping below 70% precision over 14 days moves from `production` back to `test` tuning mode.
+- **Enforce staged promotion:** Run every new rule in `status: test` (routing to a low-urgency triage queue or Slack channel) for 14 days before promoting to `stable` pager alerting, and validate unique rule `id` UUIDs plus YARA rule names across the entire repository so merges never collide in a unified `.yac` bundle.
+- **Require linked triage runbooks:** Block rule PRs that lack a concise analyst runbook listing expected scope, containment commands, and known legitimate software triggers.
+- **Auto-quarantine noisy rules:** Demote any rule whose 14-day precision drops below `0.70` (or whose daily volume spikes unexpectedly after an OS/agent patch) back to tuning mode so analysts never develop alert blindness.
 
 ---
 

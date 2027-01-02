@@ -8,44 +8,64 @@ difficulty: "Intermediate"
 tags: ["playbook", "web", "http", "auth-bypass", "cookies-sessions", "recon", "burp-suite"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Whether you are auditing a multi-tenant SaaS API before launch or mapping a complex web target in a lab, spraying random payloads from a word list wastes hours and misses the bugs that actually matter. A disciplined **Web AppSec auditing checklist** walks the architecture from ingress to data store, verifying trust boundaries systematically.
+Watch an automated scanner run against a modern multi-tenant SaaS application and you will usually see thousands of XSS and SQLi payloads hurled at JSON endpoints while a two-request tenant-isolation bug sits untouched in plain sight. Automated fuzzers struggle with business context and multi-hop parsing boundaries; a disciplined **Web AppSec audit** walks the request path from edge proxy to database query, mapping every trust boundary where assumptions quietly diverge.
 
 ![Suisei Book](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
-## Architecture & Threat Model
+## Mapping Parser Seams Before Sending Payloads
 
-Every modern web request traverses multiple parsing layers before touching business logic:
+Modern web stacks rarely process an HTTP request in one place. A single API call often passes through four or five distinct parsers before reaching a SQL statement or outbound HTTP client:
 
 ```text
-Browser / Client ──▶ CDN / WAF ──▶ Reverse Proxy (Nginx/Envoy) ──▶ App Router / Auth Middleware ──▶ DB / Internal APIs
+Browser / Client
+   │  TLS + HTTP/2 or HTTP/1.1
+   ▼
+CDN / WAF (Edge Normalization & Rate Limits)
+   │  X-Forwarded-For / Host / Raw URI
+   ▼
+Reverse Proxy (Nginx / Envoy Path Routing & Size Caps)
+   │  Stripped or Rewritten Prefix
+   ▼
+App Router & Auth Middleware (JWT / Cookie / RBAC)
+   │  Derived tenant_id + user_id
+   ▼
+Data Layer & Outbound Workers (ORM Queries / Webhooks / PDF Renderers)
 ```
 
-Security bugs consistently cluster at the **seams** between those layers—where one component normalizes paths, decodes headers, or trusts claims differently from the next. Before testing individual endpoints, create at least two test accounts across separate tenants (`tenant_a_user`, `tenant_b_user`) plus a low-privilege member vs. admin role inside the same tenant, and proxy normal user flows through Burp Suite or OWASP ZAP so your sitemap reflects real workflows.
+Vulnerabilities cluster at the **seams** between these hops because components disagree on canonicalization. Classic examples include Nginx forwarding `/api/public/../admin` or `/admin;/profile` differently from a Spring or Express router, a proxy trusting client-supplied `X-Forwarded-For` or `X-Original-URL` headers before stripping them, or an HTTP/1.1 backend interpreting `Transfer-Encoding: chunked` while the front proxy honors `Content-Length` (`CL.TE` / `TE.CL` request smuggling).
+
+Before testing any endpoint, build a structured **dual-tenant baseline** in Burp Suite or OWASP ZAP:
+
+1. Provision two isolated tenants (`tenant_a` and `tenant_b`) plus both a standard member and an admin account inside `tenant_a`.
+2. Walk every core user flow manually (signup, MFA, billing, file upload, export jobs, webhooks) so the proxy history captures real schemas, headers, and background polling requests.
+3. Tag every endpoint that accepts an object identifier, external URL, file upload, or role field—these are your highest-yield targets.
 
 ---
 
-## High-Impact Failure Modes (2026 Audit Matrix)
+## High-Impact Failure Modes (Audit Matrix)
 
 | Domain | Failure Mode & What to Test | Durable Engineering Fix |
 |---|---|---|
-| **Object-Level AuthZ (BOLA / IDOR)** | Swapping `invoice_id`, `org_id`, or `file_id` across Tenant A and Tenant B; testing bulk export/GraphQL batch endpoints. | Derive `tenant_id` solely from the verified server session/JWT and scope every query (`WHERE id = :id AND tenant_id = :tid`). |
-| **Function-Level AuthZ (BFLA) & Mass Assignment** | Calling `/api/admin/*` routes with a standard session token, or injecting `role="admin"` / `is_verified=true` in JSON PATCH bodies. | Enforce deny-by-default RBAC middleware per route and bind request bodies through explicit DTO allow-lists. |
-| **Sessions & JWTs** | Missing `HttpOnly`/`Secure`/`SameSite`, session ID not rotated at login, JWT `alg: none` or missing `aud`/`iss`/`exp` validation. | Rotate session IDs on every privilege change, use `__Host-` cookie prefixes, and pin asymmetric JWT verification keys (`RS256`/`EdDSA`). |
-| **SSRF & Egress Abuse** | Webhook URLs, PDF renderers, or avatar fetchers resolving `169.254.169.254`, `127.0.0.1`, IPv6 `::1`, or DNS-rebinding targets. | Resolve DNS before connecting, block RFC1918/link-local/loopback CIDRs, disable HTTP redirects, and route through a hardened egress proxy. |
-| **Path & Header Differentials** | Reverse proxy vs. app disagreeing on `/admin;/`, `X-Forwarded-For`, or `Transfer-Encoding` / `Content-Length`. | Strip untrusted forwarding headers at the edge, normalize URIs once before routing, and enforce strict HTTP/1.1 framing. |
+| **Object-Level AuthZ (BOLA / IDOR)** | Swapping `invoice_id`, `org_id`, or `job_id` across `tenant_a` and `tenant_b`; testing GraphQL batch arrays and async CSV export jobs. | Derive `tenant_id` exclusively from the verified server session/JWT and scope every query (`WHERE id = :id AND tenant_id = :tid`). |
+| **Function-Level AuthZ (BFLA) & Mass Assignment** | Replaying `/api/admin/*` requests with a standard member token, or sneaking `role: "admin"`, `plan: "enterprise"`, or `is_verified: true` into `PATCH` JSON bodies. | Enforce deny-by-default RBAC middleware per route and deserialize request bodies into strict, field-allowlisted DTOs. |
+| **Sessions & JWT Verification** | Missing `HttpOnly`/`Secure`/`SameSite`, session IDs left unrotated after login or password reset, JWT `alg: none`, unpinned `kid`/`jku` headers, or missing `aud`/`iss`/`exp` checks. | Rotate session IDs on every privilege transition, use `__Host-` cookie prefixes, and pin asymmetric verification keys (`RS256` or `EdDSA`) server-side. |
+| **SSRF & DNS Rebinding** | Webhook validators, link unfurlers, or headless PDF renderers resolving `169.254.169.254`, `127.0.0.1`, IPv4-mapped IPv6 (`::ffff:127.0.0.1`), or short-TTL DNS rebinding targets. | Resolve DNS once before connecting, reject RFC1918/loopback/link-local/CGNAT ranges, disable HTTP redirects, and pin the resolved IP on the outbound socket. |
+| **Path & Header Differentials** | Edge proxy vs. application disagreeing on `;` matrix parameters, double-encoded `%252f`, trailing slashes, or spoofed `Host` / `Forwarded` headers. | Strip untrusted forwarding headers at the edge, normalize paths once prior to auth checks, and enforce strict HTTP/1.1 framing or HTTP/2 end-to-end. |
+
+Two subtle traps show up constantly during manual triage. First, **asynchronous jobs** (report generators, bulk imports, webhook deliveries) often check authorization when queuing the job, then let a worker fetch objects by raw primary key without re-verifying `tenant_id`. Second, **JWT algorithm confusion** still happens when a library accepts both `RS256` and `HS256` using the same verification parameter—allowing an attacker who knows the public RSA PEM to sign valid `HS256` tokens with that public key as the HMAC secret.
 
 ---
 
-## Concrete Verification & Hardening Patterns
+## Live Wire Checks & Hardening Patterns
 
-### 1. Live TLS, CORS & Cookie Flag Inspection
+### 1. Edge Headers, CORS, and Cookie Flags
 
-Audit edge headers and cookie attributes early so misconfigurations do not slip into production:
+Run a baseline header sweep early so transport and browser-boundary bugs do not linger until release week:
 
 ```bash
 $ curl -sSI https://app.example.test/api/v1/session | grep -iE '^(http/|strict-transport|content-security|x-content-type|cross-origin|set-cookie|access-control)'
@@ -57,11 +77,14 @@ cross-origin-opener-policy: same-origin
 set-cookie: __Host-sid=eyJhbGci...; Path=/; Secure; HttpOnly; SameSite=Lax
 ```
 
-Watch out for `Access-Control-Allow-Origin` reflecting arbitrary `Origin` headers alongside `Access-Control-Allow-Credentials: true`, and verify that cookies lack overly broad `Domain=` scopes when `__Host-` can be used.
+Check three things beyond the defaults:
+- **Cookie prefix integrity:** `__Host-` guarantees the cookie was set over HTTPS (`Secure`), scoped to `Path=/`, and has **no `Domain=` attribute**—blocking sibling subdomains (such as a forgotten `blog.example.test`) from overwriting session cookies.
+- **CORS origin validation:** Test `Origin: https://evil.example`, `Origin: null`, and `Origin: https://app.example.test.evil.com`. Unanchored regexes (`.*\.example\.test`) combined with `Access-Control-Allow-Credentials: true` let any matching domain read authenticated API responses.
+- **Cache-Control on authenticated JSON:** Sensitive responses should return `Cache-Control: no-store` so shared proxies or browser back-button caches do not retain PII.
 
-### 2. Reverse-Proxy Upload & Header Isolation
+### 2. Isolating Untrusted Uploads on a Separate Origin
 
-User-uploaded assets (especially HTML, SVG, or PDF files) should never share an execution origin with your authenticated application:
+Serving user-uploaded SVGs, HTML reports, or active PDFs from `app.example.test/uploads/...` grants those files the same origin as your authenticated app—meaning embedded `<script>` inside an SVG runs with full access to same-origin APIs and CSRF tokens. Move uploads to an isolated origin (`files.example.test`) with `sandbox` CSP and forced download headers:
 
 ```nginx
 server {
@@ -80,19 +103,23 @@ server {
 }
 ```
 
-### 3. Enforcing & Regression-Testing Tenant Isolation in Code
+### 3. Enforcing Tenant Scoping at the Data-Access Boundary
 
-Authorization belongs in shared repository/data-access helpers—and every sensitive route needs an automated cross-tenant regression test in CI:
+Authorization checks scattered across individual controllers eventually get missed on a new endpoint or GraphQL resolver. Push tenant scoping down into shared repository dependencies so an engineer cannot query a record without supplying `AuthContext`:
 
 ```python
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-def get_owned_invoice(invoice_id: str, ctx: AuthContext = Depends(current_user), db: Session = Depends(get_db)):
+def get_owned_invoice(
+    invoice_id: str,
+    ctx: AuthContext = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     stmt = select(Invoice).where(
         Invoice.id == invoice_id,
-        Invoice.tenant_id == ctx.tenant_id,  # Never sourced from request payload or query params
+        Invoice.tenant_id == ctx.tenant_id,  # Derived from verified session, never request input
     )
     record = db.execute(stmt).scalar_one_or_none()
     if record is None:
@@ -100,17 +127,16 @@ def get_owned_invoice(invoice_id: str, ctx: AuthContext = Depends(current_user),
     return record
 ```
 
-Returning `404` rather than `403` for cross-tenant lookups also prevents UUID/ID existence enumeration across tenants.
+Returning `404` instead of `403` for cross-tenant lookups eliminates an existence oracle: an attacker probing sequential or guessed UUIDs learns nothing about whether an ID belongs to another customer.
 
 ---
 
-## Pre-Release Verification Checklist
+## CI Regression Guards & Production Detection
 
-- [ ] **AuthZ Matrix Tested:** Every object-scoped endpoint (`GET`, `POST`, `PATCH`, `DELETE`) tested across Tenant A vs. Tenant B and Member vs. Admin in CI.
-- [ ] **Session Hygiene:** Login, MFA step-up, and password reset rotate session tokens and invalidate prior refresh tokens.
-- [ ] **SQL/Command/Template Boundaries:** Parameterized queries everywhere; zero `shell=True` subprocesses or unescaped server-side templates (`Jinja2` `autoescape=True`).
-- [ ] **Telemetry & Redaction:** Audit logs capture actor ID, tenant ID, source IP, and action outcome—while scrubbing `Authorization`, `Cookie`, and password fields before shipping to log storage.
+Manual audits find bugs once; automated tests keep them dead. Add a dedicated cross-tenant test suite in CI that spins up two seeded tenants and replays every `GET`, `POST`, `PATCH`, and `DELETE` route across tenant boundaries, asserting `404` or `403` on every cross-tenant access and verifying that sensitive fields (`role`, `tenant_id`, `password_hash`) are ignored or rejected when injected into update payloads.
 
-Until next time — **Otsumachi!!** 💙☄️✨
+On the detection side, ship structured audit logs (`actor_id`, `tenant_id`, `route`, `target_object_id`, `status_code`, `src_ip`) while scrubbing `Authorization`, `Cookie`, and reset tokens at the logger boundary. Alert on high-velocity `403`/`404` spikes across sequential or distinct `object_id` values from a single authenticated `actor_id`—that pattern is one of the highest-signal indicators of active BOLA enumeration in production.
+
+**Otsumachi!!** 💙☄️✨
 
 ![Cinema](/assets/images/linux/suimaid.gif)

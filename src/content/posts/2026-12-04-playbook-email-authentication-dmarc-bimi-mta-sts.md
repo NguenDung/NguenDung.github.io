@@ -8,35 +8,45 @@ difficulty: "Beginner"
 tags: ["playbook", "phishing", "blue-team", "networking"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this defensive infrastructure playbook we cover **Domain Email Security: SPF, DKIM, DMARC `p=reject` & MTA-STS**, detailing how to eliminate exact-domain spoofing and enforce encrypted transport **without dropping legitimate transactional mail**.
+SMTP was designed in 1982 for cooperating university relays, which left it with an identity split that still trips up modern mail infrastructure: the server-to-server **envelope sender** (`MAIL FROM` in `RFC 5321`) and the **header sender** (`From:` in `RFC 5322` that your inbox renders) have no built-in relationship. Open a raw TCP socket to port `25` on an unauthenticated relay in a lab and you can send a message whose bounce address belongs to one domain while the visible `From:` claims `finance@example.com`.
+
+Closing that gap without dropping legitimate billing receipts, CRM campaigns, or forwarded mail requires aligning **SPF**, **DKIM**, and **DMARC**, then locking down SMTP transport with **MTA-STS** and **TLS-RPT**.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
-## Email Spoofing Threat Model & Alignment Fundamentals
+## Two Senders on One Wire: Envelope vs. Header
 
-SMTP by itself has no built-in sender authentication: any host on the internet can connect to port `25` and claim `From: finance@example.com`. Attackers exploit unauthenticated domains for executive impersonation, credential phishing, and invoice fraud, while passive network observers can downgrade unencrypted SMTP `STARTTLS` hops when transport enforcement is missing.
-
-Three DNS-backed protocols work together to close the spoofing gap, and a fourth (**MTA-STS**) locks down transport security:
+Three DNS-published authentication layers check different pieces of an email, and **DMARC** is the glue that forces them to agree with what the recipient actually sees:
 
 | Control | What It Verifies | Why Alone It Isn't Enough |
 |---|---|---|
-| **SPF** | Sending IP is authorized for the `RFC5321.MailFrom` (bounce) domain | Doesn't validate the visible `From:` header; breaks on email forwarding |
+| **SPF** | Sending IP is authorized for the `RFC5321.MailFrom` (bounce) domain | Ignores the visible `From:` header; breaks whenever mail is forwarded |
 | **DKIM** | Cryptographic RSA/Ed25519 signature over headers & body by `d=` domain | Any third-party domain can sign with its own `d=` unless aligned |
-| **DMARC** | Requires SPF **or** DKIM to **pass AND align** with visible `RFC5322.From` | Needs gradual `rua` monitoring before enforcing `p=reject` |
-| **MTA-STS** | Enforces valid CA-signed TLS certificates + HTTPS-pinned MX list | Protects SMTP in transit; doesn't authenticate sender identity |
+| **DMARC** | Requires SPF **or** DKIM to **pass AND align** with visible `RFC5322.From` | Needs `rua` telemetry before enforcing `p=reject` on production mail |
+| **MTA-STS** | Enforces CA-signed TLS certificates + HTTPS-pinned MX hostnames | Secures SMTP hops in transit; does not authenticate sender identity |
 
-The magic word in DMARC is **alignment**: either the SPF `MailFrom` domain or the DKIM `d=` signing domain must match the organizational domain in the user-visible `From:` header.
+In DMARC, **alignment** means the domain that passed SPF (`MailFrom`) or DKIM (`d=`) matches the organizational domain in `RFC5322.From`. Under **relaxed** alignment (`aspf=r; adkim=r`, the default), subdomains such as `bounce.example.com` align with `example.com` using the Public Suffix List boundary. Under **strict** alignment (`aspf=s; adkim=s`), the domains must match character for character.
+
+```text
+  Sending MTA ──[TLS + MTA-STS MX check]──▶ Receiving MTA
+       │                                         │
+       ├─ RFC5321.MailFrom ──▶ SPF IP check ─────┼─┐
+       │                                         │ ├─▶ DMARC Alignment (vs RFC5322.From)
+       └─ DKIM-Signature (d=) ─▶ RSA/Ed25519 ────┼─┘       │
+                                                           ▼
+                                               Pass (deliver) / Fail (quarantine or reject)
+```
 
 ---
 
-## SPF, DKIM & DMARC: From `p=none` to `p=reject`
+## DNS Records Under the Hood (and Where They Break)
 
-Here is a complete, production-ready DNS record set for `example.com`. Note the key engineering guardrails embedded directly in the records:
+Here is a complete DNS record set for `example.com` with defensive guardrails built in:
 
 ```text
 ; 1. SPF (stay strictly <= 10 DNS-lookup mechanisms; end with -all at enforcement)
@@ -45,26 +55,30 @@ example.com.            IN TXT "v=spf1 include:_spf.google.com include:sendgrid.
 ; 2. DKIM (2048-bit RSA or Ed25519; rotate selectors rather than overwriting in-place)
 s2026a._domainkey.example.com. IN TXT "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..."
 
-; 3. DMARC (start p=none, move to quarantine, then reject; send aggregate reports to rua)
+; 3. DMARC (start p=none, move to quarantine, then reject; collect aggregate reports via rua)
 _dmarc.example.com.     IN TXT "v=DMARC1; p=reject; sp=reject; adkim=r; aspf=r; pct=100; rua=mailto:dmarc-rua@example.com; fo=1"
 
 ; 4. MTA-STS & TLS-RPT (bump id=YYYYMMDDHHMMSS whenever policy text changes)
-_mta-sts.example.com.   IN TXT "v=STSv1; id=20261031090000Z"
+_mta-sts.example.com.   IN TXT "v=STSv1; id=20261204090000Z"
 _smtp._tls.example.com. IN TXT "v=TLSRPTv1; rua=mailto:tls-rpt@example.com"
 
 ; 5. BIMI (optional brand logo in supporting inboxes; requires p=quarantine/reject + VMC)
 default._bimi.example.com. IN TXT "v=BIMI1; l=https://assets.example.com/bimi/logo.svg; a=https://assets.example.com/bimi/vmc.pem"
 ```
 
-### Common SPF Pitfalls to Avoid
-- **The 10-lookup limit (`PermError`):** Nested `include:`, `a`, `mx`, `ptr`, and `redirect=` modifiers count toward a hard cap of **10 DNS lookups** per evaluation. Exceeding 10 returns `PermError`, causing SPF to fail unpredictably.
-- **Unmonitored subdomains (`sp=`):** Always set `sp=reject` (or publish explicit `v=spf1 -all` + `_dmarc` on parked subdomains) so attackers cannot spoof `mail.example.com` or `dev.example.com`.
+### Subtle RFC Failure Modes to Watch
+- **The 10-lookup cap and 2-void-lookup cap (`PermError`):** Per RFC 7208, nested `include:`, `a`, `mx`, `ptr`, `exists`, and `redirect=` mechanisms count toward a hard limit of **10 DNS lookups** per evaluation. Less well known is the **2 void-lookup limit**: if more than two mechanisms return `NXDOMAIN` or zero answers (`NOERROR` with 0 RRs), the evaluator aborts with `PermError`, causing SPF to fail unpredictably.
+- **DKIM canonicalization and mailing-list mangling:** Set `c=relaxed/relaxed` when generating DKIM signatures so minor whitespace folding survives transit. Even then, legacy mailing lists or security gateways that append `[External]` to `Subject:` or inject footer banners invalidate `bh=` (body hash) and signed headers. Sign critical headers (`from:to:subject:date:message-id`) and rely on **ARC (`Authenticated Received Chain`)** headers when traversing trusted forwarders.
+- **Unmonitored subdomains (`sp=`):** Always set `sp=reject` (or publish explicit `v=spf1 -all` + `_dmarc` on unused subdomains) so attackers cannot spoof `dev.example.com` or `mail.example.com`.
+- **The `fo=1` privacy trade-off:** Setting `fo=1` asks receivers to send forensic failure reports whenever *either* SPF or DKIM fails, which can expose message metadata to external report processors; start with `rua=` aggregate XML and restrict `fo=` if your mail contains sensitive subject lines.
 
 ---
 
-## Transport Hardening with MTA-STS, TLS-RPT & BIMI
+## Enforcing Transport Security with MTA-STS, TLS-RPT & BIMI
 
-Opportunistic `STARTTLS` allows an active on-path attacker to strip the `250-STARTTLS` advertisement and downgrade SMTP delivery to cleartext. **MTA-STS** fixes this by serving an HTTPS-authenticated policy file at `https://mta-sts.<domain>/.well-known/mta-sts.txt`:
+Opportunistic `STARTTLS` leaves SMTP vulnerable to active downgrade attacks: an on-path adversary simply overwrites `250-STARTTLS` with spaces (`250-XXXXXXXX`), forcing the sending server back to cleartext. Because DNSSEC/DANE adoption remains uneven across SaaS mail providers, **MTA-STS** binds MX authentication to standard WebPKI HTTPS instead.
+
+Receiving domains publish a TXT version signal at `_mta-sts.example.com` and host the canonical policy at `https://mta-sts.example.com/.well-known/mta-sts.txt`:
 
 ```text
 version: STSv1
@@ -74,32 +88,34 @@ mx: *.aspmx.l.google.com
 max_age: 604800
 ```
 
-Deploy with `mode: testing` first and review daily **TLS-RPT** JSON reports sent to `_smtp._tls.example.com`. Once reports show zero certificate hostname mismatches or expired certs across all MX hosts, switch `mode: testing` → `mode: enforce` and update the `_mta-sts` TXT `id=` timestamp.
+Deploy with `mode: testing` first and ingest daily **TLS-RPT** JSON reports sent to `_smtp._tls.example.com`. Look specifically for `sts-policy-fetch-error` (TLS/SNI misconfigurations on the `mta-sts.` web host) and `certificate-host-mismatch` across your MX pool. Only after zero errors appear for a full caching window should you flip `mode: enforce` and update the `_mta-sts` TXT `id=` timestamp—otherwise senders continue caching the stale policy until `max_age` expires.
 
-For **BIMI**, remember two prerequisites: DMARC must already be at `p=quarantine` (`pct=100`) or `p=reject`, and major webmail providers require an SVG Tiny PS logo accompanied by a Verified Mark Certificate (`a=` VMC PEM).
+For **BIMI**, confirm two prerequisites before buying a Verified Mark Certificate (`a=` VMC PEM): DMARC must already be enforced at `p=quarantine; pct=100` or `p=reject`, and the logo must conform strictly to **SVG Tiny PS** (no scripts, external links, or `x=`/`y=` root attributes).
 
 ---
 
-## DNS Verification & Aggregate Report Inspection
+## Auditing Live Domains and Reading `rua` Reports
 
-Before promoting DMARC or MTA-STS, verify live DNS records, HTTPS policy headers, and SMTP TLS handshakes from the CLI:
+Before tightening any policy, verify DNS records, HTTPS policy headers, MX TLS certificates, and recursive SPF depth from the shell:
 
 ```bash
-$ dig +short TXT _dmarc.example.com
-"v=DMARC1; p=reject; sp=reject; adkim=r; aspf=r; pct=100; rua=mailto:dmarc-rua@example.com; fo=1"
+# 1. Inspect DMARC and MTA-STS TXT signals
+dig +short TXT _dmarc.example.com
+dig +short TXT _mta-sts.example.com
 
-$ curl -fsS https://mta-sts.example.com/.well-known/mta-sts.txt
-version: STSv1
-mode: enforce
-mx: aspmx.l.google.com
-max_age: 604800
+# 2. Fetch the MTA-STS HTTPS policy and verify HTTP 200 without redirect loops
+curl -fsS https://mta-sts.example.com/.well-known/mta-sts.txt
 
-$ openssl s_client -starttls smtp -connect aspmx.l.google.com:25 -verify_return_error </dev/null 2>&1 | grep -E "Verify return code|Protocol|Cipher"
-New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
-    Verify return code: 0 (ok)
+# 3. Verify SMTP STARTTLS certificate chain and hostname match against the MX
+openssl s_client -starttls smtp -connect aspmx.l.google.com:25 \
+  -verify_hostname aspmx.l.google.com -verify_return_error </dev/null 2>&1 \
+  | grep -E "Verify return code|Protocol|Cipher"
+
+# 4. Quick SPF mechanism count check (inspect nested includes manually or with checkdmarc)
+dig +short TXT example.com | tr ' ' '\n' | grep -E '^(include:|a$|mx$|ptr|exists:|redirect=)'
 ```
 
-When reading daily DMARC `rua` XML reports, look closely at how **forwarding** behaves:
+When parsing daily DMARC `rua` XML reports, pay close attention to how **legitimate forwarding** appears:
 
 ```xml
 <record>
@@ -122,16 +138,17 @@ When reading daily DMARC `rua` XML reports, look closely at how **forwarding** b
 </record>
 ```
 
-Even though SPF fails alignment (`forwarder.example.org` ≠ `example.com`) when a recipient forwards mail, **aligned DKIM survives forwarding** as long as headers/body remain intact—keeping legitimate mail delivered under `p=reject`!
+Here, `198.51.100.44` rewrote `MailFrom` to `forwarder.example.org` (or forwarded without Sender Rewriting Scheme), so SPF failed alignment (`forwarder.example.org` != `example.com`). Because the original `s2026a` DKIM signature stayed intact, DMARC still evaluated to `pass` and delivered all 12 messages even under `p=reject`.
 
 ---
 
-## Rollout Runbook Without Breaking Transactional Mail
+## Staged Rollout & Production Detection
 
-1. **Inventory every sender (`p=none`):** Collect 2–4 weeks of `rua` reports to catch SaaS tools (CRM, billing, support desks, CI notifications) sending as `@example.com`.
-2. **Fix DKIM alignment everywhere:** Configure custom `DKIM` CNAME/TXT selectors on every legitimate third-party sender rather than bloating SPF past 10 lookups.
-3. **Ramp enforcement safely:** Move `p=none` → `p=quarantine; pct=10` → `p=quarantine; pct=100` → `p=reject; pct=100` while watching `rua` pass rates.
-4. **Lock parked domains:** For domains that never send email, publish `v=spf1 -all` and `v=DMARC1; p=reject; sp=reject; rua=mailto:...`.
+1. **Inventory every shadow sender (`p=none`):** Collect 2–4 weeks of `rua` XML data to uncover forgotten CRM, ticketing, billing, and CI mailers sending as `@example.com`.
+2. **Fix DKIM alignment first:** Issue dedicated custom DKIM selectors per SaaS vendor instead of cramming `include:` chains past SPF's 10-lookup ceiling.
+3. **Ramp enforcement carefully:** Step through `p=none` -> `p=quarantine; pct=10` -> `p=quarantine; pct=100` -> `p=reject; pct=100`. Remember that `pct=10` applies only to failing messages, and when `p=reject; pct=10`, most receivers treat sampled failures as `quarantine` rather than dropping them outright.
+4. **Alert on authentication telemetry:** Wire `rua` and `tls-rpt` ingestion into your SIEM to alert on sudden spikes in `dkim=fail; spf=fail` from unfamiliar ASNs (active spoofing campaigns), expired DKIM selector lookups, or `sts-policy-invalid` errors.
+5. **Lock parked domains:** Publish `v=spf1 -all` and `v=DMARC1; p=reject; sp=reject; rua=mailto:dmarc-rua@example.com` on every non-sending domain in your portfolio.
 
 ---
 

@@ -13,30 +13,21 @@ comments: true
 readingTime: 6
 ---
 
-When a cryptography challenge hands you the full encryption script alongside the ciphertext, the fastest route to the flag starts with a code audit rather than a brute-force script. **picoCTF 2021 — New Caesar** pairs a 78-character ciphertext composed solely of letters `a` through `p` with `new_caesar.py`, and one defensive `assert` inside that script collapses the entire cipher down to 16 guesses.
+Two surface properties on the 78-character ciphertext in **picoCTF 2021 — New Caesar** (`ihjghb...`) jump out before you even open `new_caesar.py`: its length is strictly even, and every single character stays bounded inside `a` through `p`. Whenever a blob never climbs past the 16th letter of the alphabet and doubles its byte count, you are almost certainly looking at a custom 4-bit nibble encoding wrapped in a lightweight substitution layer.
 
 ![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
-## Reading the Source Before Touching a Solver
+## Auditing `new_caesar.py` Before Writing a Solver
 
-The challenge supplies a ciphertext string:
+The challenge hands over both the ciphertext and the exact Python generator (`new_caesar.py`):
 
 ```text
 ihjghbjgjhfbhbfcfjflfjiifdfgffihfeigidfligigffihfjfhfhfhigfjfffjfeihihfdieieih
 ```
 
-Three clues jump out immediately from inspection:
-1. **Even length (78 characters):** Something doubled the plaintext byte count (`78 / 2 = 39` bytes).
-2. **Restricted alphabet (`a`–`p`):** Only the first 16 lowercase ASCII letters appear—a dead giveaway for base-16 (4-bit) encoding.
-3. **Source available (`new_caesar.py`):** Reading every `assert`, alphabet slice, and modular operation reveals the exact mathematical transform.
-
----
-
-## Nibble Splitting & Modulo-16 Addition
-
-Stripped to its encryption primitives, `new_caesar.py` defines `ALPHABET = string.ascii_lowercase[:16]` (`"abcdefghijklmnop"`) and chains two stages:
+Inspecting the cipher primitives inside `new_caesar.py` reveals how those 78 bytes were built:
 
 ```python
 import string
@@ -58,38 +49,65 @@ def shift(c: str, k: str) -> str:
     return ALPHABET[(t1 + t2) % len(ALPHABET)]
 ```
 
-Tracing one plaintext ASCII byte through the pipeline makes the byte expansion and shift completely transparent:
+Three observations from reading the full script immediately fix our attack surface:
+
+1. **Even length (`78` characters = `39` plaintext bytes):** `b16_encode` splits every 8-bit character into two 4-bit nibbles, doubling string length. Notice `39` is shorter than a full `picoCTF{...}` wrapper because the script encrypts only the inner flag body and expects you to wrap the recovered plaintext afterward.
+2. **Restricted 16-symbol ring (`a`–`p`):** `ALPHABET` spans indices `0..15` (`0x61..0x70`), making `shift()` addition modulo `16` rather than modulo `26`.
+3. **Hard key-length guard:** Two assertions at the bottom—`assert all([k in ALPHABET for k in key])` and `assert len(key) == 1`—restrict the repeating key to a single character in `a..p`, collapsing the entire keyspace to **16 candidates**.
+
+---
+
+## Bit-Splitting & Modulo-16 Pipeline
+
+Instead of standard RFC 4648 Base16 (`0-9A-F`), `b16_encode` maps nibble values `0..15` onto `a..p`, then shifts each nibble character independently modulo 16. Tracing one ASCII character (`'e'`, `0x65`) makes the forward and inverse bit layout concrete:
 
 ```text
-Plaintext byte 'e' (0x65 = 0110 0101)
-        │
-        ├── High nibble: 0110 (6) ──> ALPHABET[6] = 'g' ──> shift('g', key) mod 16
-        └── Low  nibble: 0101 (5) ──> ALPHABET[5] = 'f' ──> shift('f', key) mod 16
+Plaintext 'e' (0x65 = 0110 0101)
+   │
+   ├── High nibble: (0x65 >> 4) & 0x0F = 6 ('g') ──> (6 + idx(key)) mod 16
+   └── Low  nibble:  0x65       & 0x0F = 5 ('f') ──> (5 + idx(key)) mod 16
 ```
-
-Look at what happens at the key validation step in `new_caesar.py`:
-- `assert all([k in ALPHABET for k in key])` restricts key characters to `a..p`.
-- **`assert len(key) == 1`** pins the repeating Vigenère key length to exactly **1 character**.
-
----
-
-## Why the Keyspace Collapses—Even Without `len(key) == 1`
-
-With `len(key) == 1`, there are only **16 possible keys** (`a` through `p`). Yet there is a deeper algebraic flaw here worth noticing: even if the author had allowed a multi-character repeating key `key` of length $L$, the cipher would still leak badly.
-
-Why? Because `b16_encode` splits every ASCII byte into an even-indexed **high nibble** and an odd-indexed **low nibble**. For printable ASCII (`0x20..0x7E`), the high nibble is constrained to only six values (`2, 3, 4, 5, 6, 7`), whereas the low nibble spans all `0..15`. That non-uniform distribution survives modulo-16 shifting intact:
-- For a single-character key, *every* even-indexed position in the unshifted stream must fall in `2..7` (`c..h`), which narrows valid keys on sight.
-- For a longer repeating key, Index of Coincidence on the 16-letter alphabet (especially over even-indexed high nibbles) exposes the key period $L$, after which each key character reduces to a tiny intersection of valid ASCII shifts.
-
----
-
-## Writing a Bitwise Decoder & Sanity Filter
 
 To invert `shift(c, k)`, subtract the key index modulo 16:
 
 $$\text{unshifted} = \text{ALPHABET}[(\text{idx}(c) - \text{idx}(k)) \bmod 16]$$
 
-To invert `b16_encode`, read pairs `(hi, lo)` and reassemble the byte with bit-shifting rather than string binary formatting: `(hi << 4) | lo`.
+To invert `b16_encode`, reassemble each adjacent pair `(hi, lo)` using bitwise operations `(hi << 4) | lo` instead of string binary slicing. That avoids intermediate `"0110"` formatting altogether and makes byte boundaries explicit.
+
+---
+
+## Why Multi-Character Keys Would Still Collapse
+
+It is tempting to think `assert len(key) == 1` is the only reason this cipher breaks immediately. In reality, even if `new_caesar.py` allowed a repeating Vigenère key of arbitrary length $L$ (say `L = 8` or `L = 16`), the underlying nibble split leaks structural constraints that shatter the keyspace without brute force.
+
+Consider what printable ASCII (`0x20..0x7E`) looks like in binary:
+
+- **High nibbles are tightly constrained.** Every printable ASCII character has a high nibble in `{2, 3, 4, 5, 6, 7}`—only **6 out of 16** possible nibble values. Inside lowercase English words and hex flags, high nibbles narrow even further to `{3, 5, 6, 7}`, with `6` (`0x60..0x6F`, covering `a–o`) alone accounting for well over half of ordinary English text.
+- **Index of Coincidence exposes unknown key periods immediately.** Uniform random 4-bit nibbles produce an Index of Coincidence near $1/16 = 0.0625$, whereas English high nibbles spike above $0.35$. Splitting a longer ciphertext into cosets modulo candidate periods $L = 1, 2, 3, \dots$ reveals the true period $L$ as soon as the even-position coset IoCs jump sharply above $0.0625$.
+- **Low nibbles span `0..15`, preserving exact byte parity.** Every plaintext byte expands into an even-indexed high nibble followed by an odd-indexed low nibble, so the two streams never mix.
+
+That parity asymmetry breaks any multi-character repeating key via simple set intersection:
+
+```python
+# Even without len(key) == 1, even-indexed positions (high nibbles)
+# must decode into {2, 3, 4, 5, 6, 7} for printable ASCII:
+VALID_HI = set(range(2, 8))
+
+def candidate_keys_for_coset(even_nibbles: list[int]) -> list[str]:
+    return [
+        ALPHABET[k]
+        for k in range(16)
+        if all(((n - k) % 16) in VALID_HI for n in even_nibbles)
+    ]
+```
+
+If key length $L$ is even, every coset consists exclusively of high nibbles (cutting $k$ to at most 1–2 valid shifts by set intersection) or exclusively of low nibbles—where ASCII letter distributions (`'e'` = `0x65` -> low nibble `5`, `'t'` = `0x74` -> `4`, `'a'` = `0x61` -> `1`) still reveal the shift by frequency alignment. Even if an author swaps high and low nibbles or scrambles the 16-letter mapping into an arbitrary permutation instead of `a..p`, the high-nibble concentration and strict 2-symbol parity leak remain intact across every coset.
+
+---
+
+## Inverting the Cipher & Filtering Printable Candidates
+
+Putting the inverse shift and bitwise nibble reassembly together yields a clean solver that tests all 16 single-character keys and flags printable ASCII matches:
 
 ```python
 import string
@@ -117,7 +135,7 @@ for key in ALPHABET:
         print(f"[key={key} | binary   ] {pt[:16]!r}...")
 ```
 
-Running `python3 solve.py` prints 15 lines of non-printable bytes and one clean ASCII string:
+Running `python3 solve.py` prints 15 lines of control characters or high-bit bytes (`0x80..0xFF`) alongside one clean ASCII match:
 
 ```text
 [key=a | binary   ] '\x87\x96\x8b\x86\x8b\x85\x84\x92...'
@@ -127,16 +145,24 @@ Running `python3 solve.py` prints 15 lines of non-printable bytes and one clean 
 [key=p | binary   ] '\x98\xa7\x9c\x97\x9c\x96\x95\xa3...'
 ```
 
-Notice why 15 out of 16 keys immediately produce non-printable control bytes (`0x00..0x1F`) or high-bit bytes (`0x80..0xFF`): any nonzero shift on the high nibble pushes `0x20..0x7E` outside printable ASCII for most of the 39 characters.
+Why do 15 out of 16 keys immediately produce non-printable output? Any nonzero shift on a high nibble pushes values out of `{2..7}` into `0x00..0x1F` (C0 control characters) or `0x80..0xFF` (non-ASCII bytes) across nearly all 39 characters.
 
 ---
 
-## Subtle Edge Cases & Real-World Custom-Encoding Traps
+## Implementation Bugs & Wire-Level Detection
 
-A few implementation details in `b16_encode` trip up real-world custom encoders too:
-- **UTF-8 multi-byte assumptions:** `"{0:08b}".format(ord(c))` silently assumes `ord(c) < 256`. Passing any Unicode codepoint $\ge 256$ produces 9+ bits, and `binary[4:]` would exceed `15`, crashing with `IndexError: string index out of range`! Always encode text to UTF-8 `bytes` before bit-splitting.
-- **Alphabet-restricted exfiltration & malware configs:** Real malware and DNS/HTTP exfiltration scripts sometimes swap standard hex (`0-9a-f`) for custom letter alphabets (`a-p`) plus a single-byte additive or XOR mask so payloads look like harmless lowercase words in logs.
-- **Detection in practice:** In network/log forensics (`tshark`, Zeek, or SIEM rules), look for long, fixed-parity lowercase strings whose character set never leaves a 16-symbol window (`^[a-p]{20,}$`) or whose Shannon entropy sits unusually flat around 4 bits per character (`<= 4.0`). Flagging restricted-alphabet blobs catches homegrown nibble encodings regardless of which 16 characters an attacker picks.
+Custom nibble encodings show up well beyond CTF challenges—especially in homegrown malware obfuscators and DNS/HTTP exfiltration channels trying to stay within lowercase alphabetic characters. Two engineering details matter on both offense and defense:
+
+- **UTF-8 multi-byte crash bug:** Notice `"{0:08b}".format(ord(c))` in `b16_encode` silently assumes single-byte characters (`ord(c) < 256`). Passing any non-Latin Unicode character (e.g., `ord(c) >= 256`) produces 9+ bits; `binary[4:]` then evaluates to `16` or higher and crashes with `IndexError: string index out of range`. Worse, if an encoder ever widened its alphabet, failing to zero-pad multi-byte codepoints corrupts byte alignment silently. Production encoders must serialize text with `.encode("utf-8")` into raw `bytes` before splitting nibbles.
+- **Alphabet-bounded traffic hunting:** Malware configs and C2 stagers often remap hex (`0-9a-f`) onto a shifted 16-letter window (`a-p` or `k-z`) so payloads resemble harmless identifiers in proxy or DNS logs. In Zeek, `tshark`, or SIEM pipelines, hunt for even-length strings restricted to a 16-character alphabet with flat Shannon entropy near `4.0` bits/char (normal hostnames and query values span more characters and rarely maintain strict even length across long runs):
+
+```bash
+# Quick triage check for 16-symbol nibble blobs in captured HTTP/DNS logs
+tshark -r capture.pcap -T fields -e dns.qry.name -e http.request.uri | \
+  python3 -c "import re,sys; [print(m) for line in sys.stdin for m in re.findall(r'\b[a-p]{24,}\b', line) if len(m)%2==0]"
+```
+
+- **Cryptographic takeaway:** Never build confidentiality out of encoding + modular addition. Real confidentiality requires an authenticated stream or block cipher (`AES-256-GCM`, `ChaCha20-Poly1305`) with a full-entropy key and unique nonce so every output nibble looks uniformly random across all 16 values without parity leakage.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

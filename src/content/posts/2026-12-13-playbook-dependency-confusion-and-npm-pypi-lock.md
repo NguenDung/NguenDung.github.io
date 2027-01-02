@@ -8,41 +8,59 @@ difficulty: "Beginner"
 tags: ["playbook", "cicd-security", "sigstore", "web"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Supply-chain compromises rarely start with a zero-day exploit; far more often, a CI runner or developer laptop silently pulls an attacker-controlled package from a public registry instead of an internal artifact store. In this playbook, we walk through how **dependency confusion** and **typosquatting** work across **npm, PyPI, and Go**, and how to eliminate both structurally.
+Watch a fresh CI build run `pip install` with `--extra-index-url` and you will see something alarming: even when your private package `acme-telemetry` sits at `1.4.2` in an internal Artifactory repo, `pip` still queries `pypi.org`, sees an attacker's newly uploaded `acme-telemetry==99.0.0`, and executes its `setup.py` before a single test starts. Supply-chain compromises rarely need a zero-day when package managers treat public and private namespaces as a single merged version pool.
+
+Eliminating **dependency confusion** and **typosquatting** across **npm, PyPI, and Go** comes down to controlling resolver boundaries, pinning cryptographic digests, and verifying build provenance.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-## Architecture & Threat Model: Why Package Managers Pick the Wrong Registry
+## How Resolvers Merge Public and Private Indexes
 
-Dependency confusion happens when a build system resolves an internal package name (such as `acme-auth-utils` or `@acme/telemetry`) against **both** a private registry and a public registry like `registry.npmjs.org` or `pypi.org`. If the package manager checks multiple sources and picks the **highest semantic version**—or if an unscoped internal name was never reserved publicly—anyone on the internet can publish `acme-auth-utils@99.0.0` with a malicious `postinstall` hook or `setup.py` script.
+Dependency confusion triggers whenever a package manager is configured with **two** upstreams—an internal registry and a public registry—and resolves an unscoped or unreserved package name by picking the **highest semantic version** across both. If `acme-auth-utils` only exists internally and nobody claimed the name on `npmjs.org` or `pypi.org`, any external user can publish version `99.0.0` with a malicious `postinstall` hook or `cmdclass` installer.
 
-**Typosquatting** exploits human error and LLM hallucinations (`reqeusts`, `lodahs`, `python3-dateutil` vs `python-dateutil`). Once installed, malicious packages exfiltrate `.env` files, cloud credentials (`AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`), and SSH keys during build time before any unit test even runs.
+```text
+  VULNERABLE (merged resolution):
+  pip / npm ──┬──▶ Private Registry (acme-utils 1.4.2) ──┐
+              └──▶ Public Registry  (acme-utils 99.0.0) ─┴─▶ Highest semver wins (RCE!)
+
+  HARDENED (namespace-isolated proxy):
+  pip / npm ──▶ Internal Proxy ──[prefix match: acme-*]──▶ Private Repo ONLY (no public fallback)
+                               └──[public pkg]───────────▶ Cached PyPI/npm + SHA check
+```
+
+**Typosquatting** and **slopsquatting** (registering package names frequently hallucinated by LLMs, such as `reqeusts` or `python3-dateutil`) skip namespace confusion altogether and target human or agent copy-paste mistakes. Once installed, payload hooks typically read `.env` files, `~/.ssh`, and CI environment variables (`AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `NPM_TOKEN`) during the install phase itself.
 
 ---
 
-## Ecosystem Failure Modes: npm, PyPI & Go
+## Where npm, PyPI, and Go Diverge
 
 | Ecosystem | Classic Footgun | Structural Defense |
 |---|---|---|
-| **npm / Yarn / pnpm** | Unscoped private package names (`internal-logger`) without registry-scoped routing; executing lifecycle scripts by default. | Use `@org/` scopes mapped in `.npmrc`, reserve public scope on npmjs, run `npm ci --ignore-scripts`. |
-| **PyPI / pip / uv** | Passing `--extra-index-url` alongside `pypi.org`; `pip` merges both indexes and prefers the highest version number regardless of origin. | Never mix `--extra-index-url` for private packages; route through a single caching proxy using `--index-url`, plus `--require-hashes`. |
-| **Go Modules** | Direct VCS fetches bypassing `GOPROXY` or accidentally hitting typosquatted GitHub paths without `go.sum` enforcement. | Configure `GOPRIVATE` for internal repos, enforce `-mod=readonly`, and verify `go.sum` against `sum.golang.org`. |
+| **npm / Yarn / pnpm** | Unscoped internal names without scope routing; `preinstall`/`postinstall` scripts running automatically. | Map `@acme:` scopes in `.npmrc`, claim `@acme` on npmjs, run `npm ci --ignore-scripts`. |
+| **PyPI / pip / uv** | Mixing `--extra-index-url` with `pypi.org`; `pip` merges both indexes and prefers the highest PEP 440 version. | Route through a single caching proxy via `--index-url`, enforce `--require-hashes --no-deps`. |
+| **Go Modules** | Bypassing `GOPROXY` or leaking internal module names to `proxy.golang.org` / `sum.golang.org`. | Set `GOPRIVATE` for internal prefixes, enforce `-mod=readonly`, verify `go.sum` hashes. |
+
+### Subtle Edge Cases Teams Miss
+- **Stale `resolved` URLs in `package-lock.json`:** Even with a locked `@acme` scope in `.npmrc`, `npm install` writes explicit tarball `resolved` URLs into `package-lock.json`. If a developer regenerates the lockfile on a misconfigured laptop, CI will happily fetch from the committed `resolved` URL unless audited.
+- **Native addons under `--ignore-scripts`:** Disabling lifecycle scripts stops `postinstall` malware cold, but legitimate packages like `esbuild`, `sharp`, or `sqlite3` may fail if they rely on install hooks to unpack platform binaries. Pre-bake those packages in a custom base image or allow-list explicit rebuilds (`npm rebuild esbuild`) after checksum validation.
+- **PyPI wheels vs. sdists (`--only-binary`):** An attacker uploading a source distribution (`.tar.gz`) can run arbitrary Python in `setup.py` during wheel building, whereas wheels (`.whl`) contain static metadata until imported. Pairing `--require-hashes` with `--only-binary :all:` (where supported) eliminates arbitrary build-time execution.
+- **`uv` and `npm` lockfile overrides:** Tools like `uv` resolve dependencies dramatically faster than `pip`, and `uv.lock` records wheel hashes plus exact index URLs per package—making it harder to silently drift between registries unless someone manually adds an `allow-insecure-host` or unpinned override. Similarly, never pass `--legacy-peer-deps` alongside unscoped internal packages without verifying the resulting lockfile diff.
 
 ---
 
-## Concrete Reference Implementation
+## Hardened Per-Ecosystem Configurations
 
 ### 1. npm: Scoped Registry Routing & Safe CI Installs
 
-Always bind internal packages to a registered organization scope (`@acme`) and pin every dependency SHA-512 integrity hash via `package-lock.json`. In CI, disable lifecycle scripts by default unless explicitly allow-listed.
+Bind all internal libraries to an organization scope (`@acme`), commit `.npmrc` without raw secrets, and keep `package-lock.json` SHA-512 integrity enforcement strict:
 
 ```bash
-# 1. Commit .npmrc at repository root with scoped registry routing (never hardcode tokens):
+# 1. Commit .npmrc at repository root (token injected via CI environment only):
 cat <<'EOF' > .npmrc
 @acme:registry=https://artifacts.acme.internal/repository/npm-private/
 //artifacts.acme.internal/repository/npm-private/:_authToken=${NPM_INTERNAL_TOKEN}
@@ -50,48 +68,57 @@ save-exact=true
 audit-level=high
 EOF
 
-# 2. Deterministic CI install: fails if package-lock.json is out of sync, skips pre/postinstall hooks
+# 2. Deterministic CI install: aborts on lockfile drift and blocks lifecycle hooks
 npm ci --ignore-scripts
 npm audit signatures
 ```
 
-### 2. PyPI: Avoiding the `--extra-index-url` Trap with Hash Pinning
+### 2. PyPI: Single Proxy `--index-url` & Hash Pinning
 
-Passing `--extra-index-url` tells `pip` to query **both** `pypi.org` and your private index simultaneously—a textbook dependency confusion bug. Instead, point `pip` to a **single** private proxy (`--index-url`) that prioritizes internal namespaces upstream, and enforce SHA-256 verification on every wheel and sdist.
+Never pass `--extra-index-url` for private packages. Point `pip` to **one** virtual repository (`--index-url`) configured on your artifact server to block upstream fallback for internal package names, then enforce SHA-256 hashes on every transitive dependency:
 
 ```ini
 # /etc/pip.conf or project pip.conf
 [global]
 index-url = https://artifacts.acme.internal/repository/pypi-group/simple
-no-cache-dir = false
 ```
 
 ```bash
-# Generate lockfile with cryptographic hashes for every transitive dependency
+# Compile a fully pinned lockfile with SHA-256 hashes for every wheel/sdist
 pip-compile --generate-hashes --output-file requirements.txt requirements.in
 
-# Enforce strict hash checking; pip refuses any unhashed or altered artifact
+# Enforce strict hash verification; pip rejects any missing or mismatched digest
 pip install --require-hashes --no-deps -r requirements.txt
 ```
 
 ### 3. Go: Locking `GOPRIVATE` and Verifying `go.sum`
 
-Go modules verify cryptographic hashes via `go.sum` and the public checksum database (`sum.golang.org`). For private internal modules, set `GOPRIVATE` so Go does not leak internal module paths to the public proxy or checksum DB, while still enforcing immutable lockfiles in CI.
+Go embeds a transparent checksum database (`sum.golang.org`) backed by an append-only Merkle tree, stopping silent upstream tag tampering. Set `GOPRIVATE` (which automatically populates `GONOPROXY` and `GONOSUMDB`) using comma-separated glob patterns matching your internal Git hosts so Go never leaks private module paths externally:
 
 ```bash
-# Tell Go which module prefixes are private (sets GONOPROXY and GONOSUMDB automatically)
 export GOPRIVATE="git.acme.internal/*,github.com/acme-private/*"
 
-# Verify local module cache matches go.sum and fail on uncommitted go.mod/go.sum drift
+# Verify cached zips/mods match go.sum and forbid go.mod edits during CI builds
 go mod verify
 go build -mod=readonly ./...
 ```
 
 ---
 
-## Verification, Lockfiles & Sigstore Provenance
+## Auditing Lockfiles, Provenance, and CI Gates
 
-Lockfiles stop silent version swaps, while **provenance attestations** (SLSA / Sigstore) prove a public package was built by its stated source repository rather than a compromised maintainer laptop.
+Lockfiles prevent silent version swaps, while **Sigstore / SLSA provenance attestations** verify that a public tarball was compiled by its stated GitHub/GitLab workflow rather than an attacker who phished a maintainer's laptop.
+
+Wait—remember that `go mod verify` validates cached modules against `go.sum`, while `govulncheck ./...` traces reachable vulnerable symbols in your compiled call graph. Keep both in CI alongside your npm and Python gates so dependency confusion checks and vulnerability scanning share one enforcement boundary.
+
+Before running a build in CI, you can inspect `package-lock.json` directly for unexpected registry origins or hidden install scripts:
+
+```bash
+# Flag any dependency in package-lock.json pointing outside approved registries or carrying install scripts
+jq -r '.packages | to_entries[] | select(.value.hasInstallScript == true or (.value.resolved? and (.value.resolved | test("https://(registry\\.npmjs\\.org|artifacts\\.acme\\.internal)/") | not))) | "\(.key) -> \(.value.resolved // "local") (script=\(.value.hasInstallScript // false))"' package-lock.json
+```
+
+Pair that check with SHA-pinned GitHub Actions (avoiding mutable `@v4` tags) and automated signature validation:
 
 ```yaml
 # .github/workflows/supply-chain-gate.yml
@@ -101,7 +128,7 @@ jobs:
   verify-deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1 pinned by SHA
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1 pinned by full SHA
       - name: Verify npm lockfile & registry provenance signatures
         run: |
           npm ci --ignore-scripts
@@ -111,16 +138,14 @@ jobs:
           pipx run pip-audit -r requirements.txt --require-hashes --strict
 ```
 
-Notice two subtle details above: GitHub Actions themselves are pinned by **full 40-character commit SHA** (preventing tag-hijacking attacks on third-party actions), and `npm audit signatures` cryptographically validates registry/Sigstore provenance attestations stored in `package-lock.json`.
-
 ---
 
-## Production Hardening Checklist
+## Production Hardening & Registry Telemetry
 
-- **Claim your public namespace:** Register your organization's `@scope` on npm and placeholder names on PyPI even if you never publish publicly.
-- **Single-upstream proxy rule:** Configure Artifactory, Nexus, or Cloud Artifact Registry so private package names short-circuit locally and never fall back to public indexes.
-- **Enforce lockfile-only CI builds:** Require `npm ci --ignore-scripts`, `pip install --require-hashes`, and `go build -mod=readonly` on every merge gate.
-- **Audit new dependencies before merge:** Flag packages less than 30 days old, sudden maintainer transfers, or `postinstall` / `cmdclass` install hooks during PR review.
+- **Reserve public namespaces defensively:** Register your `@scope` on npm and claim placeholder packages on PyPI for internal names that cannot be renamed immediately.
+- **Enforce proxy isolation server-side:** Configure Artifactory, Nexus, or Artifact Registry routing rules so `acme-*` and `@acme/*` short-circuit locally and **never** fall through to public upstreams if a version isn't found.
+- **Gate merges on lockfile invariants:** Require `npm ci --ignore-scripts`, `pip install --require-hashes --no-deps`, and `go build -mod=readonly` in CI, and block PRs that add dependencies less than 30 days old without security review.
+- **Monitor runner egress & process trees:** Alert on outbound DNS/HTTPS connections or unexpected shell/curl invocations spawned by `node`, `npm`, or `python` during dependency installation inside ephemeral CI runners.
 
 ---
 

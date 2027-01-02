@@ -8,44 +8,56 @@ difficulty: "Beginner"
 tags: ["playbook", "crypto", "prng-hashing", "auth-bypass"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Password authentication breaks in two distinct ways: **offline cracking** after a database leak, and **online credential stuffing** when attackers replay stolen username/password pairs from other breaches against your `/login` endpoint. A durable auth architecture has to defend both boundaries simultaneously without turning your own login service into a self-inflicted denial-of-service target.
+Password login systems almost always fail at one of two places: offline cracking after a database dump, or online credential stuffing when attackers replay leaked email/password pairs from unrelated breaches against `/login`. Fixing only one boundary leaves the other wide open—and cranking hashing costs up blindly turns your own login endpoint into a cheap memory-exhaustion target.
 
 ![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
-## Threat Model & Common Failure Modes
+## Separating Offline Cracking From Online Stuffing
 
-Before tuning parameters, separate the two attacker capabilities you are defending against:
+Before picking a hash function or rate limit, map out the two attacker profiles your auth stack actually faces:
 
-1. **Offline dump attacker:** Holds a copy of your `users` table (via SQL injection, snapshot exposure, or insider access) and runs GPU/ASIC clusters (`hashcat`) at millions of guesses per second.
-2. **Online credential-stuffing attacker:** Rotates through residential proxies, spraying leaked credential pairs at low per-IP rates to bypass naive IP-only rate limits.
+```text
+  Botnet (residential IPs)                         Leaked DB Snapshot
+           │                                                │
+           ▼                                                ▼
+  [ Edge IP Limit ] ──► [ Account Window (Redis) ]    Off-DB Pepper (KMS)
+                                │                      missing ──► GPU cracks
+                                ▼
+                     [ Bounded KDF Worker Pool ]
+                     (Argon2id: 46 MiB / 200 ms)
+```
 
-Common engineering mistakes weaken one or both defenses:
+1. **Offline dump attacker:** Pulls your `users` table via SQL injection, a misconfigured backup, or an insider leak, then throws GPU clusters (`hashcat`) at the hashes at millions or billions of guesses per second.
+2. **Online credential-stuffing attacker:** Sends slow, distributed traffic across thousands of residential proxy IPs—staying below naive per-IP rules while testing millions of breached pairs against active user accounts.
 
-- **Using fast hashes or misconfigured `bcrypt`:** Plain SHA-256 can be brute-forced at tens of billions of hashes per second on modern GPUs. Even `bcrypt` silently truncates passwords at 72 bytes unless pre-hashed carefully, and its fixed 4 KiB memory footprint allows cheap FPGA/ASIC parallelization.
-- **No server-side pepper:** Salts stop rainbow tables, but they live in the database right next to the hash. If an attacker reads the table via SQLi, they already have the salt.
-- **Blocking only by source IP:** Residential botnets distribute login attempts across thousands of `/24` subnets, making single-IP counters ineffective unless paired with normalized account-level throttling.
+Three classic mistakes break this defense early:
+
+- **Fast hashes or unguarded `bcrypt`:** Plain `SHA-256` runs at tens of billions of hashes per second on modern GPUs. `bcrypt` is far better, yet silently truncates inputs at **72 bytes** (so a 90-character passphrase collides with its first 72 bytes) and needs only **4 KiB** of state, which fits neatly inside cheap FPGA/ASIC hardware.
+- **Relying on salts without a pepper:** Per-user random salts stop precomputed rainbow tables, nothing more. Salts sit in the exact same database column as the hash, so anyone holding the dump already has them.
+- **Single-layer IP blocking or hard account lockouts:** Blocking only by source IP misses distributed botnets, while locking an account permanently after five bad passwords lets anyone DoS your executives' accounts on purpose.
 
 ---
 
-## Tuning Argon2id & Adding a Versioned Pepper
+## Argon2id Internals & Versioned HMAC Peppers
 
-**Argon2id** combines data-independent memory access (resisting side-channel timing leaks) with data-dependent passes (forcing attackers to pay real RAM bandwidth costs). Following OWASP's baseline guidance, start with **19 MiB memory (`19456` KiB), 2 iterations, parallelism 1**—or scale memory up to **46–64 MiB** if your auth worker pool can sustain it within a **200–400 ms** per-login latency budget.
+**Argon2id** combines two modes inside one pass: it begins with data-independent memory addressing (`Argon2i`) to resist cache-timing side-channel leaks, then switches to data-dependent addressing (`Argon2d`) to force real DRAM bandwidth costs on GPUs and ASICs. Following OWASP's baseline recommendations, start at **19 MiB (`19456` KiB) memory, `time_cost=2`, `parallelism=1`**, or step up to **46–64 MiB** when your auth workers comfortably hold a **200–400 ms** verification budget.
 
-Adding an HMAC-SHA256 **pepper** stored in your secret manager (KMS/Vault, never in the database) forces an offline attacker to compromise *both* the database and application memory/secrets before they can even start cracking hashes:
+Pair Argon2id with a **server-side pepper** kept in your secret manager or KMS (never in the database). Running `HMAC-SHA256(pepper, password)` before calling Argon2id solves two problems at once: it normalizes arbitrary-length passphrases cleanly, and it ensures an attacker with *only* the SQL dump still cannot verify guesses offline:
 
 ```python
 import hmac
 import hashlib
 import os
+import unicodedata
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
-# Load versioned peppers from KMS / secret store (never hardcode in source)
+# Generate each 256-bit pepper with: openssl rand -hex 32
 PEPPERS: dict[str, bytes] = {
     "v2": bytes.fromhex(os.environ["AUTH_PEPPER_V2"]),
     "v1": bytes.fromhex(os.environ["AUTH_PEPPER_V1"]),
@@ -61,9 +73,8 @@ ph = PasswordHasher(
 )
 
 def _apply_pepper(password: str, version: str) -> bytes:
-    key = PEPPERS[version]
-    # Pre-HMAC fixes length & binds secret pepper without bcrypt's 72-byte truncation issue
-    return hmac.new(key, password.encode("utf-8"), hashlib.sha256).digest()
+    normalized = unicodedata.normalize("NFC", password).encode("utf-8")
+    return hmac.new(PEPPERS[version], normalized, hashlib.sha256).digest()
 
 def hash_password(password: str) -> str:
     peppered = _apply_pepper(password, ACTIVE_PEPPER_ID)
@@ -83,15 +94,18 @@ def verify_and_upgrade(password: str, stored: str) -> tuple[bool, str | None]:
     return True, None
 ```
 
-Notice how `verify_and_upgrade` supports seamless key rotation: existing `v1$` hashes continue verifying, and successful logins transparently upgrade users to `v2$` or stronger Argon2id parameters without forcing password resets.
+Two subtle details matter in production. First, normalize Unicode (`NFC`) before hashing so accented characters typed on iOS vs. Windows keyboards produce identical bytes. Second, when a user tries to sign in with an **unknown email**, still run one dummy `ph.verify()` against a precomputed hash before returning `"Invalid credentials"`. Without that dummy work, a 2 ms miss vs. a 220 ms Argon2id check lets an attacker enumerate valid emails by timing responses. Finally, keep `AUTH_PEPPER_*` strictly in your KMS or secret injection layer—never co-located in the same database snapshot or backup volume as your `users` table, otherwise a single read-only database dump compromises both halves.
 
 ---
 
-## Benchmarking Memory & Latency Before Deployment
+## Sizing Memory & Benchmarking Before Launch
 
-Because each concurrent Argon2id verification allocates `memory_cost` KiB of RAM, an unthrottled burst of 100 login requests at 64 MiB each would immediately demand **6.4 GiB** of memory and risk an OOM kill. Always benchmark single-thread latency and bound auth concurrency with a semaphore or dedicated worker pool:
+Every concurrent Argon2id call allocates `memory_cost` KiB on the worker. If you pick 64 MiB and allow 100 concurrent login requests on a 4 GiB container, one traffic spike triggers an instant OOM kill (`6.4 GiB > 4 GiB`). Benchmark on your actual target CPU first, then cap concurrency with a semaphore or dedicated worker pool sized to `(Available RAM * 0.6) / memory_cost`:
 
-```python
+```bash
+# Generate a fresh 256-bit pepper and benchmark Argon2id latency locally
+openssl rand -hex 32
+python3 - <<'PY'
 import time
 from argon2 import PasswordHasher
 
@@ -102,13 +116,14 @@ for mem_kib in (19456, 47104, 65536):
     tester.verify(digest, "CorrectHorseBatteryStaple!")
     elapsed_ms = (time.perf_counter() - start) * 1000 / 2
     print(f"memory={mem_kib} KiB -> avg {elapsed_ms:.1f} ms per op")
+PY
 ```
 
 ---
 
-## Layered Rate Caps & Edge Telemetry
+## Layered Rate Caps, Detection & Verification
 
-Pair Argon2id with a two-tier rate cap: a coarse edge limit at the reverse proxy (`nginx`) to drop volumetric floods before they touch Python/Node memory, plus an atomic Redis sliding-window cap keyed by normalized account identifier (preventing distributed credential stuffing without locking legitimate users out permanently via brute hard-locks):
+Defend online endpoints in two tiers: a coarse edge limit in `nginx` to drop volumetric junk before it touches application RAM, plus an atomic Redis sliding-window limiter (`ZREMRANGEBYSCORE` + `ZCARD` + `ZADD` inside a Lua script or pipeline) keyed by an HMAC-hashed account identifier. Even if a botnet spreads attempts across 500 residential proxy IPs, the per-account sliding window trips `429 Too Many Requests` (or demands a step-up challenge) cleanly without permanently locking legitimate users out of their accounts:
 
 ```nginx
 # /etc/nginx/conf.d/auth_limits.conf
@@ -123,7 +138,9 @@ server {
 }
 ```
 
-Emit structured, non-sensitive auth telemetry so detection teams can spot stuffing campaigns early without logging plaintext passwords or raw tokens:
+Test your live endpoint after deploying with a quick `curl` loop to confirm that the 6th burst request returns `429` immediately without invoking Argon2id, and that unknown accounts return the exact same HTTP status, JSON body, and ~200 ms latency floor as bad passwords.
+
+Emit structured telemetry with zero secrets (never log plaintext passwords, pepper values, or session tokens) so your SIEM can flag stuffing bursts across ASNs:
 
 ```json
 {
@@ -131,24 +148,19 @@ Emit structured, non-sensitive auth telemetry so detection teams can spot stuffi
   "reason": "bad_credentials",
   "account_hash": "9f86d081884c7d65",
   "src_asn": "AS14061",
+  "pepper_version": "v2",
   "rate_bucket_remaining": 0,
   "kdf_ms": 214,
   "action": "throttled_429"
 }
 ```
 
----
+### Hardening Summary
 
-## Production Checklist
-
-- **Enforce password quality at registration:** Check incoming passwords against breached-password sets (via k-anonymity SHA-1 prefix lookup) rather than arbitrary symbol composition rules.
-- **Cap Argon2id worker concurrency:** Isolate password hashing behind a bounded queue or worker pool sized to `(Available RAM * 0.6) / memory_cost`.
-- **Use constant-time comparison & uniform responses:** Return identical error messages and similar response timing for unknown emails vs. wrong passwords (run a dummy Argon2id verify on unknown accounts to prevent account enumeration).
-- **Rotate peppers cleanly:** Prefix stored digests with the pepper version (`v2$...`) and keep retired peppers readable until old hashes age out.
-
----
-
-## Thanks for reading!
+- **Screen registrations against known breaches:** Compute the SHA-1 hash of the candidate password locally, send only the 5-character hex prefix to a breached-password k-anonymity range API, and reject matches locally without ever transmitting the plaintext password or full digest—skipping arbitrary symbol composition rules.
+- **Isolate Argon2id concurrency:** Bound worker threads explicitly so traffic bursts return `429`/`503` gracefully instead of OOM-crashing the service.
+- **Keep timing uniform:** Execute a dummy Argon2id verification on unknown accounts so timing deltas never leak registered emails.
+- **Rotate peppers without forced resets:** Prefix digests with `v2$...` and re-hash transparently on the next valid login.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 

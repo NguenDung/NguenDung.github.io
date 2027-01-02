@@ -11,26 +11,42 @@ tags: ["picoctf", "web", "http", "burp-suite"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Today we're walking through **picoCTF 2023 — findme: Tracing HTTP 302 Redirects & Query Tokens**. Web browsers try to be helpful by automatically following redirects in milliseconds, which makes it super easy to miss sensitive tokens tucked into intermediate `Location` headers!
+Submit the login form on **picoCTF 2023 — findme**, and your browser lands on `/home` in under ten milliseconds looking completely unremarkable. Open the DevTools Network tab afterward and it may show nothing from the login `POST` at all. What happened in between is a multi-hop `302 Found` redirect chain that browsers resolve and discard before you ever see the intermediate URLs—a classic blind spot when auditing authentication and SSO flows.
 
 ![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
-## Challenge Context
+## What Crosses the Wire During a 302 Chain
 
-`findme` drops you onto a simple login portal (`test` / `test!`, hinted right in the challenge description). Once you authenticate, the browser flashes briefly and lands on `/home` showing a search form that doesn't appear to reveal anything useful. The clue is right in the challenge title and browser behavior: something interesting happens *between* submitting the login request and landing on `/home`.
+Using the credentials provided in the challenge (`test` / `test!`), submitting `POST /` does not render a dashboard directly. Instead, the server emits a sequence of `302 Found` responses carrying Base64 fragments inside `Location:` headers before finally pointing the client to `/home`:
 
----
+```text
+  Client                              Server
+    │                                   │
+    ├── POST / (username=test&...) ────▶│
+    │◀─ 302 Found ──────────────────────┤  Location: /next-page/id=cGljb0NURnt...
+    │                                   │  Set-Cookie: connect.sid=...
+    ├── GET /next-page/id=cGljb0... ───▶│
+    │◀─ 302 Found ──────────────────────┤  Location: /next-page/id=bF90aGVfd2...
+    │                                   │
+    ├── GET /next-page/id=... ─────────▶│
+    │◀─ 302 Found ──────────────────────┤  Location: /home
+    │                                   │
+    ├── GET /home ─────────────────────▶│
+    │◀─ 200 OK (blank search page) ─────┤  <-- Only URL visible in address bar
+```
 
-## Why Browsers Hide Intermediate 302 Redirects
+Two browser behaviors hide this chain by default:
 
-When a server responds with `302 Found` (or `301`, `303`, `307`, `308`) and a `Location` header, your browser immediately issues a follow-up `GET` request to the new URL and replaces the visible address bar. By default, Chrome/Firefox DevTools also clears the Network panel across top-level navigations unless **Preserve log** is checked.
+1. **Top-level navigation clears DevTools:** Unless **Preserve log** is enabled in Chrome or Firefox Network tools, navigating from `/` to `/home` wipes earlier request/response entries.
+2. **Automatic `POST` → `GET` downgrade on `302`:** Per historical browser behavior codified in RFC 9110, a `302 Found` (and `303 See Other`) causes user agents to follow `Location` with a `GET` request—dropping the login form body—whereas `307 Temporary Redirect` and `308 Permanent Redirect` preserve the original `POST` method and payload. Avoid testing auth flows with `301` or `308` accidentally cached in a browser, since browsers cache permanent redirects across sessions and skip hitting the server altogether on retry.
+3. **Cookie persistence across redirect hops:** Notice the `Set-Cookie: connect.sid=...; HttpOnly` header on the first `302`. The client must store that cookie immediately and attach it on every subsequent `GET /next-page/...` request; otherwise the server treats each hop as an unauthenticated session and bounces you back to `/`.
 
-As a result, any multi-hop redirect chain—like `/login` → `/next-page/id=...` → `/next-page/id=...` → `/home`—is completely invisible to a casual user watching the address bar. An intercepting proxy like **Burp Suite** or a non-redirecting `curl` request captures every hop cleanly.
+Inspecting the raw HTTP response from the first hop reveals the token structure immediately:
 
 ```http
 POST / HTTP/1.1
@@ -45,38 +61,40 @@ Location: /next-page/id=cGljb0NURntwcm94aWVzX2Fs
 Content-Length: 0
 ```
 
-Look closely at that `id=` query parameter (`cGljb0NURntwcm94aWVzX2Fs...`). Notice `cGljb0NURns`—that's the unmistakable Base64 prefix for `picoCTF{`!
+Look at the `cGljb0NURnt` prefix in `id=`—that is the standard Base64 encoding of `picoCTF{`, split across intermediate `Location` redirects.
 
 ---
 
-## Step-by-Step Redirect Chain Inspection
+## Capturing Every Hop via curl, tshark, and Proxy History
 
-You don't even need a GUI proxy to trace the entire chain. With `curl`, omitting `-L` stops at the first `302`, while combining `-v -L` (or `-D -`) prints every intermediate status line and `Location:` header sequentially:
+You do not need to race the browser UI to catch intermediate `3xx` headers. Stepping manually or dumping headers with `curl` captures every hop deterministically:
 
 ```bash
-# Trace all redirect hops and headers from login through final destination
+# 1. Stop at the very first 302 (omit -L) to inspect the raw initial response
+curl -sS -i -c cookies.txt -X POST "http://saturn.picoctf.net:PORT/" \
+  -d "username=test&password=test!"
+
+# 2. Or follow the chain (-L) while printing every intermediate HTTP status & Location
 curl -sS -D - -o /dev/null -L -c cookies.txt -b cookies.txt \
   -X POST "http://saturn.picoctf.net:PORT/" \
   -d "username=test&password=test!" | grep -E "^(HTTP/|Location:|Set-Cookie:)"
+
+# 3. On unencrypted lab traffic, tshark isolates all 3xx redirects cleanly
+tshark -r auth_capture.pcap -Y "http.response.code >= 300 && http.response.code < 400" \
+  -T fields -e http.response.code -e http.location
 ```
 
-In `findme`, following the redirects reveals two consecutive `302 Found` responses carrying `id=` Base64 fragments in their `Location` headers before redirecting to `/home`:
-
-1. **Hop 1 (`Location`):** `/next-page/id=cGljb0NURntwcm94aWVzX2Fs...`
-2. **Hop 2 (`Location`):** `/next-page/id=bF90aGVfd2F5X...`
-3. **Hop 3 (`Location`):** `/home` (`200 OK`)
-
-If you're inspecting inside Chrome/Firefox DevTools instead of `curl`, open **Network → Preserve log** before submitting the login form, then inspect each `302` entry's **Response Headers** tab (or review **Proxy → HTTP history** in Burp Suite).
+In a GUI workflow (Burp Suite **Proxy → HTTP history** or browser DevTools with **Preserve log** checked), sort chronologically and inspect the **Response Headers** of every `302` row preceding `GET /home`.
 
 ---
 
-## Automating Hop Extraction & Token Decoding
+## Reassembling & Decoding Query Fragments in Python
 
-In Python, `requests.Session()` records every intermediate response inside `resp.history`, or you can step manually with `allow_redirects=False` so you have full control over each hop:
+When automating redirect inspection in Python, `requests.Session()` stores intermediate responses in `resp.history` when redirects are enabled, or lets you walk each hop explicitly with `allow_redirects=False` so you can enforce host boundaries and inspect status codes at each step:
 
 ```python
 import base64
-from urllib.parse import urljoin, urlparse, parse_qs
+from urllib.parse import urljoin
 import requests
 
 BASE_URL = "http://saturn.picoctf.net:PORT/"
@@ -90,32 +108,52 @@ resp = session.post(
 )
 
 fragments = []
+seen_urls = set()
+
 while resp.is_redirect:
-    next_url = urljoin(BASE_URL, resp.headers["Location"])
+    location = resp.headers.get("Location", "")
+    next_url = urljoin(resp.url, location)
+    if next_url in seen_urls:
+        raise RuntimeError(f"Redirect loop detected at {next_url}")
+    seen_urls.add(next_url)
+
     print(f"[{resp.status_code}] -> {next_url}")
 
-    # Extract Base64 chunk from path/query segment (e.g. /next-page/id=...)
     if "id=" in next_url:
         token = next_url.split("id=", 1)[1].split("&", 1)[0]
-        # Pad Base64 cleanly if missing '=' padding
+        # Restore missing '=' padding and accept URL-safe (-/_) or standard (+/) alphabets
         padded = token + "=" * (-len(token) % 4)
-        fragments.append(base64.b64decode(padded).decode("utf-8", errors="replace"))
+        fragments.append(base64.urlsafe_b64decode(padded).decode("utf-8", errors="replace"))
 
     resp = session.get(next_url, allow_redirects=False, timeout=5)
 
+print("Final status:", resp.status_code)
 print("Reassembled payload:", "".join(fragments))
 ```
 
-Running that loop captures both chunks in order and prints the full `picoCTF{...}` flag without needing manual copy-pasting across proxy tabs.
+Notice two subtle implementation details that prevent real-world script failures:
+
+- **Padding restoration (`-len(token) % 4`):** Unpadded Base64 tokens in URLs raise `binascii.Error: Incorrect padding` in Python's `base64` module unless padded cleanly.
+- **Loop guard (`seen_urls`) and relative `urljoin(resp.url, location)`:** Relative `Location` paths (`/next-page/id=...`) resolve against the *current* response URL, and tracking visited URLs prevents infinite redirect loops on misconfigured endpoints. Passing a single `requests.Session()` object ensures the `connect.sid` cookie set on hop 1 rides along automatically to every downstream hop, matching `curl -c cookies.txt -b cookies.txt`.
 
 ---
 
-## Hardening & Key Takeaways
+## Why URL Tokens Leak in Production & How to Harden Redirects
 
-- **Never place secrets or session state in URLs or `302 Location` query strings:** Query parameters and redirect URLs are routinely logged in plain text by reverse proxies, CDNs, browser histories, and analytics tools, and can leak to third-party origins via the `Referer` header.
-- **Use server-side state + `HttpOnly` cookies:** Pass opaque, short-lived, single-use authorization codes only where RFCs require them (like OAuth2 PKCE), and store actual session state server-side behind `HttpOnly; Secure; SameSite=Lax` cookies.
-- **Set `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`)** so path and query strings never leak across external links.
-- **Inspect with `allow_redirects=False` during testing:** Anytime you audit an auth or SSO flow, trace every intermediate `3xx` hop rather than only checking the final `200 OK` page.
+Putting session identifiers, authorization tokens, or sensitive user attributes inside `Location` URLs creates four distinct exposure paths even over HTTPS:
+
+1. **Plaintext server and proxy logs:** Nginx, Envoy, CloudFront, and corporate forward proxies log the full request line (`GET /next-page/id=...`) by default while dropping `Authorization` headers and `Cookie` values.
+2. **`Referer` leakage:** If `/next-page/id=...` ever renders HTML with an external stylesheet, image, or analytics script, the browser can send that URL—token included—in the `Referer` header unless restricted.
+3. **Browser history and sync:** Redirect URLs persist in local browser history and cloud-synced profiles long after a session ends.
+4. **Open redirect chaining:** If any redirect target accepts an unvalidated `next=` or `redirect_uri=` parameter, URL-borne tokens can be bounced straight to an attacker-controlled origin. Even without an explicit open redirect, protocol-relative targets (`//evil.example`) or overly permissive host checks (`endswith(".example.com")`) routinely trick naive redirect validators during SSO callbacks.
+
+One final quirk to watch for when debugging redirects in mixed TLS/HTTP environments: if an internal origin responds with `Location: http://...` behind a TLS-terminating load balancer, `curl -L` may drop `Secure` cookies on the plaintext hop whereas a browser silently upgrades or rejects the downgrade. Always inspect the exact scheme and host inside `Location`, not just the path.
+
+### Defensive Engineering Checklist
+- **Keep state out of URLs:** Store workflow progress and tokens server-side behind `HttpOnly; Secure; SameSite=Lax` session cookies, or use short-lived, single-use opaque codes (such as OAuth 2.0 Authorization Code + PKCE) that expire immediately after redemption.
+- **Harden headers on auth routes:** Send `Referrer-Policy: no-referrer` (or `strict-origin-when-cross-origin`) and `Cache-Control: no-store` on every authentication and redirect response.
+- **Validate redirect destinations:** Enforce exact-origin or static path allowlists before constructing `Location:` headers to eliminate open redirects.
+- **Audit with redirects disabled:** Run automated security tests with `allow_redirects=False` and inspect reverse-proxy access logs (`$request_uri` in Nginx, `cs-uri-query` in CloudFront/ALB) for unexpected token patterns (`token=`, `id=`, `eyJ`). Even though TLS encrypts the `Location` header and URL path on the wire, reverse proxies and SIEM pipelines retain full request URIs in plaintext for months unless query redaction is explicitly configured.
 
 ---
 

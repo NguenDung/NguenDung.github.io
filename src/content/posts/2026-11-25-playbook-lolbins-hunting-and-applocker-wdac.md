@@ -8,32 +8,58 @@ difficulty: "Intermediate"
 tags: ["playbook", "blue-team", "sysmon", "threat-hunting"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this blue-team playbook we cover **Living-off-the-Land (LOLBins) Threat Hunting & WDAC / AppLocker Controls**, focusing on **high-signal telemetry for dual-use signed Windows binaries** and **enforcing cryptographic application control policies**.
+During SOC triage, few alerts look more innocent on paper than `certutil.exe` or `mshta.exe` launching out of `C:\Windows\System32` with a valid Microsoft Authenticode signature. Traditional path-based allowlists wave it straight through, and signature checks pass without a blink—yet five seconds later, `winhttp.dll` opens an outbound TLS session to a newly registered domain and drops an encoded stage into `%ProgramData%`.
+
+Containing **Living-off-the-Land Binaries (LOLBins)** requires pairing **context-rich endpoint telemetry** (parent lineage, PE `OriginalFileName`, DLL loads, and socket events) with **kernel-enforced application control** via App Control for Business (WDAC) and AppLocker.
 
 ![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
-## Why Signed Windows Utilities Bypass Naive Allowlists
+## Why Dual-Use Microsoft Binaries Slip Past Legacy Controls
 
-Windows ships with dozens of Microsoft-signed utilities—known as **LOLBins** (Living-off-the-Land Binaries) when abused outside their administrative purpose—such as `certutil.exe`, `mshta.exe`, `rundll32.exe`, `regsvr32.exe`, and `bitsadmin.exe`. Because they reside in `C:\Windows\System32` and carry valid Microsoft Authenticode signatures:
+Windows ships dozens of native administrative utilities—`certutil.exe`, `mshta.exe`, `rundll32.exe`, `regsvr32.exe`, `bitsadmin.exe`, `msiexec.exe`—whose legitimate code wraps powerful subsystems like `urlmon.dll`, `wininet.dll`, `mshtml.dll`, and COM scriptlets. Blocking them blindly breaks software deployment or PKI troubleshooting, while trusting `%WINDIR%\*` blindly leaves an open execution lane.
 
-- **Default allowlists permit them:** Legacy publisher rules or path-based allowlists (`%WINDIR%\*`) trust these binaries unconditionally.
-- **Process names alone are noisy:** Normal IT tooling, software installers, and certificate auto-enrollment scripts legitimately invoke them.
+```text
++--------------------+     Parent/Args     +-------------------------+     PE Metadata
+| Suspicious Spawn   | ------------------> | Process Telemetry       | -> OriginalFileName
+| (winword -> mshta) |     (Sysmon 1)      | (4688 + Sysmon 1/7/3/22)|    + ProcessGuid
++--------------------+                     +------------+------------+
+                                                        |
+                                                        v
++--------------------+     Event 3076      +------------+------------+
+| WDAC / AppLocker   | <------------------ | SIEM Sigma Correlation  |
+| (Block + Audit)    |   Tune Exceptions   | (Lineage + Net + DLL)   |
++--------------------+                     +-------------------------+
+```
 
-Effective defense therefore pairs **behavioral threat hunting** (parent-child lineage, command-line anomalies, and unexpected outbound network connections) with **application control** (WDAC + Microsoft Recommended Block Rules / AppLocker).
+Three evasion habits consistently defeat shallow rules:
+
+- **Binary renaming and copying:** Copying `C:\Windows\System32\certutil.exe` to `C:\Users\Public\svchost_upd.exe` breaks every detection that only matches `Image|endswith: '\certutil.exe'`. The PE version resource (`OriginalFileName` in Sysmon Event ID 1) stays `CertUtil.exe` even when the filename on disk changes.
+- **Flag normalization tricks:** `certutil.exe` accepts `/urlcache`, `-urlcache`, and even mixed-case variations; `rundll32.exe` supports ordinal entrypoints (`evil.dll,#1`) or `javascript:` protocol handlers routed through `mshtml.dll`.
+- **Writable directories inside `C:\Windows`:** Default AppLocker rules allow `%WINDIR%\*` for standard users, which accidentally permits execution from user-writable subfolders like `C:\Windows\Temp`, `C:\Windows\Tasks`, and `C:\Windows\Tracing` unless explicitly excluded.
 
 ---
 
-## Telemetry Foundations: Sysmon & Windows Event Logs
+## How Key LOLBins Abuse Windows Subsystems (and Leave Artifacts)
 
-Standard Windows Security Event `4688` (with command-line auditing enabled) captures process creation, while **Sysmon** adds critical correlation signals—specifically **ImageLoaded (ID 7)**, **NetworkConnect (ID 3)**, and **DnsQuery (ID 22)**—tied together by `ProcessGuid`.
+Understanding the underlying OS APIs explains both why these tools work for attackers and where forensic artifacts land even if command-line logs are noisy:
+
+- **`certutil.exe` (`cryptnet.dll` / `CryptRetrieveObjectByUrl`):** When invoked with `-urlcache -split -f http://...`, `certutil` uses Windows CryptoAPI's URL retrieval path—originally built for CRL and AIA certificate fetching—and caches downloaded bytes inside `%LOCALAPPDATA%Low\Microsoft\CryptnetUrlCache\Content\` and `MetaData\`. Even after an operator deletes their staged payload in `%TEMP%`, `CryptnetUrlCache` entries frequently preserve the source URL and file hash.
+- **`mshta.exe` (`mshtml.dll` + `jscript.dll` / `vbscript.dll`):** Executes HTML Applications (`.hta`) or inline `javascript:` / `vbscript:` URIs outside modern browser sandboxes with full WScript/ActiveX COM access (`WScript.Shell`, `Scripting.FileSystemObject`). Because `mshta.exe` spins up a script engine inside its own process, anomalous `ImageLoad` events for `scrobj.dll` or `vbscript.dll` paired with an Office or Explorer parent are immediate red flags.
+- **`rundll32.exe` (`DllMain` / Exported Stubs & `advpack.dll`):** Designed to invoke functions exported with the `CALLBACK` (`HWND, HINSTANCE, LPSTR, int`) signature, `rundll32` also happily invokes ordinal exports (`#1`) or helper DLLs like `advpack.dll` (`LaunchINFSection`) and `ieadvpack.dll` to parse `.inf` files or spawn COM scriptlets without touching `cmd.exe`.
+- **`regsvr32.exe` (`/s /n /u /i:http://... scrobj.dll`):** Bypasses `DllRegisterServer` (`/n`) and calls `DllInstall` (`/i`) directly against a remote `.sct` XML scriptlet via `scrobj.dll`, pulling payloads over HTTP/HTTPS while leaving zero PE binary dropped on disk.
+
+---
+
+## High-Signal Sysmon Telemetry Without SIEM Noise
+
+Security Event `4688` (with command-line auditing enabled) records process launches, but lacks DLL load and network correlation. **Sysmon** links **ProcessCreate (ID 1)**, **ImageLoaded (ID 7)**, **NetworkConnect (ID 3)**, and **DnsQuery (ID 22)** through a shared `ProcessGuid`—letting you audit network and script-engine loads selectively on high-risk dual-use binaries:
 
 ```xml
-<!-- Sysmon excerpt: focus high-signal process & network telemetry on dual-use binaries -->
 <Sysmon schemaversion="4.90">
   <EventFiltering>
     <RuleGroup name="LOLBin_Network_Audit" groupRelation="or">
@@ -50,44 +76,49 @@ Standard Windows Security Event `4688` (with command-line auditing enabled) capt
         <Image condition="end with">\mshta.exe</Image>
       </DnsQuery>
     </RuleGroup>
+    <RuleGroup name="LOLBin_Scripting_DLLs" groupRelation="or">
+      <ImageLoad onmatch="include">
+        <ImageLoaded condition="end with">\scrobj.dll</ImageLoaded>
+        <ImageLoaded condition="end with">\mshtml.dll</ImageLoaded>
+      </ImageLoad>
+    </RuleGroup>
   </EventFiltering>
 </Sysmon>
 ```
 
-Capturing `NetworkConnect` and `DnsQuery` specifically for binaries that rarely need arbitrary internet access immediately surfaces anomalous behavior without flooding your SIEM.
+Logging `scrobj.dll` and `mshtml.dll` loads is particularly revealing: even if an attacker renames a binary or proxies execution through a less-monitored host, loading COM scriptlet engines outside known browsers stands out immediately.
 
 ---
 
-## Threat Hunting Queries for Anomalous LOLBin Lineage
+## Hunting Anomalous Lineage and Renamed Utilities
 
-When hunting across Sysmon or EDR telemetry, look for **context mismatches** rather than isolated binary names:
+Rather than alerting on every `certutil` invocation, hunt for **context mismatches**: Office apps (`winword.exe`, `excel.exe`, `outlook.exe`) or browsers spawning script/transfer tools, `rundll32.exe` pointing to `%APPDATA%` or `%TEMP%`, or binaries executing from renamed copies.
 
-1. **Office or browser spawning interpreters/utilities:** `winword.exe`, `excel.exe`, `outlook.exe`, or `acrord32.exe` spawning `mshta.exe`, `certutil.exe`, or `rundll32.exe`.
-2. **Protocol or URL flags on local utilities:** `certutil.exe` invoked with `-urlcache`, `-verifyctl`, or `-decode` from user-writable paths (`\Users\`, `\ProgramData\`).
-3. **Unusual script/DLL entry points:** `rundll32.exe` loading files from `%TEMP%`, `%APPDATA%`, or invoking script-protocol handlers (`javascript:`, `vbscript:`).
-
-Here is a portable **Sigma** detection rule targeting suspicious `certutil.exe` invocation patterns for SIEM ingestion:
+This **Sigma** rule pairs `Image` and PE `OriginalFileName` so renamed `certutil.exe` copies do not slip past filename checks:
 
 ```yaml
-title: Suspicious Certutil Command-Line or Lineage Activity
+title: Suspicious Certutil Download or Decode Activity (Including Renamed Copies)
 id: 7a3f9b2c-41e8-4d91-9a1e-8c5f2d1104a2
 status: stable
-description: Detects certutil.exe usage with remote fetch, cache, or decode flags indicative of staging.
+description: Detects certutil.exe usage (by path or PE OriginalFileName) with remote fetch or decode flags.
 logsource:
   category: process_creation
   product: windows
 detection:
   selection_img:
-    Image|endswith: '\certutil.exe'
+    - Image|endswith: '\certutil.exe'
+    - OriginalFileName: 'CertUtil.exe'
   selection_flags:
     CommandLine|contains:
       - 'urlcache'
       - 'verifyctl'
       - '-decode'
+      - '/decode'
       - '-decodehex'
+      - '/decodehex'
   condition: selection_img and selection_flags
 falsepositives:
-  - Legitimate PKI CRL troubleshooting by system administrators
+  - Legitimate PKI CRL diagnostics by domain administrators
 level: high
 tags:
   - attack.defense_evasion
@@ -95,37 +126,50 @@ tags:
   - attack.t1105
 ```
 
-Pair this rule with a baseline allowlist of your PKI team's maintenance scripts so genuine admin diagnostics don't generate alert fatigue.
+From a PowerShell triage console, inspect recent renamed-binary mismatches or Office-spawned child processes directly in the Sysmon log:
+
+```powershell
+# Check Sysmon Event ID 1 where OriginalFileName is CertUtil.exe/mshta.exe but path differs
+Get-WinEvent -LogName 'Microsoft-Windows-Sysmon/Operational' -FilterXPath "*[System[(EventID=1)]]" -MaxEvents 500 |
+  ForEach-Object { [xml]$_.ToXml() } |
+  Where-Object {
+    ($_.Event.EventData.Data | Where-Object Name -eq 'OriginalFileName').'#text' -in @('CertUtil.exe', 'MSHTA.EXE')
+  } |
+  Select-Object @{N='Image';E={($_.Event.EventData.Data | Where-Object Name -eq 'Image').'#text'}},
+                @{N='Parent';E={($_.Event.EventData.Data | Where-Object Name -eq 'ParentImage').'#text'}},
+                @{N='Cmd';E={($_.Event.EventData.Data | Where-Object Name -eq 'CommandLine').'#text'}}
+```
 
 ---
 
-## Enforcing Application Control with WDAC & AppLocker
+## Preventing Execution with WDAC and AppLocker Guardrails
 
-Detection catches abuse after execution begins; **App Control for Business (WDAC)** and **AppLocker** prevent unauthorized execution and block high-risk LOLBins outright.
+Detection still lets the first payload run. **App Control for Business (WDAC)** blocks unauthorized binaries and scripts inside the Windows kernel (`ci.dll`) before `CreateProcess` completes, and supports **Microsoft's Recommended Block Rules**—a curated deny policy covering abusable signed binaries (`mshta.exe`, `wmic.exe`, `certutil.exe` where unneeded) and vulnerable drivers.
 
-### 1. WDAC Audit-to-Enforce Workflow
-WDAC operates at the Windows kernel/CI level, enforces **Dynamic Code Security** (blocking unsigned scripts/MSIs), and supports **Microsoft's Recommended Block Rules**—which explicitly block known-abusable signed binaries (`mshta.exe`, `certutil.exe` if unused, `wmic.exe`, etc.) unless business-justified:
+Always roll out WDAC using a **Base Policy + Supplemental Policy** split in **Audit Mode (Option 3)** first so line-of-business updates don't break endpoints. The Base Policy locks down OS binaries, signed Microsoft components, and **Dynamic Code Security** (enforcing signed PowerShell/MSI execution under Constrained Language Mode), while separate Supplemental Policies—linked by `BasePolicyID` GUID—authorize third-party enterprise signers or **Managed Installers** (such as Intune or SCCM, which stamp deployed binaries with an NTFS extended attribute verified by AppID). That separation lets platform teams ship new LOB app signers without re-compiling or re-auditing the core OS trust baseline.
+
+Also keep **HVCI (Hypervisor-Protected Code Integrity)** enabled alongside WDAC where hardware supports it: WDAC stops unauthorized user-mode LOLBins and script hosts, while HVCI ensures unsigned kernel-mode driver exploits cannot disable `ci.dll` policy enforcement in memory.
 
 ```powershell
-# Generate a baseline WDAC policy from a clean golden workstation in Audit mode
+# 1. Build a publisher-anchored base policy from a clean golden image
 New-CIPolicy -Level Publisher -Fallback Hash `
   -FilePath .\BasePolicy.xml -ScanPath C:\Windows -UserPEs
 
-# Enable Audit Mode (Rule Option 3) and HVCI/Script Enforcement before enforcement
-Set-RuleOption -FilePath .\BasePolicy.xml -Option 3   # Enabled:Audit Mode
-ConvertFrom-CIPolicy .\BasePolicy.xml .\BasePolicy.bin
+# 2. Merge Microsoft's Recommended Block Rules and keep Audit Mode (Option 3) enabled
+Merge-CIPolicy -PolicyPaths .\BasePolicy.xml, .\MicrosoftRecommendedBlockRules.xml `
+  -OutputFilePath .\MergedAuditPolicy.xml
+Set-RuleOption -FilePath .\MergedAuditPolicy.xml -Option 3
+ConvertFrom-CIPolicy .\MergedAuditPolicy.xml .\SIPolicy.p7b
 
-# Inspect CodeIntegrity Audit blocks (Event ID 3076) before removing Option 3
+# 3. Review CodeIntegrity Audit blocks (3076 = user-mode, 3077 = enforced) before removing Option 3
 Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' `
-  -FilterXPath "*[System[(EventID=3076 or EventID=3077)]]" -MaxEvents 20 |
+  -FilterXPath "*[System[(EventID=3076 or EventID=3077)]]" -MaxEvents 25 |
   Select-Object TimeCreated, Id, Message
 ```
 
-### 2. AppLocker Path & Publisher Guardrails
-Where full WDAC isn't yet deployed (or as defense-in-depth for standard user sessions), configure AppLocker `Exe` and `Script` rules to deny execution from user-writable directories while scoping `mshta.exe` or `rundll32.exe` exceptions strictly to required admins:
+For environments still phasing in WDAC—or as user-session defense-in-depth—enforce **AppLocker** `Exe` and `Script` rules with explicit `<Exceptions>` that carve out high-risk LOLBins and writable `%WINDIR%` subdirectories:
 
 ```xml
-<!-- AppLocker Exe rule collection: allow signed Windows/Program Files, avoid user-writable paths -->
 <RuleCollection Type="Exe" EnforcementMode="AuditOnly">
   <FilePathRule Id="921cc481-6e17-4653-8f75-050b80acca20"
                 Name="Allow Program Files" Description="Standard installed apps"
@@ -135,7 +179,7 @@ Where full WDAC isn't yet deployed (or as defense-in-depth for standard user ses
     </Conditions>
   </FilePathRule>
   <FilePathRule Id="a61c8b2c-a319-4cd0-9690-d2177cad7b51"
-                Name="Allow Windows (with Exceptions)" Description="Deny high-risk LOLBins for standard users"
+                Name="Allow Windows (with Hardened Exceptions)" Description="Deny abusable LOLBins and writable subfolders for standard users"
                 UserOrGroupSid="S-1-5-32-545" Action="Allow">
     <Conditions>
       <FilePathCondition Path="%WINDIR%\*" />
@@ -145,20 +189,13 @@ Where full WDAC isn't yet deployed (or as defense-in-depth for standard user ses
       <FilePathCondition Path="%WINDIR%\SysWOW64\mshta.exe" />
       <FilePathCondition Path="%WINDIR%\Temp\*" />
       <FilePathCondition Path="%WINDIR%\Tasks\*" />
+      <FilePathCondition Path="%WINDIR%\Tracing\*" />
     </Exceptions>
   </FilePathRule>
 </RuleCollection>
 ```
 
-Notice the `<Exceptions>` block inside `%WINDIR%\*`: standard AppLocker defaults allow everything under `C:\Windows`, which leaves `C:\Windows\Temp` and `mshta.exe` open unless explicitly carved out!
-
----
-
-## Verification & Rollout Guardrails
-
-- **Always run a 14–30 day Audit phase:** Monitor CodeIntegrity Event ID `3076` (WDAC audit) and AppLocker Event ID `8003`/`8006` across pilot groups before flipping to `Enforced`.
-- **Disable legacy Script Hosts where unused:** Restrict `.hta`, `.vbs`, and `.js` file associations or deploy Attack Surface Reduction (ASR) rules blocking Office child processes.
-- **Hunt what you cannot block:** For utilities required by operations (like `rundll32.exe` for print/control-panel handlers), keep Sysmon parent-child and network alerts active.
+Keep pilot groups in Audit Mode for 14–30 days while watching CodeIntegrity `3076` and AppLocker `8003`/`8006` logs. Pair WDAC with Microsoft Defender **Attack Surface Reduction (ASR)** rules—specifically blocking Office applications from creating child processes or injecting code—and disable legacy `.hta`/`.vbs` file associations via Group Policy. For operational utilities that cannot yet be removed everywhere (such as `rundll32.exe` for legacy printer or control-panel handlers), keep Sysmon parent-child and network alerts active as compensating telemetry.
 
 ---
 

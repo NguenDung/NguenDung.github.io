@@ -10,18 +10,18 @@ difficulty: "Beginner"
 tags: ["picoctf", "web", "sql-injection", "auth-bypass", "ctf"]
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-A SQL engine has no built-in way to tell which bytes in a query string came from a developer's source file and which bytes came from an HTTP `POST` body. Once you concatenate user input into a SQL string, the SQLite lexer tokenizes the combined text as one unified command. **picoCTF — SQLiLite** puts that parser collision right in front of you: a standard login portal backed by SQLite that leaks diagnostic feedback the moment punctuation breaks its `WHERE` clause.
+A SQL engine has no built-in mechanism to distinguish bytes that originated in a developer's source file from bytes arriving inside an HTTP `POST` body. The moment application code stitches user input into a SQL template with string concatenation, SQLite's tokenizer lexes the combined buffer as a single program. **picoCTF — SQLiLite** puts that parser boundary front and center: an everyday login form backed by SQLite that leaks just enough diagnostic state when punctuation disrupts its `WHERE` clause.
 
 ![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
-## Observing the Login Request & Error Leak
+## Reading the Broken `WHERE` Clause
 
-Sending ordinary credentials to the login form returns a routine rejection, while an unmatched single quote (`'`) in `username` surfaces the flaw immediately:
+Normal credentials return a standard authentication failure, whereas submitting an unmatched single quote (`'`) inside `username` breaks the query syntax immediately:
 
 ```http
 POST /login.php HTTP/1.1
@@ -31,56 +31,57 @@ Content-Type: application/x-www-form-urlencoded
 username=admin'&password=test
 ```
 
-When a backend builds its SQL statement through string interpolation, SQLite fails to tokenize the unbalanced quote and either returns a prepare error (`Unable to prepare statement: near "test": syntax error`) or echoes the assembled query during debugging:
+When a handler builds its query by formatting strings directly, SQLite's parser chokes on the dangling quote and either throws a prepare error (`Unable to prepare statement: near "test": syntax error`) or—when debug output is left enabled—prints the malformed query back to the browser:
 
 ```sql
 SELECT * FROM users WHERE name='admin'' AND password='test'
 ```
 
-That doubled quote tells us everything: raw HTTP form bytes are landing directly inside single-quoted SQL literals.
+That doubled single quote confirms the root cause without guessing: raw form bytes are being interpolated straight inside a single-quoted SQL string literal, with zero separation between SQL grammar and untrusted data.
 
 ---
 
-## Under the Hood: String Concatenation vs. Prepared Statements
+## Inside `sqlite3_prepare_v2`: Why Parameter Binding Holds
 
-Why does SQL injection completely collapse authentication here, and why do prepared statements stop it at the parser level rather than through character filtering? Compare what SQLite's C engine (`sqlite3_prepare_v2`) actually compiles in both cases:
+People often describe prepared statements as "automatic escaping," which misses why they actually hold up under attack. SQLite compiles queries in two separate phases through `sqlite3_prepare_v2()` and `sqlite3_step()`:
 
 ```text
   String Interpolation (Vulnerable)
   "SELECT ... WHERE name='" + input + "' AND password='...'"
           |
           v  (input = "admin' --")
-  SQLite Lexer -> AST: [SELECT] [WHERE name='admin'] [-- ignored tail]
+  SQLite Lexer -> AST -> VDBE Bytecode: [WHERE name='admin'] [-- truncated tail]
 
   Parameterized Query (Safe)
-  sqlite3_prepare_v2("SELECT ... WHERE name = ?") -> Fixed AST / VDBE bytecode
+  sqlite3_prepare_v2("SELECT ... WHERE name = ?") -> Fixed AST & VDBE Bytecode
           |
           v  sqlite3_bind_text(stmt, 1, "admin' --")
-  Bound Literal Value -> Compared strictly as data bytes, never parsed as SQL
+  Bound Register Value -> Compared byte-for-byte in VDBE; never enters the lexer
 ```
 
-Two distinct flaws combine in the vulnerable login handler:
+When you pass a parameterized template to `sqlite3_prepare_v2()`, SQLite parses the SQL grammar, resolves column names against `sqlite_schema`, and compiles Virtual Database Engine (VDBE) bytecode containing `Variable` opcodes for each `?` placeholder. Only *after* the execution plan is locked in does `sqlite3_bind_text()` write the user's string into a typed register (`MEM_Str`). Even if that string contains `'`, `--`, `;`, or `UNION SELECT`, the VDBE `Eq` opcode compares it strictly as data bytes—it never re-enters the SQL tokenizer.
 
-1. **Syntactic breakout with `--`:** In SQLite, an unquoted single quote terminates the string literal, and `--` opens a single-line comment (just as `/* ... */` opens a block comment). The parser throws away the entire `AND password='...'` tail before building its query plan.
-2. **Auth coupled to row truthiness:** Rather than fetching a user row and checking a password hash in application code, the handler grants access whenever `SELECT` returns a non-empty result (`admin' --` or `' OR 1=1 --` matches the first user row).
+Two distinct design mistakes combine in the vulnerable login handler:
 
-### Why Naive Escaping & Blocklists Fail
-
-Developers sometimes try to patch this with `username.replace("'", "")` or regex blacklists for `OR` and `--`. That fails repeatedly in practice:
-
-- Numeric predicates (`WHERE id = <input>`) require no quotes at all, so stripping `'` accomplishes nothing.
-- Identifier positions (dynamic `ORDER BY` columns or table names) cannot use `?` placeholders in SQLite and must be mapped through an explicit server-side allowlist instead.
-- Even in SQLite, `conn.executescript()` in Python rejects parameter bindings altogether and executes semicolon-separated statements, making it unsafe on any path reachable by user data.
+1. **Syntactic breakout with `--`:** In SQLite, an unescaped single quote closes the string literal, and `--` starts a single-line comment (just as `/* ... */` opens a block comment). The parser discards the entire `AND password='...'` verification clause before generating bytecode.
+2. **Authentication tied to row truthiness:** Instead of fetching a single user record and checking a password digest in application code, the endpoint logs in whoever the query returns first (`admin' --` targets a specific account, while `' OR 1=1 --` matches the first row in the `users` table).
 
 ---
 
-## Rebuilding the Login Handler with `sqlite3` & `scrypt`
+## SQLite Dialect Quirks & Failed Mitigations
 
-A durable authentication flow separates **database lookup** from **credential verification**:
+Patching SQL injection by stripping `'` or rejecting `--` with regular expressions rarely survives contact with real traffic, and SQLite introduces several subtle traps of its own:
 
-1. Bind parameters exclusively with `?` placeholders so SQLite compiles the query structure before seeing user bytes.
-2. Store per-user 16-byte random salts and memory-hard `scrypt` (or `Argon2id`) hashes instead of plaintext passwords.
-3. Verify digests in constant time using `hmac.compare_digest` so response timing does not leak matching prefix bytes.
+- **Unquoted numeric contexts and type affinity:** Numeric predicates (`WHERE id = <input>`) need no quotes at all to inject `1 OR 1=1`. SQLite also uses dynamic *type affinity* rather than strict column typing: comparing a `TEXT` column to an integer (`'admin' = 0`) can coerce values unexpectedly depending on affinity rules, which is why testing payloads blindly without understanding column types causes confusing false positives.
+- **No placeholders for identifiers:** Parameter bindings (`?`, `:name`) represent *literal values* only—never table names, column names, or `ASC`/`DESC` keywords. Dynamic sorting (`ORDER BY ?`) binds a constant string rather than a column name, silently breaking sorting and tempting developers back toward f-strings unless they map user choices through an explicit server-side allowlist.
+- **Multi-statement helpers and emulated prepares:** In Python's `sqlite3`, `conn.executescript()` refuses parameters altogether and splits multiple semicolon-delimited statements. Similarly, in PHP PDO, leaving `PDO::ATTR_EMULATE_PREPARES` enabled can fall back to client-side string quoting rather than native driver binding; always disable emulation when using PDO.
+- **Schema enumeration beyond login:** On endpoints where results reflect back to the caller, SQLite stores table definitions inside `sqlite_schema` (aliased as `sqlite_master` on older builds), turning read-only `UNION SELECT sql FROM sqlite_schema` injections into full schema dumps if queries remain unparameterized.
+
+---
+
+## Separating Lookup from Verification (`sqlite3` + `scrypt`)
+
+A sound authentication path decouples **database lookup** from **credential checking**. Bind the username with `?` to retrieve only the stored salt and password digest, then verify the password in Python using a memory-hard KDF (`scrypt` or `Argon2id`) and constant-time comparison (`hmac.compare_digest`):
 
 ```python
 import hashlib
@@ -105,8 +106,8 @@ def verify_login(conn: sqlite3.Connection, username: str, password: str) -> bool
         (username,),
     ).fetchone()
 
-    # Subtle timing edge case: still run scrypt on unknown users so response
-    # latency cannot be used to enumerate valid usernames.
+    # Run scrypt even on missing accounts so response latency does not leak
+    # whether a username exists in the database.
     if row is None:
         hashlib.scrypt(password.encode("utf-8"), salt=DUMMY_SALT, n=16384, r=8, p=1)
         return False
@@ -118,13 +119,13 @@ def verify_login(conn: sqlite3.Connection, username: str, password: str) -> bool
     return hmac.compare_digest(candidate_hash, expected_hash)
 ```
 
-Notice the dummy `scrypt` computation when `row is None`: because `scrypt` intentionally takes tens of milliseconds, returning immediately on missing users creates an observable latency gap that attackers can exploit to enumerate accounts.
+That dummy `scrypt` branch matters in real systems: because `scrypt(n=16384, r=8, p=1)` intentionally consumes tens of milliseconds of CPU and memory, returning immediately when `row is None` creates a measurable timing side channel that lets attackers enumerate valid usernames before guessing passwords.
 
 ---
 
-## Deterministic Verification & Production Safeguards
+## Automated Checks & Production Guardrails
 
-You can validate both legitimate logins and injection payloads locally using an in-memory SQLite database:
+You can verify both normal authentication and classic SQLi payloads deterministically against an in-memory SQLite database:
 
 ```python
 conn = sqlite3.connect(":memory:")
@@ -139,17 +140,15 @@ assert verify_login(conn, "' OR 1=1 --", "anything") is False
 print("All parameterized SQLite auth checks passed.")
 ```
 
-Running this prints `All parameterized SQLite auth checks passed.`—confirming that quote and comment characters stay confined inside the bound literal value.
+You can also inspect SQLite's compiled VDBE opcodes from the CLI using `EXPLAIN SELECT salt, pw_hash FROM users WHERE username = ?1;` to confirm that the `Variable` opcode binds parameter slot 1 cleanly without touching query structure.
 
-### Catching Regressions Before Deployment
+### Hardening & Detection in Production
 
-- **Enforce SAST rules in CI:** Run `semgrep` or `bandit` (rule `B608` flags formatted SQL strings passed to `execute()`) on every pull request so f-strings never sneak back into database helpers.
-- **Suppress raw database errors in HTTP responses:** Catch `sqlite3.Error` server-side, write details to structured internal logs, and return only a generic `Invalid username or password` message to clients.
-- **Monitor WAF and app logs for syntax probes:** Repeated `4xx`/`5xx` login bursts containing unmatched quotes, `--`, or `UNION SELECT` payloads give an early signal of automated scanners testing endpoints.
+- **Block interpolated SQL in CI:** Add `bandit -r src/` (rule `B608` flags formatted strings passed to `.execute()`) or `semgrep --config p/sql-injection` to pull-request checks so an f-string never slips into a hotfix.
+- **Keep error surfaces silent:** Catch `sqlite3.Error` server-side, send stack traces and SQLite error codes only to internal structured logs, and return a uniform `Invalid username or password` response over HTTP.
+- **Monitor auth telemetry for probe bursts:** Alert on spikes in HTTP `401`/`500` login attempts or WAF events carrying unmatched quotes, `--`, `/*`, or `UNION SELECT` tokens, and pair login endpoints with per-IP and per-account rate limiting.
 
 ---
-
-## Thanks for reading!
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
