@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Kerberos is the cryptographic backbone of Active Directory authentication, yet many defenders treat TGTs and TGS tickets as opaque magic blobs. Understanding exactly which key encrypts each message in **RFC 4120** makes attacks like AS-REP Roasting and Kerberoasting completely transparent—and shows precisely which hardening controls shut them down.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -116,4 +116,4 @@ Set-ADUser -Identity "svc-sql-prod" -Replace @{ "msDS-SupportedEncryptionTypes" 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wink.gif)

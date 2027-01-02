@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Manual single-stepping works fine for a 40-line crackme, yet as soon as a **pwn.college** binary allocates dozens of heap chunks or dispatches through obfuscated state machines, pressing `ni` a hundred times becomes an easy way to lose track of register state. Combining **Pwntools** with **GDB's Python API** turns dynamic analysis into a repeatable, self-documenting workflow.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -134,4 +134,4 @@ Running the traced binary via the Pwntools script produces clean, timestamp-free
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

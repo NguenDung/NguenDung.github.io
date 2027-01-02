@@ -11,18 +11,18 @@ tags: ["picoctf", "web", "api-security", "auth-bypass"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Yahallo, builders — **SuiiKawaii** here! ✨ Visual puzzle apps are sneaky: developers spend days making the frontend canvas prevent invalid clicks, then forget that the backend API accepts raw JSON payloads directly from anyone with `curl`. **picoCTF 2025 — Pachinko** is a textbook study in why client-submitted graph topologies must be checked against strict mathematical and schema invariants on the server.
+Visual puzzle interfaces create a stubborn blind spot during code review: teams spend days making the frontend canvas prevent illegal wires, then hand-roll a backend `POST /check` handler that assumes every JSON payload came from that canvas. With `curl` or a 15-line Python script, any client can submit cyclic connections, negative node IDs, or direct shortcuts across protected pins. **picoCTF 2025 — Pachinko** is a sharp case study in why client-submitted graph topologies need strict mathematical, type, and semantic invariants enforced on the server.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
-## How Graph-Based Puzzle APIs Break
+## Inside a Vulnerable Graph Evaluator
 
-In **Pachinko**, the browser displays a digital logic board built out of NAND gates and pins. When you submit your solution, the frontend serializes your wiring as an array of gate connections and sends a `POST /check` request to a Node.js backend:
+In **Pachinko**, the browser presents a digital logic puzzle built from 2-input NAND gates wired between numbered nodes. Clicking **Submit** serializes your gate list into JSON and posts it to a Node.js backend:
 
 ```http
 POST /check HTTP/1.1
@@ -37,17 +37,28 @@ Content-Type: application/json
 }
 ```
 
-When the server evaluates `circuit`, three subtle trust-boundary flaws tend to creep into homegrown graph evaluators:
+At first glance, evaluating an array of `{ input1, input2, output }` objects looks harmless—each gate just computes `!(wires[input1] && wires[input2])`. Underneath, however, naive evaluators routinely break along four distinct seams:
 
-1. **Unrestricted pin addressing:** The client can reference protected internal nodes—or write directly to the final output node index (`output: TARGET_NODE`)—bypassing the intermediate logic puzzle entirely.
-2. **Missing topology invariants:** The backend does not check whether the submitted circuit matches the allowed gate count, avoids cycles, or preserves fixed read-only input nodes.
-3. **Single-state / incomplete test coverage:** Instead of testing the submitted circuit across **every** input combination in a truth table, the evaluator runs a single static initial state—meaning any trivial constant-high or short-circuited wire passes the check.
+```text
+Expected DAG Topology                 Crafted / Malformed Payloads
+---------------------                 ----------------------------
+[In 1]--+                             [In 1]--+
+        +--[NAND]--[Node 5]                   +--[NAND]--[Target Out] (Pin overwrite)
+[In 2]--+            |                [In 1]--+
+                     +--[NAND]--[Out]
+[In 3]---------------+                [Node 5]--[NAND]--[Node 5]      (Combinational cycle)
+                                      [Node 99] (undefined -> 0 in JS bitwise ops!)
+```
+
+Look closely at that last line—it is a classic JavaScript pitfall. If a backend stores wire values in a plain object `{}` or sparse array and computes `(wires[g.input1] & wires[g.input2]) ^ 1`, reading an uninitialized floating node returns `undefined`. In JS, `undefined & 1` coerces silently to `0`, and `0 ^ 1` evaluates to `1`. A floating wire acts like a free constant-low source without triggering a single runtime exception.
+
+Compound that with three more structural bugs—allowing `output` to overwrite fixed read-only input nodes, failing to check for cycles, and evaluating only **one** static input assignment instead of the full truth table—and almost any trivial payload can satisfy the win condition.
 
 ---
 
-## Auditing `POST /check` Edge Cases
+## Stress-Testing `POST /check` with Edge-Case Graphs
 
-When reviewing a graph or workflow API in a lab, probe structural invariants systematically with Python rather than clicking around in the UI. You want to see how the backend behaves on out-of-bounds node IDs, duplicate outputs, self-loops, and direct input-to-output wiring:
+Before patching a graph or workflow API (whether a logic puzzle, a low-code DAG runner, or a rule-engine builder), test how it reacts to degenerate topologies and JavaScript object-key hazards. A compact Python probe makes it easy to replay deterministic edge cases directly against the endpoint:
 
 ```python
 import requests
@@ -56,12 +67,20 @@ TARGET = "http://localhost:3000/check"
 
 probe_payloads = {
     "empty_circuit": {"circuit": []},
-    "direct_short_circuit": {"circuit": [{"input1": 1, "input2": 1, "output": 4}]},
-    "self_loop_cycle": {"circuit": [{"input1": 5, "input2": 5, "output": 5}]},
-    "negative_node_index": {"circuit": [{"input1": -1, "input2": 0, "output": 4}]},
-    "extra_prototype_field": {
-        "circuit": [{"input1": 1, "input2": 2, "output": 5}],
-        "__proto__": {"isAdmin": True},
+    "floating_uninitialized_inputs": {
+        "circuit": [{"input1": 99, "input2": 99, "output": 4}]
+    },
+    "overwrite_input_pin": {
+        "circuit": [{"input1": 1, "input2": 1, "output": 1}]
+    },
+    "self_loop_cycle": {
+        "circuit": [{"input1": 5, "input2": 5, "output": 5}]
+    },
+    "negative_or_float_index": {
+        "circuit": [{"input1": -1, "input2": 1.5, "output": 4}]
+    },
+    "prototype_key_lookup": {
+        "circuit": [{"input1": "toString", "input2": "constructor", "output": 4}]
     },
 }
 
@@ -70,16 +89,15 @@ for name, body in probe_payloads.items():
     print(f"[{name}] HTTP {resp.status_code} -> {resp.text[:120]}")
 ```
 
-Notice the `__proto__` check as well: in JavaScript/TypeScript APIs that merge client JSON into plain objects or use numeric node IDs as keys on a standard `{}` object instead of a `Map` or fixed-length `Uint8Array`, unvalidated keys can trigger prototype confusion or unexpected `undefined` coercions during gate simulation.
+Notice the `"toString"` and `"constructor"` test case. If the server never checks `Number.isInteger()` on node IDs and stores wire states in a plain `{}` map (`wires["toString"]`), looking up `"toString"` resolves to `Object.prototype.toString`—a truthy function reference! In loose boolean logic (`!(wires[a] && wires[b])`), inherited prototype methods evaluate as logic `1` instead of throwing a type error.
 
 ---
 
-## Enforcing Structural & Semantic Invariants
+## Two-Stage Verification: Topology First, Truth Table Second
 
-To harden a circuit or DAG evaluation API against crafted payloads, separate validation into two clean stages before running simulation:
+Hardening a client-submitted circuit evaluator requires cleanly separating **structural validation** (is this a legal, cycle-free DAG?) from **semantic evaluation** (does this DAG implement the required function across every input vector?).
 
-1. **Structural Validation:** Enforce exact object keys, integer node ID bounds, fixed read-only input pins, non-overlapping gate outputs, and cycle freedom via Kahn's topological sort.
-2. **Exhaustive Semantic Verification:** Simulate the validated DAG across **all** $2^k$ input vectors (or a secret randomized vector suite) so a hardcoded constant wire cannot mimic a real logic function.
+In Stage 1, enforce strict object shapes, bounded integer node IDs, read-only input registers, single-driver outputs, and acyclicity using Kahn's topological sort:
 
 ```typescript
 interface Gate {
@@ -107,6 +125,11 @@ export function validateAndSortCircuit(circuit: unknown): Gate[] {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       throw new Error("Gate must be a plain object");
     }
+    const keys = Object.keys(raw);
+    if (keys.length !== 3 || !("input1" in raw && "input2" in raw && "output" in raw)) {
+      throw new Error("Unexpected gate fields");
+    }
+
     const { input1, input2, output } = raw as Record<string, unknown>;
     if (![input1, input2, output].every((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_NODE_ID)) {
       throw new Error("Node index out of bounds");
@@ -122,6 +145,7 @@ export function validateAndSortCircuit(circuit: unknown): Gate[] {
     writtenOutputs.add(g.output);
     gates.push(g);
 
+    // Every gate requires both inputs to be driven before it can fire
     inDegree.set(g.output, 2);
     for (const src of [g.input1, g.input2]) {
       adj.set(src, [...(adj.get(src) ?? []), g.output]);
@@ -132,7 +156,7 @@ export function validateAndSortCircuit(circuit: unknown): Gate[] {
     throw new Error("Circuit must drive the target output pin");
   }
 
-  // Kahn's topological check ensures no combinational cycles
+  // Kahn's topological sort rejects cycles AND floating uninitialized inputs
   const queue = [...INPUT_PINS];
   const gateByOut = new Map(gates.map((g) => [g.output, g]));
   const ordered: Gate[] = [];
@@ -156,7 +180,9 @@ export function validateAndSortCircuit(circuit: unknown): Gate[] {
 }
 ```
 
-Once `validateAndSortCircuit()` returns a cycle-free, topologically sorted list of gates, evaluating all truth-table combinations in a `Uint8Array` (never a `{}` dictionary) eliminates `undefined` lookups and guarantees deterministic behavior:
+One subtle edge case in Kahn's algorithm here: what if a single gate wires the **same** input pin twice (`{ input1: 0, input2: 0, output: 4 }`)? When `0` is popped from `queue`, `adj.get(0)` contains `4` twice, so `inDegree` decrements from `2` to `1`, then `1` to `0`—meaning duplicate valid inputs still resolve cleanly, whereas an uninitialized node `99` is never seeded in `queue` and leaves `inDegree > 0`, failing `ordered.length !== gates.length`.
+
+In Stage 2, evaluate the topologically sorted gates inside a fixed `Uint8Array` (immune to `Object.prototype` lookups and sparse array holes) across **all** $2^k$ input combinations:
 
 ```typescript
 export function verifyTruthTable(
@@ -183,13 +209,15 @@ export function verifyTruthTable(
 }
 ```
 
+If your puzzle scales beyond 16–20 inputs where $2^k$ exhaustive evaluation becomes too slow for an HTTP request handler, combine a deterministic edge-case vector set (all-zeros, all-ones, walking-ones) with cryptographically random per-request test vectors generated server-side so no client can precompute responses for a static test vector.
+
 ---
 
-## API State & Graph Audit Checklist
+## Defensive Architecture & Abuse Monitoring
 
-- **Enforce pin ownership:** Keep input registers and protected state registers strictly read-only to client-submitted edges.
-- **Verify DAG acyclicity:** Run topological sorting server-side to reject feedback loops and uninitialized floating nodes before execution.
-- **Test across full input space:** Validate functional equivalence over all relevant test vectors, not a single static state.
+- **Keep evaluator state in typed structures (`Uint8Array`, `Map`, `Set`):** Never index plain `{}` objects with user-controlled strings or numbers during simulation or rule execution.
+- **Cap graph size and fan-out before traversal:** Enforce `MAX_GATES` and `MAX_NODE_ID` at the JSON schema boundary (for example with Zod or JSON Schema `additionalProperties: false`) so deeply nested or huge graphs cannot stall the Node.js event loop.
+- **Alert on invariant-violation spikes:** Log specific failure codes (`PIN_OVERWRITE`, `CYCLE_DETECTED`, `FLOATING_WIRE`) without reflecting internal stack traces back to the client; repeated structural failures from one IP or session reliably signal automated API fuzzing rather than normal UI clicks.
 
 ---
 
@@ -197,4 +225,4 @@ export function verifyTruthTable(
 
 Keep your graphs acyclic and your API invariants airtight — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

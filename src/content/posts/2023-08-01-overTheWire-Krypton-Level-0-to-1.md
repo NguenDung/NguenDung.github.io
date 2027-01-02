@@ -118,5 +118,5 @@ In real production systems, Base64 shows up everywhere—JWT headers/payloads, H
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)
 

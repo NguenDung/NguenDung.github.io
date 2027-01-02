@@ -11,32 +11,44 @@ tags: ["cloudctf", "kubernetes", "ebpf", "blue-team"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
-Konbanwa, **SuiiKawaii** here! 💙✨ In **Cloud CTF — Kubernetes Runtime Security with eBPF, Tetragon & Falco**, admission controls and RBAC are only half the battle. Once an attacker exploits an application-layer RCE or SSRF inside an already-running pod, static Pod Security Admission (PSA) policies cannot stop them—you need kernel-level visibility into process execution, file opens, and outbound sockets.
+A pod can pass Pod Security Admission's `restricted` profile, run as UID `10001`, drop every Linux capability, and lock down `/` read-only—and still get compromised within milliseconds by an application-level SSRF or template injection. Once inside, the attacker either drops into `/bin/sh` or opens `/var/run/secrets/kubernetes.io/serviceaccount/token` straight from Python or Node without ever touching `execve`. Static admission checks stop before the pod starts; catching post-exploitation behavior requires kernel-level telemetry.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
-
----
-
-## 1. Runtime Blind Spots in Hardened Clusters
-
-Even a pod configured under Kubernetes' `Restricted` PSA profile (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`) can still suffer severe post-exploitation abuse if the workload has a vulnerability:
-
-- **Spawning interactive interpreters:** Running `/bin/sh`, `python3`, or `curl` inside a production microservice container that should only ever run a single Go or Node binary.
-- **Reading mounted ServiceAccount credentials:** Opening `/var/run/secrets/kubernetes.io/serviceaccount/token` from an unexpected child process to pivot against the Kubernetes API server.
-- **Unexpected egress sockets:** Initiating outbound `connect()` syscalls to cloud metadata endpoints (`169.254.169.254`) or external staging servers.
-
-Traditional sidecar agents fail because attackers can disable or bypass userspace hooks. By attaching **eBPF** programs directly to kernel tracepoints and LSM/kprobe hooks, both **Falco** (modern eBPF driver) and **Cilium Tetragon** observe every syscall across all containers on a node from outside the container boundary.
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
-## 2. Detecting Abuse with Falco Rules
+## Why Userspace Hooks Miss Container Breakouts
 
-Falco streams kernel syscall events from its eBPF ring buffer to userspace and evaluates expressive rule conditions enriched with Kubernetes pod/namespace metadata from the container runtime socket.
+Userspace security agents relying on `LD_PRELOAD` or `ptrace` sit inside—or alongside—the same container boundary the attacker already owns. Statically linked Go binaries ignore `LD_PRELOAD` completely, and high-frequency `ptrace` traps wreck container throughput.
 
-Below is a practical Falco rules file covering two classic Cloud CTF runtime indicators: spawning a shell inside an application pod and reading a mounted Kubernetes ServiceAccount token from a non-whitelisted binary:
+**eBPF** moves observation into the Linux kernel itself, outside the container's PID and mount namespaces. Before loading any bytecode, the in-kernel **eBPF verifier** runs static path analysis to prove every loop is bounded, stack depth stays within 512 bytes, and every pointer dereference (`task_struct`, `struct file`, `struct sock`) is type-checked and null-guarded. Once attached to kernel tracepoints, kprobes, or Linux Security Module (LSM) hooks, the program extracts container identity from the current task's cgroup inode and PID namespace, then emits structured records into a lockless `BPF_MAP_TYPE_RINGBUF` shared page ring:
+
+```text
+  [ Container Process ] ---> syscall / LSM hook (execve, security_file_open, tcp_connect)
+                                    |
+        +---------------------------+---------------------------+
+        | (Falco: tracepoint / modern_ebpf)                     | (Tetragon: kprobe / LSM + eBPF maps)
+        v                                                       v
+  [ Ring Buffer ] -> [ Userspace Rule Engine ]          [ In-Kernel Selector Maps ]
+                          |                                     |
+                          v                                     +--> Drop noise in kernel
+                    SIEM / Alerts                               +--> Optional Sigkill before return
+```
+
+On high-throughput nodes executing tens of thousands of syscalls per second, that ring-buffer boundary becomes the primary CPU bottleneck. If every `openat` and `read` event copies arguments across the kernel-userspace boundary before filtering, ring buffer drops start masking real attacker activity during bursty container traffic.
+
+That architectural split explains why teams often pair **Falco** and **Cilium Tetragon** differently: Falco streams rich syscall records into an expressive userspace rule engine (`libsysdig` / `libscap`) for broad behavioral coverage and fast rule iteration, while Tetragon compiles `TracingPolicy` selectors directly into eBPF hash/LPM-trie maps inside the kernel—dropping benign syscalls before allocating a ring-buffer slot and optionally terminating offending processes synchronously with `Sigkill` before the kernel returns control to userspace.
+
+---
+
+## Writing Low-Noise Falco Rules with Lineage Context
+
+Falco's `modern_ebpf` driver reads `task_struct` cgroup and namespace IDs directly via CO-RE (Compile Once – Run Everywhere) BTF without compiling out-of-tree kernel modules on every node OS upgrade, then joins kernel events against CRI container metadata (`k8s.pod.name`, `k8s.ns.name`, `container.image.repository`). When tuning Falco in Cloud CTF labs, pay attention to event drops (`falco_events_dropped` Prometheus metric): increasing the per-CPU ring buffer size or narrowing syscall interest sets prevents attackers from blinding alerts with a noisy fork loop.
+
+Two high-signal Cloud CTF indicators are interactive shell spawns inside single-binary microservices and unexpected reads of the projected ServiceAccount JWT:
 
 ```yaml
 - list: allowed_sa_token_readers
@@ -51,7 +63,8 @@ Below is a practical Falco rules file covering two classic Cloud CTF runtime ind
     not proc.pname in (entrypoint.sh)
   output: >
     Unexpected shell in pod (user=%user.name pod=%k8s.pod.name
-    ns=%k8s.ns.name proc=%proc.cmdline parent=%proc.pname image=%container.image.repository)
+    ns=%k8s.ns.name exe=%proc.exepath cmd=%proc.cmdline
+    parent=%proc.pname image=%container.image.repository)
   priority: WARNING
   tags: [container, shell, mitre_execution]
 
@@ -63,20 +76,23 @@ Below is a practical Falco rules file covering two classic Cloud CTF runtime ind
     not proc.name in (allowed_sa_token_readers)
   output: >
     Suspicious SA token read (pod=%k8s.pod.name ns=%k8s.ns.name
-    proc=%proc.name cmd=%proc.cmdline file=%fd.name)
+    exe=%proc.exepath cmd=%proc.cmdline file=%fd.name)
   priority: CRITICAL
   tags: [k8s, credential_access]
 ```
 
-Notice the crucial filtering on `k8s.ns.name` and `proc.name` / `proc.pname`. Without baselining legitimate startup scripts (`entrypoint.sh`), production readiness probes or init containers will flood your SIEM with false positives.
+Two practical details keep these rules reliable in production:
+
+- **Log `proc.exepath` alongside `proc.name`:** An attacker can overwrite `argv[0]` via `execve` to masquerade as `app-server`, whereas `proc.exepath` resolves the actual executed binary path from the kernel's `mm->exe_file` struct. Similarly, remember that raw `execve` tracepoints capture arguments before `#!` shebang interpreters finish resolving, while LSM hooks (`security_bprm_check`) inspect the resolved `linux_binprm->file` binary and interpreter together.
+- **Filter by namespace and parent process:** Without excluding legitimate wrapper scripts (`entrypoint.sh`) or limiting scope to non-debug namespaces, readiness probes and init jobs will bury SOC analysts in noise within minutes.
 
 ---
 
-## 3. Kernel-Level Filtering & Enforcement with Tetragon
+## Kernel-Space Filtering & Synchronous Prevention with Tetragon
 
-While Falco focuses on userspace rule evaluation and alerting, **Cilium Tetragon** pushes filtering logic directly into eBPF maps inside the kernel via `TracingPolicy` CRDs. Only matching events cross into userspace—dramatically lowering CPU overhead under heavy syscall rates—and Tetragon can optionally invoke `Sigkill` synchronously before the malicious syscall returns.
+When an RCE executes inside an app runtime that never spawns `/bin/sh`—for example, a compromised Node or Python process reading `/var/run/secrets/kubernetes.io/serviceaccount/token` or calling `connect()` against AWS/GCP/Azure IMDS (`169.254.169.254`)—userspace alerting alone arrives *after* the HTTP response returns the credential.
 
-Here is a `TracingPolicyNamespaced` policy that monitors `security_file_open` for ServiceAccount token reads and `sys_connect` for metadata-service access (`169.254.169.254`):
+Tetragon's `TracingPolicyNamespaced` CRD lets you attach directly to kernel functions (`security_file_open`, `tcp_connect`) and filter inside eBPF maps:
 
 ```yaml
 apiVersion: cilium.io/v1alpha1
@@ -116,25 +132,29 @@ spec:
             - action: Sigkill
 ```
 
-Using `security_file_open` (an LSM hook receiving the resolved kernel `struct file *`) is strictly stronger than hooking raw `openat` path strings: **it defeats relative paths, symlinks, and `../` traversal tricks** because the kernel has already resolved the canonical dentry path.
+Hooking `security_file_open` instead of the raw `sys_enter_openat` syscall solves a classic detection bypass. At `openat` entry, the kernel only sees an unparsed userspace pointer—which an attacker can obscure with `../../../var/run/...`, relative working directories, symlinks, or TOCTOU pointer swaps between threads. By the time `security_file_open` runs, the VFS has already walked the dentry tree and constructed the canonical `struct file *`, so Tetragon inspects the resolved path in kernel memory. Likewise, `tcp_connect` inspects the `struct sock` destination address regardless of whether the client dialed raw IP, IPv4-mapped IPv6, or a local DNS rebinding trick.
 
 ---
 
-## 4. Validating Telemetry in a Lab Namespace
+## Live Verification & Avoiding Production Footguns
 
-Always verify both detection recall and baseline noise in an isolated lab namespace before enabling `Sigkill` in production. Deploy a test policy in audit mode (omit `matchActions: Sigkill` initially), trigger benign probe traffic alongside controlled test commands, and inspect Tetragon's structured output:
+Never deploy `Sigkill` straight into production without observing your workload baseline in audit mode first. Strip `matchActions` temporarily, apply the policy in a staging namespace, confirm the eBPF programs loaded cleanly, and generate both normal probe traffic and a controlled violation:
 
 ```bash
-# Apply the audit policy to the lab namespace and stream compact kernel telemetry
+# 1. Verify BTF is available on nodes and confirm Tetragon eBPF programs are loaded
+ls -l /sys/kernel/btf/vmlinux
+kubectl -n kube-system exec ds/tetragon -c tetragon -- bpftool prog list | grep -E "tetragon|tracepoint"
+
+# 2. Apply the audit policy and stream compact kernel telemetry
 kubectl apply -f detect-sa-token-and-imds.yaml
 kubectl -n kube-system exec ds/tetragon -c tetragon -- \
   tetra getevents -n prod -o compact
 
-# In a separate terminal, simulate an authorized read vs. unexpected shell access
+# 3. Trigger a test token read in a separate terminal
 kubectl -n prod exec deploy/demo-api -- /bin/sh -c "cat /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null"
 ```
 
-Tetragon emits structured JSON correlating the exact container image, pod name, parent process lineage, and resolved file path:
+Tetragon emits structured JSON binding the exact `exec_id`, parent binary, pod metadata, and resolved kernel file argument:
 
 ```json
 {
@@ -157,13 +177,20 @@ Tetragon emits structured JSON correlating the exact container image, pod name, 
 }
 ```
 
+Keep three real-world failure modes in mind before flipping enforcement on:
+
+1. **Killing PID 1 triggers `CrashLoopBackOff`:** If your rule matches the main microservice binary (`matchBinaries` misconfigured or an in-process RCE trips `Sigkill` on `app-server`), Tetragon kills PID 1, restarting the entire pod repeatedly. Baseline sidecars, health checkers, and runtime interpreters thoroughly in audit mode first.
+2. **In-process token reads from the primary binary:** Because `app-server` itself might legitimately read its own SA token at startup, `NotIn: ["/usr/local/bin/app-server"]` won't catch an in-process RCE inside `app-server`. Pair file-open rules with outbound `tcp_connect` rules watching unexpected connections to the Kubernetes API VIP (`10.96.0.1/32` or cluster CIDR) and IMDS (`169.254.169.254/32`).
+3. **Containerized debugging tools:** SRE troubleshooting via `kubectl exec` or `kubectl debug` looks identical to an attacker shell at the syscall layer; document approved debug workflows or enforce RBAC + audit alerts on `pods/exec`.
+4. **Cgroup v1 vs. v2 container correlation:** Older worker kernels running legacy cgroup v1 hierarchies without BTF (`/sys/kernel/btf/vmlinux`) break CO-RE relocations; verify node kernel versions (`5.8+` recommended for `BPF_MAP_TYPE_RINGBUF` and full CO-RE) before rolling out `modern_ebpf` or Tetragon DaemonSets cluster-wide.
+
 ---
 
-## 5. Production Rollout Checklist
+## Operational Hardening & Telemetry Pipeline
 
-- **Start in audit mode, enforce incrementally:** Run new `TracingPolicy` rules without `Sigkill` for 7–14 days to capture cronjobs, sidecars, and debug tools in your baseline.
-- **Disable unneeded token mounts first:** Set `automountServiceAccountToken: false` on pods that never call the Kubernetes API so there is no JWT to steal in the first place.
-- **Hook resolved kernel objects over raw strings:** Prefer LSM/socket hooks (`security_file_open`, `tcp_connect`) over raw pathname string matching to resist path obfuscation.
+- **Eliminate tokens before detecting theft:** Set `automountServiceAccountToken: false` on pods that never talk to the Kubernetes API—the strongest detection is having no credential mounted at `/var/run/secrets/kubernetes.io/serviceaccount`.
+- **Baseline 7–14 days in audit mode:** Capture weekly cronjobs, log shippers, and init containers before adding `Sigkill` actions.
+- **Correlate `exec_id` across stages:** Forward Falco (via Falcosidekick) or Tetragon JSON events to your SIEM and join on `exec_id` / `parent_exec_id` so one alert links the initial `execve`, the secret file read, and the outbound `tcp_connect` call.
 
 ---
 
@@ -171,4 +198,4 @@ Tetragon emits structured JSON correlating the exact container image, pod name, 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

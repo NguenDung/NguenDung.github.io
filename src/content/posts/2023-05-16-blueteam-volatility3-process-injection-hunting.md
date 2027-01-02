@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi!! **SuiiKawaii** here! ✨ Fileless implants, reflective DLL loaders, and process hollowing are built specifically to leave zero suspicious binaries on disk. The moment they execute, however, Windows memory management exposes them: unbacked `PAGE_EXECUTE_READWRITE` virtual address descriptors (VADs), broken parent-child lineages, and orphaned sockets all live inside RAM. Let's walk through a structured **Volatility 3** hunting workflow for isolating injected code without drowning in false positives.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -128,4 +128,4 @@ Injected_Reflective_PE_Stub ./extracted/pid.4128.vad.0x1b40000-0x1b7ffff.dmp
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

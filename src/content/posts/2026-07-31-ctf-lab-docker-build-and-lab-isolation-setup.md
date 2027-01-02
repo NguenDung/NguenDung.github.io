@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here! ☄️✨ Downloading a sketchy CTF binary or phishing attachment and running `./chall` straight inside your daily-driver terminal is a classic mistake. One hidden `curl` payload or `~/.ssh` reader is all it takes to leak personal keys or pivot across your LAN. Today we will build a **reproducible, network-isolated Docker triage sandbox** so you can inspect untrusted Linux binaries and scripts safely in seconds.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -129,4 +129,4 @@ mount | grep '/samples'
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

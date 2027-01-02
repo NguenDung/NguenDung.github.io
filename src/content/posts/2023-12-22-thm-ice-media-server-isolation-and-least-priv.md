@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **Ice** room looks deceptively simple on the surface: one exposed streaming port, an ancient media daemon, and an almost instant privilege escalation path. Beneath the CTF flag, though, it is a textbook case study in why legacy media services must never run with broad host privileges or unpatched network parsers.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -110,4 +110,4 @@ On Windows servers, register media daemons under a dedicated **Group Managed Ser
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

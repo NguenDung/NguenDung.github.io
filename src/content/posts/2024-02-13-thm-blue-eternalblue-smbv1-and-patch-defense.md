@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **Blue** revisits one of the most consequential vulnerabilities in enterprise history: **MS17-010 (EternalBlue)** against an unpatched Windows 7 SP1 host. Beyond getting the shell in the lab, understanding *why* SMBv1 (`NT LM 0.12`) allowed wormable kernel-mode code execution—and how to verify SMBv1 eradication and spot probe traffic on the wire—is essential defensive telemetry.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -110,4 +110,4 @@ event smb1_negotiate_response(c: connection, hdr: SMB1::Header, dialect: string)
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

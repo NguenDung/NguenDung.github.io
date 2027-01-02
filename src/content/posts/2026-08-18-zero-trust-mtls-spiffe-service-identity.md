@@ -13,7 +13,7 @@ readingTime: 5
 
 Yahallo! **SuiiKawaii** here — today we are tearing apart flat internal trust in Kubernetes clusters and building cryptographic workload identity from the ground up using **mTLS**, **SPIFFE/SPIRE**, and short-lived **X.509 SVIDs**. If your microservices still authenticate east-west calls with shared static bearer tokens or pod IP allowlists, this playbook is for you!
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -156,4 +156,4 @@ groups:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

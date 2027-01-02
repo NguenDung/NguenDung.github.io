@@ -172,4 +172,4 @@ Bottom line: **rotate the credential immediately** the moment it’s committed t
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

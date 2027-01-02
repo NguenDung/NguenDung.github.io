@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi! **SuiiKawaii** here — today we are dissecting the classic `input` challenge from **pwnable.kr**, which is one of the best hands-on exercises ever written for understanding Linux process startup and IPC channels. Instead of memory corruption, it tests whether you truly control every input vector a binary receives across `execve()`, inherited file descriptors, environment variables, working files, and loopback sockets.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -148,4 +148,4 @@ int open_protected_socket_or_file(const char *path) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

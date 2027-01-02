@@ -183,4 +183,4 @@ nc -ulp 1337
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

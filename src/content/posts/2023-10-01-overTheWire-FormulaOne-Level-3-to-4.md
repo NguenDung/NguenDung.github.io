@@ -394,5 +394,5 @@ Comparing `formulaone3` and `formulaone3-hard` shows how layered mitigations rai
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)
 

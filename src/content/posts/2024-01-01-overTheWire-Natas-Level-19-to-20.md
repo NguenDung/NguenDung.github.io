@@ -179,4 +179,4 @@ Rolling a custom text-based serializer is a recurring root cause of injection fl
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

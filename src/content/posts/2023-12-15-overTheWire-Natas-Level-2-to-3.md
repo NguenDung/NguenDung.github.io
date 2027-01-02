@@ -107,4 +107,4 @@ Listing `/admin`, `/staging`, `/backups`, or `/internal` inside `robots.txt` to 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

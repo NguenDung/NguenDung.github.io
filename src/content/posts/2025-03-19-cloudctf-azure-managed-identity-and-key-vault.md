@@ -11,20 +11,32 @@ tags: ["cloudctf", "cloud-security", "auth-bypass", "blue-team"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Hello again — **SuiiKawaii** here! 💙☄️ Azure Managed Identities remove hardcoded client secrets from VMs and App Services, which is awesome — until an SSRF vulnerability or overly broad Key Vault Access Policy turns the Instance Metadata Service (IMDS) into a skeleton key. Let's walk through auditing Managed Identities, migrating vaults to **Azure RBAC**, and locking down private network boundaries.
+Moving an application off static `.env` client secrets onto Azure Managed Identities solves secret rotation—right up until an SSRF vulnerability or container shell lets an attacker hit `169.254.169.254` and walk away with a bearer token whose Key Vault scope was left wide open. When a single compromised web worker can list and read every secret in a shared vault, the identity boundary failed at authorization and network isolation, not authentication.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
-## Anatomy of an Azure Managed Identity & IMDS Boundary
+## Inside Azure IMDS and Entra ID Token Claims
 
-When a VM, AKS pod, or Function App has a System-Assigned or User-Assigned Managed Identity, workloads fetch short-lived Microsoft Entra ID (Azure AD) OAuth2 tokens from the link-local **IMDS endpoint** (`169.254.169.254`). Unlike legacy metadata services, Azure IMDS requires the HTTP header `Metadata: true`, which blocks naive blind SSRF vectors that cannot inject custom headers—though full header-control SSRF, LFI/RCE, or host-level compromise still reaches it immediately.
+When a VM, App Service, or AKS node carries a System-Assigned or User-Assigned Managed Identity, workloads request short-lived Microsoft Entra ID OAuth2 tokens from the link-local **Instance Metadata Service (IMDS)** at `169.254.169.254`. On an Azure VM, traffic to `169.254.169.254` never leaves the hypervisor host—the local vSwitch routes it directly to the host agent, which fetches a signed JWT from Microsoft Entra ID on behalf of that VM's identity.
 
-In an authorized lab or audit shell on the host, you can inspect the exact token issued for Azure Key Vault (`https://vault.azure.net`) and decode its claims:
+Azure IMDS enforces `Metadata: true` in the HTTP request headers and rejects requests containing `X-Forwarded-For`, blocking simple blind SSRF bugs or open reverse proxies that cannot forge headers. However, header-injection SSRF, LFI-to-RCE, or command execution inside a container sharing the host network namespace still mints valid bearer tokens directly from the local endpoint:
+
+```text
+  [ App / SSRF ] ---> HTTP GET 169.254.169.254 (Metadata: true) ---> [ Azure Host IMDS ]
+                                                                             |
+                                                                             v (Entra JWT: oid, xms_mirid)
+  [ Azure Key Vault ] <--- Private Endpoint (*.privatelink.vaultcore.azure.net)
+         |
+         +--> Check: 1. Network ACL / Public Access Disabled?
+         +--> Check: 2. RBAC DataAction (secrets/getSecret) on exact Secret ID?
+```
+
+In an authorized lab or audit session on a host, request a token scoped to Azure Key Vault (`https://vault.azure.net`) and decode the JWT payload locally to see exactly what identity claims Key Vault evaluates:
 
 ```bash
 # Request a Key Vault access token from Azure IMDS
@@ -32,22 +44,22 @@ TOKEN=$(curl -s -H "Metadata: true" \
   "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net" \
   | jq -r '.access_token')
 
-# Decode the JWT payload locally to inspect oid, tid, and xms_mirid
-echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | awk '{ while (length($0) % 4 != 0) $0 = $0 "="; print }' | base64 -d | jq '{aud, oid, tid, xms_mirid}'
+# Decode JWT claims locally (aud, oid, tid, exp, and ARM resource path xms_mirid)
+echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | awk '{ while (length($0) % 4 != 0) $0 = $0 "="; print }' | base64 -d | jq '{aud, oid, tid, xms_mirid, exp}'
 ```
 
-Look closely at `oid` (the Entra Service Principal Object ID) and `xms_mirid` (the ARM resource ID of the VM or User-Assigned Identity). Every Key Vault audit starts by mapping that `oid` to its actual permissions.
+Pay close attention to two claims: `oid` is the Service Principal Object ID inside Microsoft Entra ID, and `xms_mirid` identifies the underlying ARM resource (either the VM itself for System-Assigned identities, or the standalone `/providers/Microsoft.ManagedIdentity/userAssignedIdentities/...` resource). Every Key Vault authorization audit starts by mapping that `oid` to its effective permissions.
 
 ---
 
-## Auditing Role Assignments and Legacy Vault Access Policies
+## Vault Access Policies vs. Azure RBAC: Where Least Privilege Breaks
 
-Azure Key Vault supports two mutually exclusive permission models:
+Azure Key Vault supports two mutually exclusive authorization planes:
 
-1. **Legacy Vault Access Policies:** Permissions are assigned flatly at the **entire vault** level (`Get`, `List`, `Set`, `Delete` across *all* secrets). If a single microservice needs one API key, a legacy access policy grants it read access to every secret in that vault.
-2. **Azure RBAC (`enableRbacAuthorization: true`):** Permissions are governed by standard IAM role assignments and can be scoped down to an **individual secret, key, or certificate** rather than the whole vault.
+1. **Legacy Vault Access Policies:** Permissions (`Get`, `List`, `Set`, `Delete`) apply flatly across the **entire vault**. Even if a billing service only needs one webhook signing key, an Access Policy grants it read access to every database password and TLS certificate stored in that vault.
+2. **Azure RBAC (`enableRbacAuthorization: true`):** Separates Control Plane actions (`Microsoft.KeyVault/vaults/write`) from Data Plane actions (`Microsoft.KeyVault/vaults/secrets/getSecret/action`) and supports assigning roles down to an **individual secret, key, or certificate**.
 
-Use the Azure CLI to audit a vault's authorization model, network exposure, and assigned roles:
+Audit both the vault configuration and the Managed Identity's inherited roles using the Azure CLI:
 
 ```bash
 VAULT="kv-prod-payments-01"
@@ -61,19 +73,19 @@ az keyvault show --name "$VAULT" --resource-group "$RG" \
            publicAccess:properties.publicNetworkAccess,
            defaultAction:properties.networkAcls.defaultAction}" -o table
 
-# 2. Check RBAC assignments for the audited Managed Identity Object ID
+# 2. List both direct and inherited RBAC assignments for the identity OID
 IDENTITY_OID="7f8c2a11-4b3e-4d9a-9c10-1234567890ab"
-az role assignment list --assignee "$IDENTITY_OID" --all \
+az role assignment list --assignee "$IDENTITY_OID" --include-inherited --all \
   --query "[].{Role:roleDefinitionName, Scope:scope}" -o table
 ```
 
-Red flags during Cloud CTF reviews include `rbac: false` (legacy vault-wide policies), `publicAccess: Enabled` with `defaultAction: Allow`, `purgeProtection: false` (allowing permanent secret destruction), or Managed Identities holding `Contributor` or `Key Vault Administrator` where only `Key Vault Secrets User` is required.
+Notice `--include-inherited`: a Managed Identity rarely receives excess permissions directly on the vault; more often it inherits `Contributor` or `Owner` at the Resource Group or Subscription level. Watch out for a classic Azure RBAC nuance too—built-in `Contributor` *cannot* read Key Vault secrets directly under RBAC (`enableRbacAuthorization: true`), whereas `Owner`, `User Access Administrator`, or `Key Vault Administrator` can grant themselves `Key Vault Secrets User` via `Microsoft.Authorization/roleAssignments/write`, and `Contributor` on a VM with a Managed Identity can execute commands on that VM via Run Command to steal its IMDS token.
 
 ---
 
-## Migrating to Key Vault RBAC and Private Endpoints
+## Hardening Key Vault with Scoped RBAC and Private Link
 
-The durable fix pairs **Azure RBAC** (scoped to the specific secret resource ID when possible) with **Private Link** (`publicNetworkAccess: 'Disabled'`) so even a leaked Managed Identity token cannot query the vault over the public internet:
+Durable Key Vault hardening combines three layers: **Azure RBAC** scoped to the exact secret resource, **Purge Protection** to stop ransomware-style secret deletion, and **Private Link** with public access turned off so even an exfiltrated IMDS JWT cannot reach the vault from an attacker's workstation outside the VNet:
 
 ```bicep
 resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
@@ -94,12 +106,17 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
-// Least-privilege built-in role: Key Vault Secrets User (read secret values only)
+// Built-in role: Key Vault Secrets User (DataAction: secrets/getSecret/action only)
 var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 
+resource specificSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' existing = {
+  parent: keyVault
+  name: 'stripe-webhook-secret'
+}
+
 resource appSecretReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(keyVault.id, appIdentityPrincipalId, kvSecretsUserRoleId)
-  scope: keyVault
+  name: guid(specificSecret.id, appIdentityPrincipalId, kvSecretsUserRoleId)
+  scope: specificSecret
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsUserRoleId)
     principalId: appIdentityPrincipalId
@@ -108,13 +125,18 @@ resource appSecretReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
 }
 ```
 
-When multiple apps share one vault, attach the `roleAssignments` scope directly to a specific `Microsoft.KeyVault/vaults/secrets` child resource rather than the parent `keyVault` so lateral access between services is impossible.
+Two real-world deployment gotchas catch teams off guard when enabling `publicNetworkAccess: 'Disabled'` and migrating onto RBAC:
+
+- **Private DNS Zone split-horizon:** Workloads inside the VNet still call `https://kv-prod-payments-01.vault.azure.net`. Without a `privatelink.vaultcore.azure.net` Private DNS Zone linked to the VNet (creating a CNAME to the Private Endpoint's private `10.x` IP), clients resolve the public Azure VIP and immediately hit `403 PublicNetworkAccessIsDisabled`.
+- **The `bypass: 'AzureServices'` caveat:** Setting `bypass: 'AzureServices'` allows trusted first-party Azure control-plane services (like Disk Encryption or App Service certificate sync) even when `defaultAction: 'Deny'` is active—keep `publicNetworkAccess: 'Disabled'` when using Private Endpoints unless a specific Azure service requires the bypass, and never rely on `networkAcls` alone without RBAC scoping.
+- **RBAC propagation lag and token caching:** Newly assigned Key Vault RBAC roles can take up to several minutes to propagate globally across Key Vault data-plane frontends, and existing Entra JWTs cached in IMDS or application SDKs remain valid until `exp` (typically 24 hours for IMDS Managed Identity tokens!). Even after revoking a role assignment, wait out token expiry or disable the compromised Managed Identity immediately during an active incident.
+- **Soft-delete recovery traps:** Because `enableSoftDelete` is mandatory on modern vaults and `enablePurgeProtection: true` blocks permanent destruction during the 90-day retention window, secret name collisions happen if you delete and recreate a vault without either recovering or respecting the retention policy.
 
 ---
 
-## Hunting Anomalous Secret Access with KQL
+## Hunting Secret Enumeration in Azure Monitor
 
-Enable Key Vault Diagnostic Settings streaming `AuditEvent` logs to a Log Analytics Workspace, then alert on unexpected caller IPs or `SecretList` enumeration bursts:
+Even with tight RBAC, stream Key Vault `AuditEvent` logs to a Log Analytics Workspace and hunt for `SecretList` calls (a classic reconnaissance step before pulling every secret), `Forbidden` bursts, or requests arriving from outside your VNet Private Endpoint subnet:
 
 ```kql
 AzureDiagnostics
@@ -126,13 +148,15 @@ AzureDiagnostics
 | order by TimeGenerated desc
 ```
 
+Notice that `SecretGet` on a specific secret requires `secrets/getSecret/action`, whereas listing names requires `secrets/readMetadata/action`—a role like `Key Vault Secrets User` grants both, so flagging unexpected `SecretList` spikes in KQL gives early warning of automated credential harvesting.
+
 ---
 
-## Hardening Summary for Azure Workloads
+## Cloud Audit & Hardening Checklist
 
-- **Prefer User-Assigned Identities per workload tier:** Avoid sharing one System-Assigned identity across multi-tenant apps on the same host.
-- **Disable public vault access:** Require Private Endpoints (`*.privatelink.vaultcore.azure.net`) and verify `defaultAction: Deny`.
-- **Enforce `enableRbacAuthorization: true` via Azure Policy:** Automatically flag or deny deployment of legacy access-policy vaults across subscriptions.
+- **Use dedicated User-Assigned Identities per service:** Never share a single System-Assigned VM identity across unrelated containers or App Services on the same host.
+- **Enforce RBAC via Azure Policy:** Assign the built-in policy *"Azure Key Vault should use RBAC permission model"* in `Deny` mode on new subscriptions so legacy vault policies cannot slip back in.
+- **Prefer AKS Workload Identity over host IMDS:** In Kubernetes on Azure, pair `Workload Identity` (OIDC token exchange) with network policies blocking pod egress to `169.254.169.254` so pods cannot impersonate the underlying VM node identity.
 
 ---
 
@@ -140,4 +164,4 @@ AzureDiagnostics
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

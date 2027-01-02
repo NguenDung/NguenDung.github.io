@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Python's built-in `random` module carries a giant warning in the official docs, yet password reset tokens, lottery draws, and session IDs built on `random.getrandbits()` still show up in audits and CTF challenges alike. Let's dissect MT19937's linear algebra and see how 624 observed outputs recover the entire generator state.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -121,4 +121,4 @@ aes_nonce = os.urandom(12)                       # 96-bit AEAD nonce
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

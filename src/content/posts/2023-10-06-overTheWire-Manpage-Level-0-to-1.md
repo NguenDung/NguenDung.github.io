@@ -183,4 +183,4 @@ Validating buffer length *after* calling `strcpy` is a classic anti-pattern: onc
 
 See you in the next level — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

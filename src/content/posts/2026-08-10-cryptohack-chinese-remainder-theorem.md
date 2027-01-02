@@ -17,7 +17,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Once you master Extended GCD, the **Chinese Remainder Theorem (CRT)** becomes your sharpest tool for stitching fragmented modular leaks back together. Whether you are reconstructing a multi-prime RSA decryption or breaking textbook broadcast encryption, CRT turns tiny congruence clues into one exact integer.
 
-![Suisei](/assets/images/picoctf/suisei-8.gif)
+![Suisei](/assets/images/homelab/Suiw.gif)
 
 ## Congruence System Breakdown
 
@@ -124,4 +124,4 @@ What if two moduli share a common factor $g = \gcd(n_1, n_2) > 1$? A solution ex
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/suisei/chibi.gif)

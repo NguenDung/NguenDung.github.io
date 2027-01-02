@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! ✨ Whenever I spin up an Apache Tomcat lab on Hack The Box, one of the fastest ways an app server falls apart isn't an obscure deserialization chain — it's an exposed `/manager/html` console sitting on `0.0.0.0:8080` with predictable credentials. Let's walk through how Tomcat management consoles become instant remote code execution vectors and how to lock them down cleanly in production.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ## Architecture & Threat Model
 
@@ -125,4 +125,4 @@ Monitor `$CATALINA_BASE/logs/localhost_access_log.*.txt` in your SIEM for repeat
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

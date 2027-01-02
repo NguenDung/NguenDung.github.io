@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ **Bashed** is one of those retired Hack The Box machines that looks simple on the surface, yet mirrors a surprising number of real-world cloud compromises. Instead of chasing an obscure kernel bug, this walkthrough analyzes the full three-stage trust chain—from an unauthenticated development shell in Apache all the way to an unsafe root cron directory—and shows how to re-architect each layer properly.
 
-![Suisei Linux](/assets/images/ai/ai.gif)
+![Suisei Linux](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -104,4 +104,4 @@ Before enabling the unit, lock `/opt/housekeeping/` to `root:root` with mode `07
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/suisei/chibi.gif)

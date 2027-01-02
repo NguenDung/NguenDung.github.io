@@ -187,4 +187,4 @@ This level highlights two classic operational mistakes that show up constantly i
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)

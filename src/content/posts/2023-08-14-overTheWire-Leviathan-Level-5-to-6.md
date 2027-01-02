@@ -218,4 +218,4 @@ ssh leviathan6@leviathan.labs.overthewire.org -p 2223
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/aboutme/imin.gif)

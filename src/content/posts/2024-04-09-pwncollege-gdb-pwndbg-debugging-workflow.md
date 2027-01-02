@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello, **SuiiKawaii** here! ☄️💙 Static disassembly alone only takes you so far—the moment ASLR shifts the stack, PIE randomizes code addresses, or a loop mutates a buffer in memory, guessing from `objdump` turns into frustration. This note walks through the exact GDB + `pwndbg` debugging workflow used in pwn.college to inspect virtual memory layouts, set surgical breakpoints, and read stack frames with confidence.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -124,4 +124,4 @@ For post-mortem crashes in a lab shell, enable core dumps with `ulimit -c unlimi
 
 May your breakpoints hit on the first try — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

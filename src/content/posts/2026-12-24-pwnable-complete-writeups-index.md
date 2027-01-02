@@ -1,6 +1,6 @@
 ---
 title: "pwnable.kr & .tw — Complete Write-ups Index"
-description: "Complete master index of all 38 pwnable.kr & .tw walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+description: "Complete master index of all 12 pwnable — pwnable.kr & .tw write-ups — organized with difficulty badges, categories, and direct links."
 pubDate: "2026-12-14"
 slug: "pwnable-complete-writeups-index"
 category: "Pwn"
@@ -14,18 +14,19 @@ comments: true
 readingTime: 3
 ---
 
-Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **pwnable** (pwnable). Every entry below is a curated deep-dive walkthrough covering root-cause mechanics, hands-on verification commands, and production hardening notes.
+Welcome to the master index for **pwnable — pwnable.kr & .tw** — Iconic Linux binary exploitation challenges from pwnable.kr and pwnable.tw: stack/heap memory corruption, shellcode, syscalls, and glibc internals.
 
-![Suisei Index](/assets/images/picoctf/suisei-2.gif)
+![Suisei Index](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
 ## Track Overview
 
-- **Platform:** pwnable
+- **Platform / Track:** pwnable — pwnable.kr & .tw ([Browse interactive track view →](/series/pwnable/))
 - **Total Deep Write-ups:** **12**
-- **Primary Focus:** Pwn · Advanced
-- **Official Portal:** [https://nguendung.github.io](https://nguendung.github.io)
+- **Difficulty Spread:** 4 Beginner · 6 Intermediate · 2 Advanced
+- **Domains Covered:** Pwn (8), Reverse Engineering (2), Linux (2)
+- **Official Portal:** [https://pwnable.kr/](https://pwnable.kr/)
 
 ---
 
@@ -50,10 +51,14 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **pwnabl
 
 ## Suggested Study Flow
 
-1. Work through the **Beginner** labs in order to lock in command-line, protocol, and debugging muscle memory.
-2. Tick **✓ Mark Solved** at the top of each post — your progress automatically updates the **Skill Radar** and **Shareable Profile Card** on [/stats/](/stats/) and syncs via Cloudflare D1.
-3. Cross-reference related defensive guides in [/playbooks/](/playbooks/) and test encodings/JWTs live inside the **🧰 CTF Toolbox (`Alt+T`)**.
+1. Start with the **Beginner** write-ups to lock in protocol, CLI, and triage habits before tackling **Intermediate** and **Advanced** challenges.
+2. Click **✓ Mark Solved** (or open **📖 Focus** mode for distraction-free reading) at the top of any article — your progress updates the live **Skill Radar** and **Profile Card** on [/stats/](/stats/) and syncs across devices via Cloudflare D1.
+3. Pair these walkthroughs with the deep defensive architecture guides in [/playbooks/](/playbooks/), or hit `Ctrl + K` anytime to jump straight to any challenge, tag, or track.
+
+---
+
+## Thanks for reading!
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

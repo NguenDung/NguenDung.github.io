@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi — **SuiiKawaii** here! 👋✨ Today we are looking at **pwnable.kr — fix**, a compact reverse-engineering puzzle that highlights a foundational truth about x86 and x86-64 machine code: changing a **single byte** in an instruction stream can completely alter stack pointer (`ESP`/`RSP`) progression, instruction boundaries, and CPU fault behavior. Let's walk through how to trace every register state change step-by-step in GDB!
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -122,4 +122,4 @@ readelf -l ./app | awk '/LOAD/{print $0; getline; print $0}'
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wink.gif)

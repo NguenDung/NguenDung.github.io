@@ -11,23 +11,23 @@ tags: ["cloudctf", "cloud-security", "aws", "docker"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Konmachi — **SuiiKawaii** here! 👋✨ Moving from EC2 VMs to containers changes how AWS identities and artifacts interact—without eliminating classic credential leaks. **flAWS2** illustrates a real-world attack chain across **Amazon ECR** and **Amazon ECS**: an overly permissive container registry leaks image layers containing secrets, while an over-scoped ECS Task Role turns a single container compromise or SSRF into full lateral movement.
+Writing `RUN rm -f .env` in a `Dockerfile` feels like cleanup, yet it deletes nothing from the registry. An OCI container image is an append-only stack of immutable tar layers, so a deleted file merely gains a `.wh.` whiteout marker in a later layer while the original bytes stay downloadable in the registry. **flAWS2** builds an entire attack chain on that container reality: an overly permissive **Amazon ECR** repository leaks image secrets, and an over-scoped **Amazon ECS** task role turns an application bug into cloud-plane compromise.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
-## 1. Challenge Context: Public ECR Repositories & Layer Inspection
+## Pulling and Unpacking ECR Layers Without Running Code
 
-In the flAWS2 attacker scenario, early enumeration reveals an Amazon ECR repository (`level3` / `flaws2`) whose repository policy permits any authenticated AWS account—or anonymous callers on ECR Public—to pull images (`Principal: "*"` on `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`). Because container images are immutable archives of every `RUN`, `COPY`, and `ENV` instruction in a `Dockerfile`, pulling the manifest lets an analyst inspect historical layers offline—even files deleted in later `RUN rm` commands!
+In the flAWS2 attacker track, initial recon surfaces an ECR repository whose resource policy lets any authenticated AWS caller pull images (`ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` granted to `"Principal": "*"`). When reviewing an unknown image in a lab or incident response, you never want to execute `docker run`—a malicious entrypoint could phone home or pivot on your workstation.
 
-During lab triage, you never need to execute an untrusted container with `docker run` just to read its configuration; `docker history --no-trunc`, `skopeo copy`, or extracting layer tarballs into a read-only scratch directory reveals embedded artifacts safely:
+Instead, inspect metadata and extract layers offline using `docker history --no-trunc`, `docker save`, or `skopeo`:
 
 ```bash
-# Authenticate to ECR from a sandbox, inspect the repository policy, and review layer history
+# 1. Inspect repository policy and pull the image without executing it
 $ aws ecr get-repository-policy --repository-name flaws2-demo --region us-east-1
 
 $ aws ecr get-login-password --region us-east-1 \
@@ -38,15 +38,33 @@ $ docker history --no-trunc 653711331788.dkr.ecr.us-east-1.amazonaws.com/flaws2-
 IMAGE          CREATED BY                                                      SIZE
 sha256:9c1a... /bin/sh -c #(nop) ENV AWS_ACCESS_KEY_ID=AKIA...                 0B
 sha256:4b82... /bin/sh -c pip install -r requirements.txt && python app.py     42.1MB
+
+# 2. Export the image archive and search raw layer tarballs (including whiteout files)
+$ mkdir -p /tmp/ecr-audit && docker save 653711331788.dkr.ecr.us-east-1.amazonaws.com/flaws2-demo:latest | tar -xC /tmp/ecr-audit
+$ jq -r '.[0].Layers[]' /tmp/ecr-audit/manifest.json
+$ for layer in $(jq -r '.[0].Layers[]' /tmp/ecr-audit/manifest.json); do
+    tar -tf "/tmp/ecr-audit/$layer" | grep -E '\.env|\.wh\.|credentials'
+  done
 ```
 
-Baking credentials into `ENV`, `ARG`, or un-squashed intermediate layers means anyone who can read the ECR repository can extract them offline with `docker save` and `tar`.
+Under the hood, an OCI image is a `manifest.json` (or multi-architecture manifest index—use `docker manifest inspect` if an image ships separate `amd64` and `arm64` variants) pointing to an image configuration JSON and an ordered array of gzipped layer tarballs. Both `ENV` variables baked into that config JSON and files removed in subsequent `RUN` steps remain intact inside individual layer blobs; overlayfs only hides deleted paths at container runtime by writing zero-byte `.wh.<filename>` or `.wh..wh..opq` whiteout entries in upper layers. Even `ARG` values passed via `--build-arg` can show up verbatim in the image's `history` array unless you use BuildKit `--mount=type=secret` and multi-stage builds.
 
 ---
 
-## 2. The ECS Task Metadata Endpoint Boundary
+## Inside the ECS Task Credential Boundary
 
-Unlike standard EC2 instances—which retrieve instance profile credentials from `169.254.169.254`—containers running on **Amazon ECS (Fargate or EC2 launch type)** obtain their **ECS Task Role** STS credentials from a local link-local endpoint specified in `$AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`:
+Once inside the running ECS application—often through Server-Side Request Forgery (SSRF) or command injection—the credential retrieval path looks very different from EC2:
+
+```text
+  EC2 Host (IMDSv2)
+    └─► 169.254.169.254  (Requires PUT /latest/api/token -> blocks GET-only SSRF)
+
+  ECS Task Container (Fargate / awsvpc)
+    └─► 169.254.170.2$AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
+          (Single GET with secret relative UUID path -> returns Task Role STS JSON)
+```
+
+In ECS, the platform injects `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` (for example `/v2/credentials/<uuid>`) into the container's environment. AWS SDKs automatically query `http://169.254.170.2${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI}` to obtain short-lived STS credentials for the **Task Role**:
 
 ```bash
 # Inside an ECS container, AWS SDKs query the task credentials endpoint automatically
@@ -57,15 +75,20 @@ $ curl -s "http://169.254.170.2${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI}" | jq '
 }
 ```
 
-If the running web container exposes an arbitrary URL-fetch / SSRF vulnerability (or executes untrusted commands), an attacker reaching `http://169.254.170.2$AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` receives temporary `AccessKeyId`, `SecretAccessKey`, and `Token` values. Notice that unlike EC2 IMDSv2—which requires a `PUT` session token header (`X-aws-ec2-metadata-token`) that blocks simple `GET`-only SSRF—the ECS Task Credentials endpoint relies on network reachability within the task's container namespace and a single `GET` request carrying the relative URI token. Whenever that task role holds broad `s3:*`, `ecr:*`, or `iam:List*` permissions, a web bug escalates straight into cloud-plane control.
+Notice the subtle trade-off compared to EC2 IMDSv2. On one hand, a blind `GET`-only SSRF cannot easily guess the random UUID in `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, and the separate ECS Task Metadata Endpoint (`$ECS_CONTAINER_METADATA_URI_V4`) only returns task/container JSON—cluster name, task ARN, ENI IP, and image digest—without exposing IAM credentials directly. On the other hand, if the application leaks environment variables via `/proc/self/environ` LFI, a debug diagnostics page, or an unhandled stack dump—or if an attacker lands code execution—a single `GET` request to `169.254.170.2` returns active STS keys because the endpoint does not enforce a `PUT` session token handshake like IMDSv2.
+
+Watch out for one legacy ECS cluster pitfall as well: on EC2-backed ECS clusters running `bridge` networking (rather than `awsvpc`), forgetting to set `ECS_AWSVPC_BLOCK_IMDS=true` or failing to enforce IMDSv2 with a hop-limit of `1` on the host EC2 instance lets a compromised container reach `169.254.169.254` and steal the *underlying EC2 container instance* role, which often holds broad ECS agent permissions across every task on the host.
 
 ---
 
-## 3. Separating Execution Roles, Task Roles & Runtime Secrets
+## Decoupling Execution Roles, Task Roles, and Secrets
 
-The cleanest architectural fix in ECS is strictly separating the **Task Execution Role** (used solely by the ECS agent to pull ECR images and resolve secrets before container boot) from the **Task Role** (assumed by the application process at runtime).
+The cleanest architectural boundary in ECS separates two distinct IAM roles inside every task definition:
 
-Never inject database passwords or API keys via `Dockerfile` `ENV` statements or plaintext `environment` blocks. Instead, reference **AWS Secrets Manager** or **SSM Parameter Store** in the `secrets` array of the ECS task definition:
+1. **`executionRoleArn` (Platform Startup Only):** Used exclusively by the ECS agent *before* your application starts to pull private ECR images, push container logs to CloudWatch, and resolve `secrets` from AWS Secrets Manager or SSM Parameter Store.
+2. **`taskRoleArn` (Application Runtime Only):** Assumed by your running container code via `169.254.170.2`. Scope this role to the exact data-plane actions the service needs—for example `s3:GetObject` on a single prefix—and optionally bind `aws:SourceVpce` if tasks run in private subnets behind a VPC Gateway Endpoint.
+
+When you inject secrets through the task definition's `secrets` block rather than plaintext `environment` entries or `Dockerfile` `ENV` lines, the ECS agent fetches the secret using `executionRoleArn` and mounts it into memory at boot. Your application never needs `secretsmanager:GetSecretValue` permissions in `taskRoleArn`:
 
 ```json
 {
@@ -91,13 +114,13 @@ Never inject database passwords or API keys via `Dockerfile` `ENV` statements or
 }
 ```
 
-Now the application code never holds `secretsmanager:GetSecretValue` permissions at runtime—only `ecsTaskExecutionRole` needs that permission during task startup.
+Pinning `readonlyRootFilesystem: true`, running as non-root (`10001:10001`), and referencing an immutable `@sha256:` image digest eliminates whole classes of persistence and supply-chain tampering at the same time (pair `readonlyRootFilesystem` with a small `mountPoints` scratch volume if your runtime writes temp files or PIDs to `/tmp`).
 
 ---
 
-## 4. Locking Down ECR Policies & Auditing Task Privileges
+## Registry Hardening, Immutability, and Runtime Detection
 
-Finally, restrict ECR repository policies to explicit AWS account or organization principals, enable ECR Enhanced Scanning on push, and scope the application `taskRoleArn` down to exact bucket prefixes and actions:
+Close the registry side with an ECR repository policy scoped strictly to your AWS Organization (`aws:PrincipalOrgID`)—never leave `Principal: "*"` unrestricted on private ECR repositories:
 
 ```json
 {
@@ -122,11 +145,12 @@ Finally, restrict ECR repository policies to explicit AWS account or organizatio
 }
 ```
 
-Pair this policy with three operational controls across your container pipeline:
+Pair that policy with four operational guardrails across build and runtime:
 
-- **Scan images before push:** Run secret scanners (`trufflehog` / `gitleaks`) on the built image filesystem in CI and enable ECR Enhanced Scanning (`scanOnPush`) so vulnerable packages and stray credentials never reach production registries.
-- **Pin immutable digests:** Reference images by `@sha256:...` digest in ECS task definitions and enable ECR **tag immutability** to prevent `:latest` tag tampering.
-- **Audit runtime API calls and SSRF boundaries:** Monitor CloudTrail `sourceIPAddress` and `userIdentity.sessionContext` for unexpected API calls originating from `ecs-tasks.amazonaws.com` roles, and block outbound HTTP requests to `169.254.0.0/16` in any application endpoint accepting user-supplied URLs.
+- **Enable ECR Tag Immutability and Enhanced Scanning:** Set `imageTagMutability` to `IMMUTABLE` so compromised CI runners cannot silently overwrite `:prod` tags, and enable ECR Enhanced Scanning (`scanOnPush`) alongside pre-push secret scanners (`gitleaks` or `trufflehog`) in CI. Note also that private ECR repositories should enforce `kms` or AES-256 encryption at rest and expire untagged manifests with a lifecycle policy so stale, vulnerable layers don't linger for months.
+- **Keep Build Credentials Out of Layers:** Use Docker BuildKit secret mounts (`RUN --mount=type=secret,id=pip_conf ...`) and multi-stage builds so private registry tokens never touch committed filesystem layers.
+- **Lock Down Outbound Link-Local Access:** In any service handling user-supplied URLs, block `169.254.0.0/16` (both `169.254.169.254` and `169.254.170.2`), private RFC1918 ranges, and HTTP redirects in a hardened egress client, and deploy tasks in `awsvpc` mode. Remember that HTTP redirects (`302 Found` pointing to `http://169.254.170.2/...`) bypass naive pre-flight URL validators unless you validate resolved IP addresses after every hop.
+- **Detect Off-Cluster Credential Use in CloudTrail:** Every ECS task session carries `userIdentity.sessionContext.sessionIssuer.arn` and runs from known VPC NAT/endpoint IPs. Alert immediately if a task role's STS credentials appear in CloudTrail from an external residential or hosting-provider IP address.
 
 ---
 
@@ -134,4 +158,4 @@ Pair this policy with three operational controls across your container pipeline:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

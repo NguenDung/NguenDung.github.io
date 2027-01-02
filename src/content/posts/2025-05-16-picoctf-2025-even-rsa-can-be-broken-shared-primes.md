@@ -11,75 +11,104 @@ tags: ["picoctf", "crypto", "rsa", "modular-arithmetic"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Halloo, **SuiiKawaii** here! 👋✨ RSA feels mathematically invincible when both primes are 1024-bit random integers—until one of those primes isn't independent or isn't odd at all. In **picoCTF 2025 — Even RSA Can Be Broken**, we look at how weak prime generation collapses modulus factorization in milliseconds, and how defenders audit key corpora using Euclid's GCD and kernel entropy checks.
+Teams routinely debate 2048-bit versus 4096-bit RSA keys and padding oracles while overlooking a much simpler failure mode: **whether the prime generator actually produced independent odd primes**. Factoring a well-formed 2048-bit modulus with the General Number Field Sieve sits well outside practical reach, yet if one factor equals $2$ or shows up inside another host's public key, factoring collapses to $O(\log^2 N)$ arithmetic. **picoCTF 2025 — Even RSA Can Be Broken** strips that assumption down to its bare essentials and opens the door to how real PKI and SSH key-fleet audits work.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
-
----
-
-## Why Prime Independence Breaks RSA
-
-RSA security rests on the difficulty of factoring $N = p \cdot q$ when $p$ and $q$ are large, distinct, randomly chosen odd primes. Two classic key-generation bugs shatter that assumption without ever needing a Number Field Sieve:
-
-1. **Degenerate or even primes:** If a buggy prime generator emits $p = 2$ (the only even prime), then $N$ itself is even, $\gcd(N, 2) = 2$, and $q = N / 2$ immediately.
-2. **Shared primes across keys:** If embedded devices or containers generate keys with low boot entropy or a deterministic PRNG, two distinct moduli $N_1 = p \cdot q_1$ and $N_2 = p \cdot q_2$ accidentally share the factor $p$. Computing $\gcd(N_1, N_2)$ reveals $p$ in microseconds—the exact technique behind the famous Heninger et al. ("Mining Your Ps and Qs") TLS/SSH audit.
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
-## Inspecting the Public Key & Modulus Parity
+## When Factoring Stops Being Hard
 
-Always start by inspecting the provided public key or service parameters directly instead of guessing bit sizes or exponents. If you have a PEM key or raw `(N, e, c)` output, verify `N mod 2`, bit length, and public exponent first:
+Textbook RSA relies on $N = p \cdot q$, Euler's totient $\varphi(N) = (p - 1)(q - 1)$, and a private exponent satisfying $e \cdot d \equiv 1 \pmod{\varphi(N)}$. The hardness assumption holds **only** when $p$ and $q$ are large, independent, randomly sampled primes. Break either condition and the modulus falls apart without touching advanced sieving algorithms:
+
+1. **Degenerate parity ($p = 2$):** Every prime greater than $2$ is odd. If a flawed prime-generation routine accidentally selects $p = 2$ (the challenge's namesake pun), then $N = 2q$ is even, $\gcd(N, 2) = 2$, and $q = N / 2$ immediately. Note also that $\varphi(N) = (2 - 1)(q - 1) = q - 1$, provided $\gcd(e, q - 1) = 1$.
+2. **Shared primes across devices ($N_1 = p \cdot q_1, N_2 = p \cdot q_2$):** When headless embedded appliances, IoT routers, or cloned VM images generate RSA keys before the kernel CSPRNG has collected enough boot entropy, two different devices can draw the same prime $p$ and a different second prime $q_i$. Computing $\gcd(N_1, N_2)$ via Euclid's algorithm yields $p$ in microseconds—the exact mechanism behind the 2012 *Mining Your Ps and Qs* (Heninger et al.) internet-wide TLS/SSH scan.
+
+---
+
+## Sanity-Checking Public Keys & Modulus Parity
+
+Before reaching for Pollard's $\rho$, ECM, or FactorDB, inspect the raw key parameters directly. Checking bit length, public exponent, and modulus parity takes a single command:
 
 ```bash
-# Inspect an RSA public key in PEM format and check modulus parity
+# Inspect an RSA public key in PEM format
 openssl rsa -pubin -in pubkey.pem -text -noout
 
-# Quick parity & bit-length check on a hex or decimal modulus
+# Check modulus bit length, parity, and small-prime divisibility
 python3 -c '
+import math
 n = int(open("modulus.txt").read().strip(), 0)
-print(f"bit_length={n.bit_length()}  even={n % 2 == 0}  lsb={n & 1}")
+print(f"bit_length={n.bit_length()}  even={n % 2 == 0}  gcd_small={math.gcd(n, 2*3*5*7*11*13)}")
 '
 ```
 
-If `even=True` (trailing hex digit in `{0,2,4,6,8,a,c,e}`), the modulus already leaks $p = 2$. When $N$ is odd, the next cheapest test—before touching Pollard's $\rho$ or ECM—is checking $\gcd$ against known moduli or small prime products.
+In hexadecimal (`openssl ... -text`), an even modulus stands out visually because its final hex character belongs to `{0, 2, 4, 6, 8, a, c, e}`. If `n % 2 == 0` or `gcd_small > 1`, factorization is already finished.
 
 ---
 
-## Factoring via Euclidean GCD & Batch Remainder Checks
+## Scaling from Pairwise GCD to Batch GCD
 
-Whether $N$ shares a factor with $2$ or with another key in a fleet, Euclidean $\gcd$ solves it in $O(\log^2 N)$ bit operations. In real security audits over thousands of keys, you compute the product tree $P = \prod N_i$ and test $\gcd(N_i, P / N_i)$ (Batch GCD); for smaller lab corpora, pairwise $\gcd$ is crystal clear and takes seconds:
+Pairwise `math.gcd(n_i, n_j)` works cleanly for a handful of keys, requiring $O(M^2)$ GCD calls across $M$ moduli. Over an enterprise fleet of 100,000 TLS certificates or SSH host keys, $M^2 / 2 \approx 5 \times 10^9$ big-integer GCDs would crawl. Defenders use Daniel J. Bernstein's **Batch GCD** algorithm instead, building a binary product tree and walking down a remainder tree in $O(M \log^2 M)$ time:
+
+```text
+Product Tree (bottom-up)               Remainder Tree (top-down)
+------------------------               -------------------------
+        P = N1*N2*N3*N4                           P mod (N1*N2*N3*N4)
+         /           \                            /                \
+     N1*N2           N3*N4               P mod (N1*N2)^2    P mod (N3*N4)^2
+     /   \           /   \                /         \        /         \
+    N1    N2        N3    N4          r1=P%N1^2   r2=P%N2^2  ...       ...
+                                         |
+                                  gcd(N1, r1 // N1) -> shared factor or 1!
+```
+
+The trick behind `r1 // N1` is clean: since `P` is divisible by `N1`, `P mod N1^2` equals `N1 * ((P / N1) mod N1)`. Dividing out `N1` leaves `(P / N1) mod N1`, whose GCD with `N1` reveals any prime factor that `N1` shares with **any** other modulus in the entire corpus.
+
+Here is a self-contained implementation covering both single-modulus recovery (when $p = 2$ or a small prime) and multi-key Batch GCD auditing:
 
 ```python
 import math
-from typing import Iterable, Optional, Tuple
+from typing import Sequence
 
 
 def recover_rsa_private_exponent(n: int, e: int, p: int) -> int:
-    """Computes private exponent d given modulus n = p * q and prime factor p."""
+    """Computes private exponent d given n = p * q and nontrivial factor p."""
     if p <= 1 or n % p != 0:
         raise ValueError("p is not a nontrivial factor of n")
     q = n // p
     phi = (p - 1) * (q - 1)
+    if math.gcd(e, phi) != 1:
+        raise ValueError("e is not invertible modulo phi(n)")
     return pow(e, -1, phi)
 
 
-def audit_moduli_for_shared_factors(moduli: Iterable[int]) -> list[Tuple[int, int, int]]:
-    """Returns (idx_a, idx_b, shared_gcd) for any pair sharing a nontrivial factor."""
-    items = list(moduli)
-    findings = []
-    for i in range(len(items)):
-        # Catch trivial even or small-prime factors immediately
-        small = math.gcd(items[i], 2 * 3 * 5 * 7 * 11 * 13)
-        if 1 < small < items[i]:
-            findings.append((i, -1, small))
-        for j in range(i + 1, len(items)):
-            g = math.gcd(items[i], items[j])
-            if 1 < g < items[i] and g < items[j]:
-                findings.append((i, j, g))
-    return findings
+def batch_gcd(moduli: Sequence[int]) -> list[int]:
+    """Returns g_i = gcd(N_i, prod_{j != i} N_j) for each modulus in O(M log^2 M)."""
+    if not moduli:
+        return []
+
+    # 1. Build product tree
+    tree: list[list[int]] = [list(moduli)]
+    while len(tree[-1]) > 1:
+        cur = tree[-1]
+        nxt = [cur[i] * cur[i + 1] for i in range(0, len(cur) - 1, 2)]
+        if len(cur) % 2 == 1:
+            nxt.append(cur[-1])
+        tree.append(nxt)
+
+    # 2. Walk down remainder tree
+    remainders = tree[-1]
+    for level in reversed(tree[:-1]):
+        next_rem = []
+        for idx, node in enumerate(level):
+            parent_rem = remainders[idx // 2]
+            next_rem.append(parent_rem % (node * node))
+        remainders = next_rem
+
+    return [math.gcd(n, r // n) for n, r in zip(moduli, remainders)]
 
 
 def decrypt_int(c: int, d: int, n: int) -> bytes:
@@ -87,30 +116,24 @@ def decrypt_int(c: int, d: int, n: int) -> bytes:
     return pt_int.to_bytes((pt_int.bit_length() + 7) // 8, "big")
 ```
 
-Once `p` is recovered (`p = 2` in an even-modulus challenge, or `p = math.gcd(n1, n2)` in a shared-prime scenario), $\varphi(N) = (p - 1)(q - 1)$ and `pow(e, -1, phi)` yields $d$ directly. Note that Python 3.8+ supports modular inverses natively via `pow(e, -1, phi)` without external packages.
+Two practical edge cases trip up quick solvers when `p = 2`: first, if `gcd(e, q - 1) != 1` (notably when `e` is even, though standard RSA uses odd `e = 65537`), `pow(e, -1, phi)` raises `ValueError` and requires taking roots modulo `q` directly; second, `batch_gcd` returns `N_i` itself (rather than `1`) if two identical moduli appear in the input list, so always deduplicate keys before running the tree to distinguish cloned keys from shared-prime collisions.
 
 ---
 
-## Auditing Keygen Entropy in Containerized Labs
+## Auditing Kernel Entropy & Modern Keygen
 
-Why do shared primes happen outside CTFs? Usually because a service initializes its PRNG before the kernel CSPRNG finishes seeding (common on headless IoT boards and cloned VM snapshots), or because someone rolls a custom `random.randint()` prime picker instead of calling the OS `getrandom(2)` syscall.
+Outside CTFs, shared-prime disasters trace back to low-entropy boot environments—containers or embedded boards generating SSH host keys before the kernel CSPRNG initializes—or custom PRNG wrappers (`random.Random` instead of `os.urandom` / `getrandom(2)`). You can verify both kernel readiness and library behavior directly on Linux:
 
 ```bash
-# Check kernel CSPRNG readiness and available entropy on Linux
+# Confirm Linux CSPRNG initialization and available entropy
 cat /proc/sys/kernel/random/entropy_avail
 journalctl -k | grep -iE "random|crng init done" | tail -n 5
 
-# Verify OpenSSL / Python cryptography pulls from OS CSPRNG rather than custom seeds
+# Trace OpenSSL keygen to verify it blocks/reads from OS getrandom(2)
 strace -e trace=getrandom openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /dev/null 2>&1 | head -n 10
 ```
 
-Seeing `getrandom(..., 0)` succeed confirms the user-space library waits for CSPRNG initialization rather than reading predictable state.
-
----
-
-## Key-Generation Hygiene & Remediation
-
-When fixing or replacing vulnerable RSA code, never implement textbook prime generation or raw `pow(m, e, n)` encryption in production. Use a vetted cryptographic library with standardized padding (`OAEP` with `SHA-256` for encryption, `PSS` for signatures) and at least 2048-bit (preferably 3072-bit) keys—or migrate to X25519/Ed25519 altogether:
+When remediating vulnerable services, never implement custom prime selection or raw `pow(m, e, n)` textbook RSA in application code. Use a vetted cryptographic library with `OAEP` (encryption) or `PSS` (signatures) and at least 3072-bit RSA keys—or migrate to X25519/Ed25519 where keys are uniform 32-byte scalars rather than prime products:
 
 ```python
 from cryptography.hazmat.primitives import hashes
@@ -120,7 +143,7 @@ private_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
 public_key = private_key.public_key()
 
 ciphertext = public_key.encrypt(
-    b"flag-or-session-secret",
+    b"session-secret",
     padding.OAEP(
         mgf=padding.MGF1(algorithm=hashes.SHA256()),
         algorithm=hashes.SHA256(),
@@ -135,17 +158,17 @@ plaintext = private_key.decrypt(
         label=None,
     ),
 )
-assert plaintext == b"flag-or-session-secret"
+assert plaintext == b"session-secret"
 ```
 
 ---
 
-## Defensive Checklist
+## Production Hardening & Fleet Auditing
 
-- **Audit existing certificates and SSH host keys** with Batch GCD after any VM cloning or firmware mass-provisioning event.
-- **Forbid custom prime selection** (`random.Random`, seeded LCGs, or unseeded OpenSSL states) in favor of OS `getrandom()`-backed primitives.
-- **Require OAEP/PSS padding** and reject moduli with `n.bit_length() < 2048` or `n % 2 == 0` at ingestion boundaries.
+- **Run Batch GCD after mass provisioning:** Whenever VMs are cloned from golden images or embedded devices are flashed in batches, collect all public TLS/SSH keys and run `batch_gcd()` to catch both identical keys and shared-prime pairs.
+- **Reject malformed moduli at ingestion:** In internal CAs, ACME endpoints, and SSH key upload APIs, explicitly reject RSA public keys with `n.bit_length() < 2048`, `n % 2 == 0`, or small prime factors via `math.gcd(n, primorial)` before signing or trusting them.
+- **Defer first-boot keygen until CSPRNG readiness:** Ensure systemd units or initramfs scripts generate host keys only after `crng init done` via `getrandom(2)`.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

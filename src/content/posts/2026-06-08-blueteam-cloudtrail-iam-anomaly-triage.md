@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ When a long-lived AWS IAM access key leaks into a public repository or build log, the cloud control plane turns into an adversary's playground within minutes. In this field walkthrough for **CyberDefenders — AWS CloudTrail & IAM Anomaly Investigation**, we'll dissect raw CloudTrail JSON records locally to reconstruct an intruder's enumeration, privilege escalation, and data-exposure timeline.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -158,4 +158,4 @@ Long-term prevention comes from eliminating static `AKIA` keys altogether:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

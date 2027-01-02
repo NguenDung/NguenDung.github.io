@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! 💙✨ Today we're dissecting **picoCTF 2023 — More SQLi**, a classic multi-stage SQLite web challenge that illustrates why fixing *only* the login query isn't enough when secondary search endpoints still concatenate user strings. Let's trace how SQLite evaluates malformed predicates, inspect `sqlite_master` metadata safely in a local lab, and build a clean parameterized Python layer that stops both auth bypass and schema enumeration cold.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -160,4 +160,4 @@ Injection payloads neutralized.
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

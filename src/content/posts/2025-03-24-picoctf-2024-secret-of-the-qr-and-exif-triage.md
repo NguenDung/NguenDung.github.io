@@ -14,45 +14,53 @@ comments: true
 readingTime: 5
 ---
 
-Yahallo, investigators! **SuiiKawaii** here! ✨ Visual pixels rarely tell the whole story when you open an image in a forensic triage queue. Between embedded barcodes, EXIF comment tags, PNG text chunks, and trailing payloads appended past end-of-file markers, **picoCTF 2024 — QR Codes, ZBar & Image Metadata Forensics** is a great excuse to build a fast, repeatable CLI + Python triage workflow.
+Opening an evidence image in a desktop viewer only shows you what the renderer pulls out of the pixel stream (`IDAT` in PNG, DCT scan data in JPEG). Everything else—EXIF IFD tags, XMP XML blocks, compressed text chunks, inverted barcode modules, and bytes stitched onto the end of the file—stays invisible until you inspect the container directly. **picoCTF 2024 — QR Codes, ZBar & Image Metadata Forensics** sits right at that intersection, making it a great excuse to assemble a fast, deterministic image triage pipeline.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
-
----
-
-## Why Images Hide More Than Pixels
-
-When an image arrives from an incident response capture or a CTF forensics prompt, treating it as "just a picture" misses three distinct storage layers inside standard raster formats:
-
-- **Visual Layer (Stego / Barcodes):** QR codes, Data Matrix symbols, or low-contrast overlays hidden in the RGB channels or alpha plane.
-- **Metadata & Ancillary Chunks:** EXIF fields (`ImageDescription`, `UserComment`, `Artist`), XMP XML blocks, and PNG `tEXt` / `zTXt` / `iTXt` chunks that image viewers ignore when rendering.
-- **Appended Overlay Data:** Arbitrary files (`ZIP`, `tar`, plaintext, or polyglots) concatenated right after a PNG `IEND` chunk or a JPEG `FF D9` End-of-Image marker.
-
-Because every parser treats these layers differently, good triage starts on a **read-only copy** with deterministic hashing so you never corrupt timestamps or bytes mid-investigation.
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
-## First-Pass CLI Triage Pipeline
+## Inside a Raster Container: Pixels, Metadata, and Overlays
 
-Before reaching for heavy GUI suites, a five-command shell pass surfaces magic-byte mismatches, metadata tags, QR payloads, and structural anomalies in under two seconds:
+Image formats are structured containers, not flat bitmaps. When you triage an unfamiliar PNG or JPEG from an incident queue or CTF prompt, data can live in three independent planes:
+
+- **Pixel & Alpha Channels:** Visible QR codes, Data Matrix symbols, or low-contrast strings tucked into an unused alpha plane or a single RGB bit-plane.
+- **Ancillary Chunks & Metadata IFDs:** EXIF tags (`ImageDescription`, `UserComment`, `XPComment`), Adobe XMP XML packets, and PNG `tEXt` / `zTXt` / `iTXt` chunks that decoders skip during rendering.
+- **Post-EOF Overlay Bytes:** Arbitrary data—plain text, `ZIP` archives, or polyglot scripts—appended immediately after a PNG `IEND` chunk or a JPEG `FF D9` End-of-Image marker.
+
+```text
+PNG Byte Stream Layout
+┌──────────────────┬────────────┬──────────────────┬────────────┬──────────────┬─────────────────┐
+│ 89 50 4E 47 ...  │ IHDR (13B) │ tEXt / zTXt      │ IDAT * N   │ IEND (0B)    │ Appended Bytes  │
+│ Magic Signature  │ Dimensions │ Metadata Chunks  │ Zlib Pixels│ + 4B CRC32   │ (Ignored by UI) │
+└──────────────────┴────────────┴──────────────────┴────────────┴──────────────┴─────────────────┘
+```
+
+Because image editors often re-encode or strip chunks on save, always copy the raw artifact and record its SHA-256 digest before touching anything.
+
+---
+
+## Deterministic CLI Triage in Five Commands
+
+Before reaching for GUI steganalysis tools, a short shell pass exposes magic-byte mismatches, hidden EXIF/XMP fields, malformed PNG chunks, and standard barcodes:
 
 ```bash
-# 1. Preserve integrity and work on an immutable copy
+# 1. Work strictly on a copied artifact with verified hashes
 cp evidence.png work_evidence.png
 sha256sum evidence.png work_evidence.png
 
-# 2. Verify true file type vs extension, then dump all metadata
+# 2. Check true magic bytes and dump all duplicate/unknown metadata tags
 file work_evidence.png
 exiftool -a -u -g1 work_evidence.png
 
-# 3. Validate PNG chunk sequence and detect trailing bytes after IEND
+# 3. Validate PNG chunk framing, CRCs, and trailing post-IEND data
 pngcheck -v work_evidence.png
 
-# 4. Attempt direct barcode/QR extraction
+# 4. Run direct barcode/QR extraction
 zbarimg --quiet --raw work_evidence.png
 ```
 
-Here is what an informative triage output looks like when a file hides both a custom PNG text chunk and extra trailing data past `IEND`:
+Watch the `exiftool` flags closely: `-a` keeps duplicate tags instead of hiding repeated entries, `-u` prints unknown/custom tag IDs, and `-g1` groups output by metadata family (`EXIF`, `PNG`, `XMP`) so you know which parser produced each line. Meanwhile, `pngcheck -v` reveals structural anomalies at a glance:
 
 ```text
 $ pngcheck -v work_evidence.png
@@ -65,37 +73,40 @@ File: work_evidence.png (18492 bytes)
 additional data after IEND chunk (256 bytes)
 ```
 
-That single line—`additional data after IEND chunk`—tells you immediately that `IEND` ended at `0x4735 + 12 = 0x4741`, leaving 256 unrendered bytes waiting at the tail of the file. Running `exiftool -a -u -g1` with `-a` (duplicate tags) and `-u` (unknown tags) simultaneously guarantees hidden comments aren't silently collapsed.
+Every PNG chunk consists of `4-byte length + 4-byte type + payload + 4-byte CRC32`, totaling `12 + length` bytes. So `IEND` at `0x04735` with `length 0` ends at `0x04735 + 12 = 0x04741`. You can slice out those 256 trailing bytes cleanly without running blind `strings` noise:
+
+```bash
+dd if=work_evidence.png bs=1 skip=$((0x04741)) status=none | xxd | head -n 16
+```
 
 ---
 
-## Handling Tricky QR Codes with Pillow & PyZBar
+## Why ZBar Misses Valid QR Codes (and How to Fix It)
 
-In real captures and CTF puzzles alike, `zbarimg` occasionally returns nothing on a valid QR code because of four common quirks:
+Even when a QR code sits in plain sight, `zbarimg` frequently returns empty output due to four strict assumptions in QR decoding (ISO/IEC 18004):
 
-1. **Inverted polarity:** Light modules on a dark background instead of dark-on-light.
-2. **Missing quiet zone:** The QR code touches the image border with zero white margin around it.
-3. **Tiny module size:** Each QR module is only `1px` wide, causing anti-aliasing failures unless upscaled with nearest-neighbor interpolation.
-4. **Alpha transparency:** Transparent backgrounds render as black when flattened naively.
+1. **Inverted polarity:** Light modules on a dark background fail standard dark-on-light finder-pattern scanning.
+2. **Missing quiet zone:** QR scanners expect at least a 4-module white border around all four sides; cropping tight to the finder squares breaks module alignment.
+3. **Sub-pixel blur:** Tiny 1px-per-module PNGs or screenshots resized with bilinear/bicubic filtering blur black/white transitions, corrupting timing patterns and Reed-Solomon error correction.
+4. **Transparent alpha channels:** Flattening an RGBA QR code onto a default black buffer hides dark modules completely.
 
-Instead of guessing manually in an image editor, normalize the image programmatically and test both polarities:
+Normalizing those four variables in Python with `Pillow` and `pyzbar` resolves almost every stubborn QR image deterministically:
 
 ```python
-from pathlib import Path
 from PIL import Image, ImageOps
 from pyzbar.pyzbar import decode
 
 def robust_qr_decode(image_path: str) -> list[str]:
     img = Image.open(image_path)
 
-    # Composite transparent PNGs onto a solid white background first
+    # Composite transparent PNGs onto solid white before grayscale conversion
     if img.mode in ("RGBA", "LA") or ("transparency" in img.info):
         base = Image.new("RGBA", img.size, (255, 255, 255, 255))
         img = Image.alpha_composite(base, img.convert("RGBA")).convert("L")
     else:
         img = img.convert("L")
 
-    # Add a 20px white quiet zone and upscale crisply with NEAREST
+    # Add a 20px white quiet zone and upscale crisply using NEAREST
     padded = ImageOps.expand(img, border=20, fill=255)
     upscaled = padded.resize(
         (padded.width * 3, padded.height * 3),
@@ -113,13 +124,13 @@ if __name__ == "__main__":
         print(item)
 ```
 
-Using `Image.Resampling.NEAREST` is essential here: bicubic or bilinear resizing blurs module corners and can break Reed-Solomon error correction on dense Version 10+ QR codes.
+If a QR image is rotated by an odd angle or warped by perspective, `pyzbar` may still struggle; in that case, `cv2.QRCodeDetector().detectAndDecode()` handles perspective rectification across tilted finder patterns.
 
 ---
 
-## Parsing PNG Chunks & Inspecting Trailing Bytes
+## Programmatic PNG Chunk & CRC Verification
 
-When `pngcheck` flags custom `tEXt` / `zTXt` chunks or trailing bytes after `IEND`, inspecting the raw PNG chunk framing in Python takes twenty lines and avoids blind `strings` noise:
+When `pngcheck` flags custom text chunks or trailing overlays, walking the PNG chunk stream in Python lets you verify every chunk's CRC32 and decompress `zTXt` payloads cleanly:
 
 ```python
 import struct
@@ -128,21 +139,27 @@ import zlib
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 def inspect_png_chunks(path: str) -> None:
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     assert data.startswith(PNG_SIG), "Not a valid PNG signature"
 
     pos = len(PNG_SIG)
-    while pos + 8 <= len(data):
+    while pos + 12 <= len(data):
         length, chunk_type = struct.unpack(">I4s", data[pos : pos + 8])
         payload = data[pos + 8 : pos + 8 + length]
-        pos += 12 + length  # 4 len + 4 type + payload + 4 CRC
+        expected_crc = struct.unpack(">I", data[pos + 8 + length : pos + 12 + length])[0]
+        actual_crc = zlib.crc32(chunk_type + payload) & 0xFFFFFFFF
+        pos += 12 + length
+
+        if expected_crc != actual_crc:
+            print(f"[WARN] CRC mismatch in {chunk_type!r}: got {actual_crc:#x}, expected {expected_crc:#x}")
 
         if chunk_type == b"tEXt":
             print(f"[tEXt] {payload.decode('latin-1', errors='replace')}")
         elif chunk_type == b"zTXt":
             key, rest = payload.split(b"\x00", 1)
             text = zlib.decompress(rest[1:]).decode("latin-1", errors="replace")
-            print(f"[zTXt] {key.decode()}: {text}")
+            print(f"[zTXt] {key.decode('latin-1')}: {text}")
         elif chunk_type == b"IEND":
             trailing = data[pos:]
             print(f"[IEND] Trailing bytes: {len(trailing)}")
@@ -156,13 +173,13 @@ if __name__ == "__main__":
 
 ---
 
-## Hardening Image Upload Pipelines
+## Securing Production Image Upload Pipelines
 
-Every trick that makes image forensics fun in a CTF creates privacy and security risk in production web services:
+Every container quirk used in image forensics translates directly into privacy leaks or parser bugs in production upload endpoints:
 
-- **Strip metadata on ingest:** User-uploaded photos frequently carry GPS coordinates, device serials, and author names inside EXIF/XMP blocks. Re-encoding uploads cleanly with `Pillow` or `libvips` removes hidden chunks and trailing polyglot payloads automatically.
-- **Guard against decompression bombs:** Set `Image.MAX_IMAGE_PIXELS` strictly before calling `Image.open()` so crafted `IHDR` dimensions cannot exhaust worker RAM.
-- **Never trust file extensions:** Validate magic headers and decode-reencode to a safe raster format served from a separate, sandboxed media origin.
+- **Sanitize and re-encode on ingest:** Users regularly upload photos containing GPS coordinates, camera serial numbers, and author strings in EXIF/XMP blocks. Decoding and re-encoding uploads through `libvips` or `Pillow` (without forwarding `exif` or `pnginfo`) strips ancillary chunks and drops post-EOF polyglot overlays automatically.
+- **Cap pixel dimensions against decompression bombs:** A crafted 50 KB PNG claiming `65535 x 65535` pixels in `IHDR` expands to gigabytes of uncompressed zeroes in worker RAM. Enforce `Image.MAX_IMAGE_PIXELS` strictly before calling `Image.open()`.
+- **Isolate media origins:** Validate magic bytes rather than filenames, serve user-supplied media from a separate cookie-less domain, and send `X-Content-Type-Options: nosniff` alongside `Content-Security-Policy: sandbox` so polyglot payloads cannot execute scripts in a browser.
 
 ---
 
@@ -170,4 +187,4 @@ Every trick that makes image forensics fun in a CTF creates privacy and security
 
 Keep your hashes verified and your pixels clean — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/ringo.gif)

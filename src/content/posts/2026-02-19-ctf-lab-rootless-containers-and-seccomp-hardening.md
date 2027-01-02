@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In this **CTF Field Lab**, we're walking through how to lock down Linux container runtimes using **rootless execution, dropped capabilities, immutable filesystems, and custom seccomp-BPF profiles** so an RCE inside a service stays trapped inside a tiny sandbox.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -146,4 +146,4 @@ unshare: unshare failed: Operation not permitted
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wink.gif)

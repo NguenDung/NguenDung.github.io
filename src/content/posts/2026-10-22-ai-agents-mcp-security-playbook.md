@@ -13,7 +13,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ By 2026, the **Model Context Protocol (MCP)** has become the standard USB-C port connecting coding agents and SOC copilots directly to local shells, Git repositories, and cloud APIs. Giving an LLM hands supercharges productivity, yet one poisoned tool description or overly broad OAuth token can silently turn your assistant into an attacker's remote control. This playbook covers MCP trust boundaries, common attack paths, and concrete server/client hardening controls.
 
-![Suisei AI Security](/assets/images/ai/ai.gif)
+![Suisei AI Security](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -151,4 +151,4 @@ On the client side, hash every approved tool's `(name, description, inputSchema)
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/leviathan/sui.gif)

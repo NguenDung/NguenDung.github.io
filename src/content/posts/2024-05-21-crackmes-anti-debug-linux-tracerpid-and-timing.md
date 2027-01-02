@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, researchers! **SuiiKawaii** here! 💙☄️ Ever load a Linux crackme into `gdb`, hit `run`, and watch it immediately print `"Debugger detected!"` or quietly take a bogus branch that fails every key check? That is anti-debugging in action. Today we are cataloging the three most common Linux user-space checks—`ptrace`, `TracerPid`, and `RDTSC` timing deltas—and showing how to diagnose and neutralize them cleanly in your lab.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -163,4 +163,4 @@ When auditing software protections or reviewing product binaries for tamper resi
 
 Don't let `EPERM` ruin your trace — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

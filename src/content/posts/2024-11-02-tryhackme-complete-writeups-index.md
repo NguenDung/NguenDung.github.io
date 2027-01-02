@@ -1,6 +1,6 @@
 ---
 title: "TryHackMe — Complete Write-ups Index"
-description: "Complete master index of all 66 TryHackMe walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+description: "Complete master index of all 30 TryHackMe write-ups — organized with difficulty badges, categories, and direct links."
 pubDate: "2026-12-24"
 slug: "tryhackme-complete-writeups-index"
 category: "Linux"
@@ -11,21 +11,22 @@ difficulty: "Beginner"
 tags: ["tryhackme", "blue-team", "web", "linux", "priv-esc", "forensics", "networking"]
 officialUrl: "https://tryhackme.com/p/LiliaKawaii"
 comments: true
-readingTime: 4
+readingTime: 3
 ---
 
-Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **tryhackme** (tryhackme). Every entry below is a curated deep-dive walkthrough covering root-cause mechanics, hands-on verification commands, and production hardening notes.
+Welcome to the master index for **TryHackMe** — Guided hands-on rooms covering Linux fundamentals, networking, web auditing, privilege escalation, and classic TryHackMe CTFs.
 
-![Suisei Index](/assets/images/picoctf/suisei-2.gif)
+![Suisei Index](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
 ## Track Overview
 
-- **Platform:** tryhackme
+- **Platform / Track:** TryHackMe ([Browse interactive track view →](/series/tryhackme/))
 - **Total Deep Write-ups:** **30**
-- **Primary Focus:** Linux · Beginner
-- **Official Portal:** [https://nguendung.github.io](https://nguendung.github.io)
+- **Difficulty Spread:** 21 Beginner · 8 Intermediate · 1 Advanced
+- **Domains Covered:** Web (11), Linux (10), Forensics (8), Crypto (1)
+- **Official Portal:** [https://tryhackme.com/p/LiliaKawaii](https://tryhackme.com/p/LiliaKawaii)
 
 ---
 
@@ -68,10 +69,14 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **tryhac
 
 ## Suggested Study Flow
 
-1. Work through the **Beginner** labs in order to lock in command-line, protocol, and debugging muscle memory.
-2. Tick **✓ Mark Solved** at the top of each post — your progress automatically updates the **Skill Radar** and **Shareable Profile Card** on [/stats/](/stats/) and syncs via Cloudflare D1.
-3. Cross-reference related defensive guides in [/playbooks/](/playbooks/) and test encodings/JWTs live inside the **🧰 CTF Toolbox (`Alt+T`)**.
+1. Start with the **Beginner** write-ups to lock in protocol, CLI, and triage habits before tackling **Intermediate** and **Advanced** challenges.
+2. Click **✓ Mark Solved** (or open **📖 Focus** mode for distraction-free reading) at the top of any article — your progress updates the live **Skill Radar** and **Profile Card** on [/stats/](/stats/) and syncs across devices via Cloudflare D1.
+3. Pair these walkthroughs with the deep defensive architecture guides in [/playbooks/](/playbooks/), or hit `Ctrl + K` anytime to jump straight to any challenge, tag, or track.
+
+---
+
+## Thanks for reading!
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

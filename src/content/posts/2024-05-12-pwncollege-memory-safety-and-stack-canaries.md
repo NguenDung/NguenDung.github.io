@@ -15,7 +15,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! ✨ Once you start working through **pwn.college** memory corruption modules, C stops looking like abstract high-level syntax and starts looking like raw bytes laid out on a stack. Today we'll map x86-64 stack frame geometry, pinpoint why unbounded copies and off-by-one bugs corrupt control metadata, and examine how compiler stack canaries and sanitizers catch those mistakes.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ## Stack Frame Geometry on x86-64
 
@@ -132,4 +132,4 @@ gcc -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o app_asan app.
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/leviathan/sui.gif)

@@ -149,4 +149,4 @@ Use Base64 as a serialization wrapper only—for actual confidentiality, pair it
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)

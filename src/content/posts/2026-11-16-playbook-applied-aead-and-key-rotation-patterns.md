@@ -13,7 +13,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In this engineering playbook we walk through **Applied Cryptography for Backend Engineers: AEAD, Envelope Encryption & KMS**, focusing on **authenticated encryption (AEAD), envelope key hierarchies, context binding via AAD, and zero-downtime key rotation**.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -179,4 +179,4 @@ groups:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

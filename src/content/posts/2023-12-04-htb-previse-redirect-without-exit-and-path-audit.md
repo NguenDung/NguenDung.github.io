@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi~! **SuiiKawaii** here! 💙✨ **HTB — Previse** demonstrates two deceptively tiny mistakes that cause massive security failures: forgetting to call `exit;` after a PHP `header("Location: ...")` redirect, and invoking unqualified command names inside a `sudo`-permitted shell script. Let's inspect both bugs and verify the fixes cleanly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -130,4 +130,4 @@ sudo grep -E 'env_reset|secure_path' /etc/sudoers /etc/sudoers.d/* 2>/dev/null
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

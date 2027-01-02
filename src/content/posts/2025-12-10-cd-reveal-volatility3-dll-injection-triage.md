@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Memory forensics is where fileless loaders and sideloaded DLLs run out of places to hide. Today we're tackling **CyberDefenders — Reveal**, walking through how **Volatility 3** correlates running processes, active network sockets, PEB module lists, and unbacked executable memory regions to pinpoint a suspicious DLL load in RAM.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -123,4 +123,4 @@ rule Suspicious_WebDAV_DLL_InMemory_Indicators {
 
 Happy RAM hunting — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

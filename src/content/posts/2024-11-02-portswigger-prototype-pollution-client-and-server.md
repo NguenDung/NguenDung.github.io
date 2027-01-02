@@ -158,4 +158,4 @@ test("blocks __proto__ and constructor.prototype pollution", () => {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

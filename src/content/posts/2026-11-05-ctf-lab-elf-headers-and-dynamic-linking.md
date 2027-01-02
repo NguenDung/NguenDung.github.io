@@ -15,7 +15,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Almost every Linux reverse-engineering or binary-exploitation challenge starts with an **ELF (Executable and Linkable Format)** file. Knowing how the kernel maps segments, why `.symtab` disappears in stripped binaries while `.dynsym` survives, and how lazy binding hops through `.plt` and `.got.plt` makes Ghidra decompilations and GDB crashes click instantly.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -112,4 +112,4 @@ gcc -O2 -fPIE -pie -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! Browsers are terrible tools for first-pass web reconnaissance: they silently follow `302` redirects, cache `301` routes, collapse `../` path segments before sending bytes on the wire, and hide raw headers behind DevTools tabs. **`curl`** shows you the exact HTTP conversation bit-for-bit straight from your terminal.
 
-![Suisei Intro](/assets/wink.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -124,4 +124,4 @@ Watch specifically for dangerous combinations during reviews:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/krypton/sui.gif)

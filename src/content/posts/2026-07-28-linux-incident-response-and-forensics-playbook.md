@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ When a Linux server alerts on suspicious outbound beacons or unexpected privilege escalation, the first 15 minutes decide whether you recover full root-cause evidence or accidentally destroy it. This field playbook walks through **Linux live forensics and incident response** in strict order of volatility—preserving evidence first, hunting persistence systematically, and rebuilding cleanly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -122,4 +122,4 @@ level: high
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/re/sui.gif)

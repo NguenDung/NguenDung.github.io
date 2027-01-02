@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, Hoshiyomis — **SuiiKawaii** here! ☄️✨ In this Root-Me Cracking note, we are examining **.NET Assembly Inspection & Metadata Review**. Managed PE binaries built with C# or VB.NET look like ordinary Windows executables on disk, yet inside they carry rich Common Intermediate Language (`MSIL`) bytecode and symbol tables that make static reverse engineering dramatically cleaner than raw x86 disassembly.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -126,4 +126,4 @@ Key engineering takeaways for production .NET applications:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

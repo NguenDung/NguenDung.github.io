@@ -16,7 +16,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Installing SageMath natively on a rolling Linux setup or macOS host often turns into a dependency maze of conflicting Python wheels, PARI/GP headers, and Cython builds. Running Sage inside a pinned Docker container gives you a clean, reproducible workbench for Coppersmith root-finding, LLL lattice reduction, and elliptic curve algebra in seconds.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -129,4 +129,4 @@ print("Matches:", discrete_log(Q, P, ord=P.order(), operation="+") == 71823)
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

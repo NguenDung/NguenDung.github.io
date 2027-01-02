@@ -13,7 +13,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 👋✨ Even if a cryptographically relevant quantum computer is years away, adversaries can already record encrypted TLS sessions today and decrypt them later. Today we are unpacking **hybrid post-quantum TLS 1.3 with `X25519MLKEM768` (NIST FIPS 203)** — how the key exchange works on the wire, why packet MTU bugs trip up migrations, and how to test your edge proxies cleanly.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -111,4 +111,4 @@ Don't forget **SSH and long-term data at rest** too: OpenSSH 10.0+ defaults to h
 
 Stay ahead of the quantum clock and keep your handshakes agile — **Otsumachi!!** 💙☄️✨
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/binary/sui.gif)

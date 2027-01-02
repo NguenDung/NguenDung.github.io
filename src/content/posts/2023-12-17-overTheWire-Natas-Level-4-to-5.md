@@ -151,4 +151,4 @@ Never store authorization state (`loggedin=1`, `role=admin`, `tier=pro`) in a pl
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wah.gif)

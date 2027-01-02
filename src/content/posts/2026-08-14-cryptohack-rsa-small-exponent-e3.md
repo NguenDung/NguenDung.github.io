@@ -17,7 +17,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! One of the fastest sanity checks in any RSA CTF challenge is inspecting the public exponent $e$. When an implementation picks $e = 3$ for speed and encrypts a short message without randomized padding, the modulus $N$ can stop protecting the message altogether!
 
-![Suisei](/assets/images/picoctf/suisei-1.gif)
+![Suisei](/assets/images/manpage/suipad.gif)
 
 ## Challenge Setup & The Wraparound Condition
 

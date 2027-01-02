@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** dessu! ✨ Today we are diving into one of the sneakiest client-side pitfalls in the PortSwigger curriculum: **DOM Clobbering**. Even when an application strips `<script>` tags and inline event handlers, letting user-supplied HTML keep arbitrary `id` or `name` attributes can silently hijack JavaScript globals and `document` properties.
 
-![Suisei Book](/assets/images/advice/book.gif)
+![Suisei Book](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -156,4 +156,4 @@ DOM clobbering regression test passed: <a id="user-content-defaultAvatar"></a>
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

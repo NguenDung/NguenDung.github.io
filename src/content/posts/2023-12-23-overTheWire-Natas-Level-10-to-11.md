@@ -198,4 +198,4 @@ More broadly, **confidentiality is not integrity**. Even when data is encrypted,
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

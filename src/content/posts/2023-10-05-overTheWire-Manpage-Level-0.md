@@ -190,4 +190,4 @@ Four layers of defense-in-depth eliminate this entire bug class on contemporary 
 
 See you in the next level — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wah.gif)

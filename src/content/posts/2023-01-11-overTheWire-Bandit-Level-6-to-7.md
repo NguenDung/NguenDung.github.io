@@ -134,4 +134,4 @@ morbNTDkSW6jIlUc0ymOdMaLnOlFVAaj
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/suisei/chibi.gif)

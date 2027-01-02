@@ -204,5 +204,5 @@ You can confirm the parser differential between `maze4` and standard Linux ELF t
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/suisei/chibi.gif)
 

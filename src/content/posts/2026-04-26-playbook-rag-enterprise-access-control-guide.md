@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Retrieval-Augmented Generation (RAG) turns static corporate document stores into conversational assistants—and accidentally turns every permission flaw into an instant cross-tenant data leak. This playbook covers the three pillars of enterprise RAG defense: **pre-filtered document ACLs**, **deterministic PII scrubbing**, and **server-verified citation integrity**.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -154,4 +154,4 @@ In CI/CD, maintain a **canary document** tagged with an executive-only ACL (`gro
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

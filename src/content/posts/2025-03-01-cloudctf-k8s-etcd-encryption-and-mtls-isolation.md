@@ -11,50 +11,67 @@ tags: ["cloudctf", "kubernetes", "cloud-security", "crypto"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
-Yahallo~ **SuiiKawaii** here! 💙☄️ In Kubernetes, RBAC only guards the front door (`kube-apiserver`). Everything behind that door — Secrets, ServiceAccount tokens, ConfigMaps, and ClusterRoleBindings — lives inside **etcd**. If port `2379` is reachable without strict mTLS or if secrets sit in plaintext inside BoltDB (`member/snap/db`), cluster isolation collapses immediately. Let's harden etcd transport and storage encryption properly.
+Kubernetes RBAC, Admission Controllers, and API audit logs all share one blind spot: they only govern requests passing through `kube-apiserver` on port `6443`. Every `Secret`, `ConfigMap`, `ServiceAccount` token, and `ClusterRoleBinding` actually lives behind the API server inside **etcd**'s BoltDB file (`member/snap/db`). Reach port `2379` directly—or pull an unencrypted volume snapshot—and every cluster-wide RBAC guardrail vanishes.
 
-![Suisei Intro](/assets/images/advice/book.gif)
-
----
-
-## Threat Model: Why etcd Owns the Cluster
-
-`etcd` is the single source of truth for the Kubernetes control plane. Any principal capable of reading `/registry/secrets/` directly from etcd (over TCP `2379` or from an unencrypted snapshot/disk backup) bypasses Kubernetes RBAC, Admission Controllers, and API audit logs entirely.
-
-Two distinct attack surfaces appear repeatedly in self-managed clusters and Cloud CTF labs:
-
-1. **Unauthenticated or overly broad client/peer TLS:** Binding `--listen-client-urls` to `0.0.0.0:2379`, leaving `--client-cert-auth=false`, or sharing the general Kubernetes CA (`--trusted-ca-file=/etc/kubernetes/pki/ca.crt`) instead of a dedicated etcd CA allows compromised worker nodes or client certificates to query etcd directly.
-2. **Base64-only Secrets at rest:** By default, Kubernetes stores `Secret` objects base64-encoded inside etcd's `db` file — trivial encoding, not encryption. Anyone with read access to backups or control-plane snapshots can extract every database password and TLS private key in seconds.
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
-## Diagnosing Exposed Client Ports and Plaintext Secrets
+## Inside BoltDB: Why Kubernetes Secrets Default to Plaintext
 
-On a control-plane node in an authorized lab, check the listening sockets and inspect the static pod flags in `/etc/kubernetes/manifests/etcd.yaml`:
+`etcd` stores cluster state using `bbolt`, an MVCC B+tree key-value engine backed by memory-mapped pages on disk. By default, when `kube-apiserver` writes a `Secret` to `/registry/secrets/<namespace>/<name>`, it serializes the object into Kubernetes' binary protobuf format (`k8s\x00...`) with the raw secret bytes stored unencrypted inside the value payload. Base64 encoding happens purely in the YAML/JSON API representation; at the storage layer, database passwords, private keys, and signed bootstrap tokens sit in readable memory and disk pages.
+
+Two independent boundaries protect that store in a self-managed cluster:
+
+```text
+  [ Worker / External ] --X (blocked by firewall + dedicated etcd CA)
+                               |
+  [ kube-apiserver ] ----(mTLS :2379)----> [ etcd member 1 ] <---(Peer mTLS :2380)---> [ etcd member 2 ]
+         |                                         |
+         | (gRPC over Unix socket)                 v
+         v                                 [ member/snap/db ]
+  [ KMS v2 Plugin ] <---> [ Cloud KMS / HSM ]   (k8s:enc:kms:v2:...)
+```
+
+If either boundary fails—port `2379` accepts clients signed by the wrong CA, or objects lack envelope encryption—a single compromised host or snapshot exposes the entire cluster.
+
+---
+
+## Auditing Exposed Sockets, Shared CAs, and Unencrypted Keys
+
+On a control-plane node in an authorized lab, check which interfaces `etcd` binds to, inspect the active PKI trust chain, and verify what the raw key value actually looks like in storage:
 
 ```bash
-# 1. Check which interface etcd binds to on ports 2379 (client) and 2380 (peer)
+# 1. Inspect bound interfaces on client (2379) and peer (2380) ports
 ss -tulpn | grep -E '2379|2380'
 
-# 2. Verify whether plaintext secrets are readable in etcd storage
+# 2. Verify etcd uses its own dedicated CA rather than the general kube client CA
+openssl x509 -in /etc/kubernetes/pki/etcd/server.crt -noout -subject -issuer
+openssl x509 -in /etc/kubernetes/pki/etcd/ca.crt -noout -subject -fingerprint -sha256
+openssl x509 -in /etc/kubernetes/pki/ca.crt -noout -subject -fingerprint -sha256
+
+# 3. Check raw stored bytes for a Secret in etcd (bypassing kube-apiserver)
 ETCDCTL_API=3 etcdctl \
   --endpoints=https://127.0.0.1:2379 \
   --cacert=/etc/kubernetes/pki/etcd/ca.crt \
   --cert=/etc/kubernetes/pki/etcd/server.crt \
   --key=/etc/kubernetes/pki/etcd/server.key \
-  get /registry/secrets/default/app-db-secret | strings | head -n 8
+  get /registry/secrets/default/app-db-secret --print-value-only | head -c 160 | strings
 ```
 
-If the `get` output prints `k8s` followed by readable field names (`Opaque`, `password`, or raw connection strings), **encryption at rest is not active** on `/registry/secrets`.
+Two common Cloud CTF misconfigurations show up immediately here:
+
+- **Shared CA trust:** If `--trusted-ca-file` points to `/etc/kubernetes/pki/ca.crt` instead of `/etc/kubernetes/pki/etcd/ca.crt`, any certificate signed by the cluster CA (and when `--client-cert-auth=true` checks validity without strict CN/OU filtering, potentially even node or user client certs) can authenticate to etcd.
+- **Plaintext protobuf prefix:** If the `etcdctl get` output begins with `k8s` followed by readable field names like `Opaque` or raw database strings instead of `k8s:enc:`, secrets are sitting unencrypted in BoltDB.
 
 ---
 
-## Enforcing Strict Client & Peer mTLS on Ports 2379/2380
+## Locking Down Client (`2379`) and Peer (`2380`) mTLS
 
-Hardening etcd transport requires both cryptographic authentication and host-level network isolation:
+Hardening `etcd` transport requires strict mutual TLS on both client and Raft peer channels, combined with host-level packet filtering so worker nodes never even complete a TCP handshake to `2379`:
 
 ```yaml
 # Excerpt from /etc/kubernetes/manifests/etcd.yaml
@@ -81,28 +98,40 @@ spec:
         - --cipher-suites=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
 ```
 
-Equally important: restrict TCP `2379` at the host firewall / security group so **only** the `kube-apiserver` nodes (and `127.0.0.1` for local health checks) can initiate connections, and restrict `2380` exclusively to peer etcd members:
+Notice `--auto-tls=false` and `--peer-auto-tls=false`. Leaving either enabled lets etcd generate self-signed certificates when certs are missing, bypassing CA verification. Also avoid binding `--listen-client-urls` to `0.0.0.0:2379`; bind explicitly to loopback and the private control-plane IP, then enforce host firewall / security group rules allowing `2379` exclusively from `kube-apiserver` nodes and `2380` exclusively between etcd peers:
 
 ```bash
-# Example nftables/iptables host rule isolating etcd client port 2379
+# Isolate etcd client port 2379 to loopback and API server nodes only
 iptables -A INPUT -p tcp --dport 2379 -s 127.0.0.1 -j ACCEPT
 iptables -A INPUT -p tcp --dport 2379 -s 10.20.0.10/32 -j ACCEPT  # apiserver-01
 iptables -A INPUT -p tcp --dport 2379 -s 10.20.0.11/32 -j ACCEPT  # apiserver-02
 iptables -A INPUT -p tcp --dport 2379 -j DROP
+
+# Isolate Raft peer port 2380 strictly to peer etcd members
+iptables -A INPUT -p tcp --dport 2380 -s 10.20.0.10/32 -j ACCEPT
+iptables -A INPUT -p tcp --dport 2380 -s 10.20.0.11/32 -j ACCEPT
+iptables -A INPUT -p tcp --dport 2380 -j DROP
 ```
 
-Never enable `--auto-tls=true` in production; self-signed ephemeral certificates bypass CA validation. And keep the etcd CA (`/etc/kubernetes/pki/etcd/ca.crt`) strictly separate from the Kubernetes client CA so compromised kubelet or user certs cannot authenticate to etcd.
+And check file permissions on `/var/lib/etcd` (`chmod 700`) and `/etc/kubernetes/pki/etcd/*.key` (`chmod 600`) so unprivileged local accounts or read-only host mounts cannot copy the raw database or private keys.
 
 ---
 
-## Configuring KMS v2 Envelope Encryption
+## KMS v2 Envelope Encryption Mechanics
 
-In older clusters, teams used `aescbc` inside `EncryptionConfiguration`, which stores the raw symmetric key in plaintext on disk next to the API server manifest. Kubernetes **KMS v2** (`apiVersion: v2`, stable since Kubernetes 1.29) solves this using envelope encryption:
+Earlier Kubernetes clusters relied on `aescbc` inside `EncryptionConfiguration`. While simple, `aescbc` stores the raw 256-bit symmetric key in plaintext right inside `/etc/kubernetes/enc/encryption-config.yaml` on the control-plane filesystem—meaning an attacker who steals a node disk snapshot gets both the ciphertext and the decryption key together.
 
-- `kube-apiserver` generates a unique local **Data Encryption Key (DEK)** per secret using AES-GCM (or AES-CBC) and caches DEKs securely in memory.
-- The external KMS plugin communicates over a local Unix domain socket (`unix:///var/run/kmsplugin/socket.sock`) to wrap the DEK using a cloud KMS or HSM **Key Encryption Key (KEK)** that never touches the node's filesystem.
+Kubernetes **KMS v2** (`apiVersion: v2`, stable since Kubernetes v1.29) solves both key custody and the performance bottlenecks of KMS v1 using **envelope encryption** with local Data Encryption Key (DEK) generation:
 
-Configure `/etc/kubernetes/enc/encryption-config.yaml` and pass `--encryption-provider-config=/etc/kubernetes/enc/encryption-config.yaml` to `kube-apiserver`:
+1. On startup (and periodically when `KeyID` changes in the KMS plugin `Status` response), `kube-apiserver` generates a fresh random 256-bit **DEK** in memory.
+2. `kube-apiserver` sends that DEK over a local Unix domain socket (`unix:///var/run/kmsplugin/socket.sock`) to the KMS v2 gRPC plugin, which calls Cloud KMS or an HSM to wrap the DEK with a remote **Key Encryption Key (KEK)** that never touches the node disk.
+3. For individual `Secret` writes, `kube-apiserver` encrypts the serialized object locally using **AES-GCM** with the cached DEK and a random nonce, then stores the resulting `k8s:enc:kms:v2:<provider-name>:<protobuf>` envelope (containing the ciphertext, encrypted DEK, `key_id`, and `annotations`) in etcd.
+
+Because `kube-apiserver` reuses the wrapped DEK locally across writes instead of invoking a remote Cloud KMS `Encrypt` RPC for every single Secret, KMS v2 eliminates KMS API throttling during cluster restarts and supports deterministic key rotation without re-encrypting every Secret synchronously at boot.
+
+Inside etcd, the stored value begins with the ASCII header `k8s:enc:kms:v2:<provider-name>:`, followed by a serialized `EncryptedObject` protobuf containing four critical fields: `encryptedData` (the AES-GCM ciphertext of the Kubernetes object), `keyID` (the Cloud KMS key version identifier returned by the plugin), `encryptedDEK` (the wrapped 256-bit DEK), and `annotations` (optional authenticated metadata bound into the AES-GCM Additional Authenticated Data). Binding `keyID` and `annotations` into AEAD prevents an attacker who has partial etcd write access from swapping ciphertexts or tampering with key metadata without invalidating the GCM authentication tag.
+
+Configure `/etc/kubernetes/enc/encryption-config.yaml` and pass `--encryption-provider-config=/etc/kubernetes/enc/encryption-config.yaml` (and optionally `--encryption-provider-config-automatic-reload=true`) to `kube-apiserver`:
 
 ```yaml
 apiVersion: apiserver.config.k8s.io/v1
@@ -120,29 +149,65 @@ resources:
       - identity: {}
 ```
 
-**Provider ordering is critical:** Kubernetes encrypts new writes using the **first** provider in the list (`kms`), while `identity: {}` sits second solely so the API server can still read legacy unencrypted records during migration. Once all existing secrets are rewritten, you can remove `identity: {}` if desired (keeping it only during phased upgrades).
+Provider order dictates behavior: Kubernetes always encrypts **new writes** using the **first** provider (`kms`), while walking down the list (`identity: {}`) during reads so pre-existing unencrypted records remain readable during migration.
 
 ---
 
-## Re-Encrypting Existing Secrets & Audit Checks
+## Re-Encryption, BoltDB Freelist Leakage, and HA Gotchas
 
-Enabling `EncryptionConfiguration` only encrypts **newly created or updated** objects. To encrypt pre-existing Secrets in place, force a rewrite across all namespaces and verify the `k8s:enc:kms:v2:` header directly in etcd:
+Enabling `EncryptionConfiguration` only encrypts objects written *after* the API server reloads. Old secrets remain plaintext until rewritten, and there is a subtle storage catch even after you rewrite them:
 
 ```bash
-# 1. Re-encrypt all existing secrets through the updated kube-apiserver
+# 1. Force kube-apiserver to rewrite every Secret through the KMS v2 provider
 kubectl get secrets --all-namespaces -o json | kubectl replace -f -
 
-# 2. Confirm the stored payload now starts with the KMS v2 envelope prefix
+# 2. Verify the active key revision now starts with the KMS v2 envelope header
 ETCDCTL_API=3 etcdctl \
   --endpoints=https://127.0.0.1:2379 \
   --cacert=/etc/kubernetes/pki/etcd/ca.crt \
   --cert=/etc/kubernetes/pki/etcd/server.crt \
   --key=/etc/kubernetes/pki/etcd/server.key \
-  get /registry/secrets/default/app-db-secret | head -c 120
+  get /registry/secrets/default/app-db-secret --print-value-only | head -c 100
 # Output begins with: k8s:enc:kms:v2:aws-kms-provider:...
 ```
 
-Always confirm all API servers share the identical `EncryptionConfiguration` before rotating keys, and encrypt automated etcd snapshots (`etcdctl snapshot save`) before shipping them to off-cluster object storage.
+Here is the trap many teams miss: **rewriting a Secret in etcd creates a new MVCC revision without immediately erasing the old plaintext revision from `member/snap/db`!** Until etcd compacts historical revisions and defragments BoltDB's freelist, `strings /var/lib/etcd/member/snap/db` can still leak old secret payloads. After confirming all objects are rewritten, compact and defragment one member at a time (watching cluster health carefully, as `defrag` blocks writes briefly on that member):
+
+```bash
+REV=$(ETCDCTL_API=3 etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  endpoint status --write-out=json | jq '.[0].Status.header.revision')
+
+ETCDCTL_API=3 etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  compact "$REV"
+
+ETCDCTL_API=3 etcdctl \
+  --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  defrag
+```
+
+Watch out for two HA failure modes as well:
+
+- **Uneven multi-master rollout:** On a 3-node control plane, if `apiserver-01` starts encrypting with `kms: v2` before `apiserver-02` has the `kms` provider configured, `apiserver-02` fails to read those Secrets (`no matching key was found`). Always deploy the `kms` provider as a *second* entry (after `identity: {}`) across all API servers first, verify every node sees the KMS socket, and only then promote `kms` to position 1.
+- **KMS socket outage on restart:** If the KMS daemon pod or systemd service is down when `kube-apiserver` boots, API server startup or Secret reads stall until `timeout: 3s` expires. Run the KMS v2 plugin as a systemd unit or static pod with strict health monitoring on every control-plane node.
+
+---
+
+## Snapshot Hygiene & Detection Signals
+
+- **Encrypt off-cluster backups:** Even with KMS v2 active, `etcdctl snapshot save` captures cluster topology, `ConfigMaps`, and RBAC state—encrypt snapshots before shipping them to S3 or GCS, and lock down bucket policies to the backup role alone.
+- **Monitor `etcd` client anomalies and KMS calls:** Alert on Cloud KMS `Decrypt` errors or sudden `Encrypt` spikes from unexpected IAM principals, and audit host firewall drops on TCP `2379`/`2380` to catch lateral port-scanning early.
+- **Remove `identity: {}` only after verification:** Once every Secret and ConfigMap in etcd carries the `k8s:enc:kms:v2:` prefix and historical revisions are compacted, removing `identity: {}` prevents accidental unencrypted fallback writes.
 
 ---
 
@@ -150,4 +215,4 @@ Always confirm all API servers share the identical `EncryptionConfiguration` bef
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

@@ -172,4 +172,4 @@ Blacklisting shell metacharacters with `preg_match` is a losing game — shells 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/aboutme/imin.gif)

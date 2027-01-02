@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here — when investigating a compromised Linux server in CyberDefenders labs or real incident response, killing a suspicious process is never enough. If an adversary planted an SSH key, dropped a `systemd` timer, or hooked `libc` via `/etc/ld.so.preload`, your host will re-beacon on the very next reboot or SSH login. Let's walk through a high-signal Linux triage and `auditd` telemetry playbook.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -126,4 +126,4 @@ Default `auditd` installations ship with almost no active rules. Deploy a focuse
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/re/sui.gif)

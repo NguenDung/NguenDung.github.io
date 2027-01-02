@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're diving into **CryptoHack — Triple DES (3DES)** to unpack why NIST formally disallowed 3DES after 2023. Even with three 56-bit keys stitched together, 3DES remains chained to DES's tiny 64-bit block size and legacy Feistel weak-key quirks—making it vulnerable to **Sweet32** birthday collisions and key-schedule edge cases.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ## The 64-Bit Block Bottleneck and Sweet32 Collisions
 
@@ -114,4 +114,4 @@ Key migration takeaways:
 
 Thanks for reading — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

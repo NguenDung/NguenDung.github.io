@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi~! **SuiiKawaii** here! 💙✨ **HTB — Cap** is a classic beginner challenge with a sharp lesson for both web developers and Linux sysadmins: an innocent network-diagnostic dashboard leaks plaintext credentials via an Insecure Direct Object Reference (IDOR), and an overly generous Linux capability (`cap_setuid`) on the Python interpreter turns a standard shell into instant `root`.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -146,4 +146,4 @@ ReadWritePaths=/var/lib/netdiag/captures
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/re/sui.gif)

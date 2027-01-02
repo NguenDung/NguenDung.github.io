@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Knowing what a *healthy* Windows process tree looks like in RAM is half the battle in memory forensics. In **CyberDefenders — DumpMe**, the real signal hides in subtle parent-child ancestry violations, suspicious handles into `lsass.exe`, and binaries masquerading under system names—all recoverable directly from volatile memory with **Volatility 3**.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -126,4 +126,4 @@ for r in rows:
 
 Keep those process trees clean — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

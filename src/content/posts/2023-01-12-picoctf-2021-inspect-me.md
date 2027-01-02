@@ -10,30 +10,33 @@ difficulty: "Beginner"
 tags: ["picoctf", "web", "recon", "http", "ctf"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ Today we're auditing **picoCTF — Insp3ct0r**, a classic beginner web challenge that highlights one of the most important truths in web security: any asset delivered to a user's browser—HTML, CSS, JavaScript, or source maps—is completely public.
+A web browser is just an HTTP client with a rendering engine strapped to it. Every HTML template, stylesheet, font, and JavaScript file required to paint a page has to cross the network in readable bytes and land in the user's memory. **picoCTF — Insp3ct0r** builds an entire puzzle around that single fact: a quiet two-tab static site hides nothing on a backend server, yet splits its flag across three separate client-side files (`index.html`, `mycss.css`, and `myjs.js`).
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
-
----
-
-## Challenge Context
-
-In **Insp3ct0r**, you are pointed to a lightweight static website with two tabs (*What* and *How*) and no visible login forms, API endpoints, or database errors. At first glance, the page looks harmless. However, the challenge asks you to inspect the site carefully because the flag has been split across three distinct client-side files:
-
-1. The HTML document (`index.html`)
-2. The stylesheet (`mycss.css`)
-3. The script bundle (`myjs.js`)
-
-While splitting a flag across source comments is a CTF trope, the underlying mistake shows up constantly in production web apps: engineers leaving internal staging hostnames, hardcoded feature flags, debug endpoints, or third-party API keys inside frontend code.
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Initial Recon & HTTP Asset Discovery
+## How the Browser Resolves Page Assets
 
-In a browser, pressing `F12` (`Ctrl+Shift+I`) opens **DevTools**, where the **Elements**, **Sources**, and **Network** tabs reveal every file downloaded during page load. From the terminal, `curl` gives an even faster, scriptable view of the raw bytes before the browser executes or hides anything:
+When you visit a URL, the server does not send one monolithic UI package—it sends an entry HTML document, and the browser's parser fires follow-up HTTP requests for every linked asset it encounters:
+
+```text
+  Browser / curl                         Static Web Server
+        |                                        |
+        |--- GET / ----------------------------->|
+        |<-- 200 OK (index.html + <!-- 1/3 -->) -|
+        |                                        |
+        |--- GET /mycss.css -------------------->|
+        |<-- 200 OK (styles + /* 2/3 */) --------|
+        |                                        |
+        |--- GET /myjs.js ---------------------->|
+        |<-- 200 OK (scripts + /* 3/3 */) -------|
+```
+
+In a browser, pressing `F12` (`Ctrl+Shift+I`) opens DevTools so you can inspect the **Network** waterfall or browse loaded files under **Sources**. From the terminal, `curl -i` shows the exact HTTP headers and raw response body before JavaScript executes or CSS hides elements—an important distinction, because DevTools' **Elements** tab reflects the *live mutated DOM* after scripts run, whereas `curl` (or **View Page Source**) preserves the original server response:
 
 ```bash
 $ curl -i -s https://example-ctf.local/
@@ -55,16 +58,13 @@ Content-Type: text/html; charset=UTF-8
 </html>
 ```
 
-Notice two things right away:
-
-- Even though HTML comments (`<!-- ... -->`) never render visually in the viewport, they remain verbatim in the HTTP response body.
-- The `<head>` explicitly references two additional static assets: `mycss.css` and `myjs.js`.
+HTML comments (`<!-- ... -->`) are parsed into `Comment` DOM nodes and skipped during layout, so nothing appears on screen—yet every byte still sits in the HTTP payload.
 
 ---
 
-## Auditing Linked CSS and JavaScript Assets
+## Auditing Linked Stylesheets & Scripts
 
-Once you know which files the page loads, fetch each referenced asset directly. Both CSS and JavaScript support block comments (`/* ... */`) and line comments (`// ...`) that browsers ignore at runtime while still downloading in full:
+Following the `<link>` and `<script>` references from `<head>` lets you pull the remaining two assets directly:
 
 ```bash
 $ curl -s https://example-ctf.local/mycss.css | tail -n 5
@@ -80,7 +80,9 @@ function openTab(tabName) {
 /* Javascript sure is neat. Anyways part 3/3 of the flag: _lucky?<hash>} */
 ```
 
-Concatenating the three fragments yields the complete flag. More importantly, this workflow scales cleanly when a real single-page application (SPA) loads dozens of chunked JS files. Instead of clicking through every file manually in DevTools, a small Python script can enumerate `<link>` and `<script>` tags, fetch each asset, and flag comments or `sourceMappingURL` directives automatically:
+Stitching the three fragments together gives the flag. On a tiny static site, checking three files by hand takes ten seconds. On a modern single-page application (SPA) built with Vite or Webpack, a single landing page might trigger 30+ dynamically imported chunks, WebAssembly workers, and CSS modules.
+
+A short Python audit script automates that sweep—enumerating `<link>` and `<script>` assets, checking both `<!-- -->` and `/* */` comments, and flagging any `sourceMappingURL` directives or `//` comments that point to unminified code:
 
 ```python
 import re
@@ -88,24 +90,50 @@ from urllib.parse import urljoin
 import requests
 
 BASE_URL = "https://example-ctf.local/"
-html = requests.get(BASE_URL, timeout=5).text
+session = requests.Session()
+html = session.get(BASE_URL, timeout=5).text
 
 assets = re.findall(r'(?:src|href)=["\']([^"\']+\.(?:css|js))["\']', html)
-for path in [BASE_URL, *[urljoin(BASE_URL, a) for a in assets]]:
-    body = requests.get(path, timeout=5).text
-    comments = re.findall(r'<!--.*?-->|/\*.*?\*/', body, flags=re.S)
-    print(f"[{path}] found {len(comments)} block comment(s)")
+targets = [BASE_URL, *[urljoin(BASE_URL, asset) for asset in dict.fromkeys(assets)]]
+
+for url in targets:
+    resp = session.get(url, timeout=5)
+    comments = re.findall(r"<!--.*?-->|/\*.*?\*/", resp.text, flags=re.S)
+    sourcemaps = re.findall(r"//#\s*sourceMappingURL=(\S+)", resp.text)
+    print(f"[{resp.status_code}] {url} -> {len(comments)} block comment(s), {len(sourcemaps)} source map(s)")
     for c in comments:
         print("  ", c.strip()[:90])
 ```
 
+### Edge Cases That Catch Beginners Off Guard
+
+- **Lazy-loaded chunks aren't in initial HTML:** Dynamic `import("./adminPanel.js")` calls only appear inside the main bundle or fire when you click a route. Watching the DevTools **Network** tab while interacting with the UI (or grepping the main bundle for chunk filenames) catches assets that static HTML regexes miss.
+- **Minifiers strip ordinary comments, not `/*!` banners or strings:** Production bundlers (`esbuild`, `terser`) discard `//` and `/*` comments by default, unless marked with `/*!` (legal headers). Secrets in production usually survive inside string literals—API base URLs, feature flags, or misconfigured environment variables—rather than comments.
+
 ---
 
-## Production Reality: Source Maps & Build Artifacts
+## Real-World Failure Mode: Source Maps & Inlined Env Vars
 
-In modern frontend pipelines (Vite, Webpack, Next.js), developers rarely hand-write comments containing secrets—instead, they accidentally ship **JavaScript source maps** (`.js.map`). A `.map` file reconstructs the original unminified TypeScript or JSX tree, complete with internal comments, route tables, and validation logic.
+While splitting a flag across comments is a beginner CTF setup, the exact same trust-boundary mistake causes real data leaks every week in production frontends:
 
-If you deploy static bundles behind Nginx or a CDN, verify that your build disables public source maps (or stores them privately for error trackers like Sentry) and explicitly blocks `.map` requests in production:
+1. **Exposed `.js.map` files:** If your build emits public source maps, anyone who requests `app.bundle.js.map` recovers your original TypeScript/JSX directory tree, variable names, and inline developer comments.
+2. **Build-time env var inlining:** Frameworks substitute `VITE_*` (Vite) and `NEXT_PUBLIC_*` (Next.js) prefixes directly into client JavaScript during compilation. Putting a private service key or admin secret under those prefixes ships it to every visitor.
+3. **Unintended dotfile or backup exposure:** Misconfigured static servers sometimes serve `.git/config`, `.env.local`, or `.swp` editor files right alongside `index.html`.
+
+---
+
+## Production Hardening & Detection
+
+Configure your bundler to generate hidden source maps (so crash trackers like Sentry can still symbolicate errors internally without advertising `sourceMappingURL` in public JS) and deny `.map` or backup extensions at the reverse proxy:
+
+```ts
+// vite.config.ts
+export default {
+  build: {
+    sourcemap: "hidden",
+  },
+};
+```
 
 ```nginx
 # Block unintended exposure of source maps and backup artifacts in production
@@ -115,15 +143,7 @@ location ~* \.(map|bak|swp)$ {
 }
 ```
 
-At the build layer (for example, in `vite.config.ts`), set `build.sourcemap: "hidden"` so crash reporters can still symbolicate stack traces without publishing `//# sourceMappingURL=...` headers to anonymous visitors.
-
----
-
-## Hardening & Key Takeaways
-
-- **Treat the browser as an untrusted environment:** Any value sent over HTTP to render a UI—whether in HTML comments, CSS custom properties, `window.__INITIAL_STATE__`, or minified JS—is readable by anyone with `curl` or DevTools.
-- **Keep authorization and secrets strictly server-side:** Never gate admin routes, API tokens, or validation flags exclusively in frontend JavaScript.
-- **Scan compiled `dist/` outputs in CI:** Run secret scanners (`gitleaks` or `trufflehog`) against your *built* static directory before deployment, not just your Git history, to catch accidentally bundled `.env` variables (`VITE_*`, `NEXT_PUBLIC_*`) and unstripped source maps.
+Finally, integrate secret scanning (`gitleaks` or `trufflehog`) against your *compiled* `dist/` output in CI—not just your Git commits—and alert on web access logs showing automated sweeps for `/*.js.map`, `/.env`, or `/.git/HEAD`. Anything the browser needs to render belongs in public; anything sensitive belongs strictly behind server-side authorization.
 
 ---
 
@@ -131,4 +151,4 @@ At the build layer (for example, in `vite.config.ts`), set `build.sourcemap: "hi
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

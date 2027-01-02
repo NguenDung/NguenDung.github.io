@@ -244,5 +244,5 @@ This bug class disappears when file updates are written atomically and system ca
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)
 

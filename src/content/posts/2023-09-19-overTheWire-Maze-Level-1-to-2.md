@@ -145,5 +145,5 @@ cat /etc/maze_pass/maze2
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)
 

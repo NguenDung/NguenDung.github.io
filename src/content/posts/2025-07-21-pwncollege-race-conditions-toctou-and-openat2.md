@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Filesystem race conditions are one of those bugs where code looks completely reasonable in a single-threaded review, yet collapses the instant two processes touch the same directory. In this **pwn.college** walkthrough note, we examine why path-based checks (`access()`, `lstat()`) break under concurrency and how `openat2()` eliminates TOCTOU (Time-of-Check to Time-of-Use) vulnerabilities cleanly in modern Linux.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -128,4 +128,4 @@ Quick engineering checklist before shipping any privileged file handler:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

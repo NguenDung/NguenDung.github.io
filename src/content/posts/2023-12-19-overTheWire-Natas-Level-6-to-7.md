@@ -126,4 +126,4 @@ Never build filesystem paths directly from `$_GET` or `$_POST` strings—especia
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

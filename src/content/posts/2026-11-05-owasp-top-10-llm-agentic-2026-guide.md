@@ -13,7 +13,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Just as every AppSec engineer memorizes SQL injection, SSRF, and Broken Access Control, building production AI systems in 2026 requires mastering the **OWASP Top 10 for LLM & Agentic Applications**. Traditional SAST rules won't flag an indirect prompt injection hidden inside an uploaded invoice or a multi-tenant vector index leaking another customer's notes. Let's map these risks directly to deterministic code patterns and CI regression tests.
 
-![Suisei OWASP LLM](/assets/images/picoctf/suisei-8.gif)
+![Suisei OWASP LLM](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -141,4 +141,4 @@ Emit structured audit logs on every policy decision so SOC analysts can detect a
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/wah.gif)

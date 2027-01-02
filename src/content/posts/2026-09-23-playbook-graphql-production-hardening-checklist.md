@@ -13,7 +13,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! ☄️💙 GraphQL makes frontend iteration effortless, yet a single `/graphql` endpoint quietly breaks almost every assumption behind classic REST perimeter controls. In this playbook, we lock down production GraphQL APIs against schema leakage, query-complexity DoS, and field-level authorization bypasses.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -184,4 +184,4 @@ Log `operationName`, `persistedQueryId`, `complexityScore`, `viewer.id`, and `ex
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/ringo.gif)

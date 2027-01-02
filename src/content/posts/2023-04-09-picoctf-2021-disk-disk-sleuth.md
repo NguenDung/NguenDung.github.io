@@ -10,36 +10,46 @@ difficulty: "Beginner"
 tags: ["picoctf", "forensics", "disk-memory", "linux", "ctf", "threat-hunting"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this forensics note we walk through **picoCTF — Disk, disk, sleuth!**, exploring how to inspect a raw Linux disk image safely from user space using **The Sleuth Kit** (`mmls`, `srch_strings`, `fls`, and `icat`) without ever mounting an untrusted filesystem on your host kernel.
+Rule one when handed an unknown disk image—whether from a compromised cloud snapshot or a CTF prompt—is never run `mount -o loop` directly on your host. Kernel filesystem drivers are complex C parsers built for speed, not hostile media: even a read-only mount can replay a dirty journal unless `noload` is specified, update access metadata if misconfigured, or choke on corrupted superblocks. **The Sleuth Kit (TSK)** avoids the kernel completely, parsing raw partition tables and ext4 structures strictly from user space. That makes **picoCTF — Disk, disk, sleuth!** an ideal lab for learning evidence-safe image triage.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Challenge Context & Evidence Handling
+## Preserving Chain of Custody Before Inspection
 
-The challenge provides a gzipped raw disk image named `dds1-alpine.flag.img.gz`. In digital forensics—whether solving a CTF or triaging a compromised VM snapshot—two habits come first:
-
-1. **Preserve integrity:** Hash the evidence before and after decompression so you can prove your analysis copy wasn't modified.
-2. **Avoid `mount -o loop` on untrusted images:** Mounting an arbitrary filesystem invokes kernel-level filesystem drivers (and risks mutating access timestamps or triggering parser bugs in malformed superblocks). User-space tools from **The Sleuth Kit (TSK)** read the raw image strictly read-only.
+The challenge hands you a gzipped raw disk image, `dds1-alpine.flag.img.gz`. Before touching any analysis tool, hash the original archive, keep the compressed copy intact with `gunzip -k`, and verify the decompressed image's magic header:
 
 ```bash
 $ sha256sum dds1-alpine.flag.img.gz
 a9f3...  dds1-alpine.flag.img.gz
 
 $ gunzip -k dds1-alpine.flag.img.gz
+$ chmod 444 dds1-alpine.flag.img
 $ file dds1-alpine.flag.img
 dds1-alpine.flag.img: DOS/MBR boot sector; partition 1 : ID=0x83, active, start-CHS ...
 ```
 
+Marking the extracted raw image read-only (`chmod 444`) ensures neither you nor an errant script accidentally writes a byte back to the evidence copy.
+
 ---
 
-## Mapping the Partition Layout with `mmls`
+## Reading the MBR Partition Geometry with `mmls`
 
-Before reading files or offsets, map the disk geometry with `mmls` (Media Management List). This prints the sector size, partition table type, and exact starting sector of every volume:
+A raw disk image is not a single filesystem—it begins with a 512-byte Master Boot Record (446 bytes of boot code, four 16-byte partition entries, and the `0x55AA` signature) followed by alignment padding and one or more partitions:
+
+```text
+  Byte 0             Byte 512           Byte 1,048,576 (Sector 2048)
+  +------------------+------------------+-----------------------------------+
+  | MBR Table (512B) | Unallocated Gap  | Partition 1: Linux ext4 (0x83)    |
+  | Sectors 0..0     | Sectors 1..2047  | Superblock @ +1024B | Inodes/Data |
+  +------------------+------------------+-----------------------------------+
+```
+
+Run `mmls` (Media Management List) to print the exact sector geometry before invoking any filesystem-level command:
 
 ```bash
 $ mmls dds1-alpine.flag.img
@@ -53,29 +63,29 @@ Units are in 512-byte sectors
 002:  000:000   0000002048   0000262143   0000260096   Linux (0x83)
 ```
 
-That output tells us two essential numbers:
-
-- Each sector is **512 bytes** (`Units are in 512-byte sectors`).
-- The Linux partition begins at sector **`2048`** (`2048 * 512 = 1048576` bytes from the start of the image).
+Notice why `Start = 2048` matters. Standard 512-byte sectors place Partition 1 at byte offset `2048 * 512 = 1048576` (a 1 MiB alignment boundary). If you forget `-o 2048` when calling `fls`, TSK reads byte `1024` from the start of the disk looking for ext4's `0xEF53` superblock magic, finds zeros inside the unallocated gap, and fails with `Cannot determine file system type`.
 
 ---
 
-## Fast Triage with `srch_strings`
+## Rapid String Sweeps with `srch_strings`
 
-When searching for known markers (like `picoCTF{`, domain names, or IOCs across unallocated slack space), The Sleuth Kit's `srch_strings` works like `strings` with better defaults for disk forensics. Passing `-t d` prints the **decimal byte offset** alongside every matching line:
+When hunting for known markers (`picoCTF{`, domains, SSH keys, or IOCs), `srch_strings` scans the *entire* raw disk—allocated files, deleted blocks, and unallocated slack space alike. Passing `-t d` prints the exact **decimal byte offset** next to each match:
 
 ```bash
 $ srch_strings -t d dds1-alpine.flag.img | grep -i "picoCTF"
 12904448 picoCTF{...redacted_flag_body...}
 ```
 
-Why does the byte offset (`12904448`) matter? In real incident response, finding a string alone isn't enough—you often need to know *which file* or *whether unallocated space* holds that string. Because our Linux partition starts at byte `1048576`, subtracting that offset (`12904448 - 1048576 = 11855872`) gives the relative position inside the ext4 filesystem, which tools like `blkfind` or `ifind` can map straight back to a block and inode.
+### Subtle Gotchas with Raw String Searches
+
+- **Encoding blindness by default:** Plain `srch_strings` extracts ASCII strings; when triaging Windows NTFS images, UTF-16LE artifacts require `-e l` (`srch_strings -e l -t d`), otherwise Registry paths and PowerShell logs disappear.
+- **Strings lack file ownership:** Finding a string at byte `12904448` tells you *what* exists on disk, not *whether* it lives inside `/root/flag.txt`, an old log, or unallocated space from a deleted file.
 
 ---
 
-## Read-Only Filesystem Exploration (`fls` & `icat`)
+## Walking Files & Mapping Byte Offsets Back to Inodes
 
-To inspect the directory tree of the Linux partition without mounting it, pass the starting sector `-o 2048` from `mmls` to `fls` (File List):
+To explore the Linux directory tree safely, pass `-o 2048` to `fls` (File List) and extract target inodes with `icat`:
 
 ```bash
 $ fls -o 2048 dds1-alpine.flag.img
@@ -92,17 +102,9 @@ r/r 16386:      root/flag.txt
 $ icat -o 2048 dds1-alpine.flag.img 16386
 ```
 
-Using `fls` with `-o 2048` lists directories and deleted entries (`*`), while `icat` extracts the raw bytes of inode `16386` directly to `stdout` without touching host mounts or filesystem metadata.
+Entries marked with `*` in `fls -r` indicate deleted files whose directory entry still points to an unallocated inode.
 
----
-
-## Mapping Raw Byte Offsets Back to Inodes
-
-When `srch_strings -t d` flags an interesting artifact inside a multi-gigabyte image, you can bridge that raw byte offset back to its owning file deterministically instead of guessing directory paths:
-
-1. Subtract the partition start offset (`sector * 512`) from the raw `srch_strings` byte offset.
-2. Divide by the filesystem block size reported by `fsstat -o 2048 dds1-alpine.flag.img` (typically `1024` or `4096` bytes on ext2/ext4) to get the filesystem block number.
-3. Run `ifind -o 2048 -d <block_num>` to resolve the exact inode, then inspect its MACB timestamps with `istat -o 2048 <image> <inode>`.
+Even better, you can deterministically connect the raw `srch_strings` offset (`12904448`) back to its owning inode without guessing filenames:
 
 ```bash
 $ fsstat -o 2048 dds1-alpine.flag.img | grep -iE "file system type|block size"
@@ -110,15 +112,24 @@ File System Type: Ext4
 Block Size: 1024
 ```
 
-This workflow turns a quick string hit into verifiable timeline evidence that holds up during formal triage.
+1. Subtract the partition byte offset (`2048 * 512 = 1048576`) from the raw string offset: `12904448 - 1048576 = 11855872`.
+2. Divide by the filesystem block size (`11855872 // 1024 = 11578`) to obtain the filesystem block number.
+3. Resolve the block to its inode and inspect MACB (Modified, Accessed, Changed, Born) timestamps:
+
+```bash
+$ ifind -o 2048 -d 11578 dds1-alpine.flag.img
+16386
+$ istat -o 2048 dds1-alpine.flag.img 16386
+```
+
+If `ifind` reports `Inode not found`, the string sits in unallocated space—meaning the file was already unlinked and its block pointers were cleared, prompting a carve rather than a simple `icat`.
 
 ---
 
-## Forensics Takeaways
+## Forensics & Incident Response Takeaways
 
-- **Keep raw images immutable:** Always work from a verified copy (`sha256sum`) and run user-space Sleuth Kit utilities rather than `mount -o loop` on untrusted media.
-- **Anchor every command with `mmls`:** Record the sector size and partition start offset (`-o <sector>`) before running `fls`, `icat`, or `ifind`.
-- **Combine speed with context:** `srch_strings -t d` gives rapid keyword triage across the whole image, while `fls`/`icat` confirm the exact file path, timestamps, and inode context.
+- **Stay in user space:** Keep host kernels off untrusted media by starting with `mmls`, `fsstat`, `fls`, and `icat`, reserving read-only `qemu-nbd` or loopback mounts for isolated analysis VMs when LVM or LUKS volumes require decryption.
+- **Document hashes and offsets:** Log your input `sha256sum`, `mmls` sector offsets, and `fsstat` block size so every recovered artifact and `mactime` timeline entry (`fls -r -m / -o 2048`) remains reproducible during formal incident review.
 
 ---
 
@@ -126,4 +137,4 @@ This workflow turns a quick string hit into verifiable timeline evidence that ho
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

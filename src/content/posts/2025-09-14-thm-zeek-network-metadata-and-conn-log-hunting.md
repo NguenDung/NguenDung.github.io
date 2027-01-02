@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Full packet capture is unbeatable for forensic deep dives, yet once a sensor sees gigabits per second, staring at individual TCP frames stops scaling. In **TryHackMe — Zeek (Bro)**, the shift in mindset is huge: Zeek distills raw packets into structured, session-correlated logs (`conn.log`, `dns.log`, `http.log`, `ssl.log`) built specifically for rapid threat hunting.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -140,4 +140,4 @@ Base32/hex-encoded chunks immediately spike label entropy above `3.8` bits per c
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Suisei Cheer](/assets/images/advice/suihi.gif)
+![Suisei Cheer](/assets/images/ai/ai.gif)

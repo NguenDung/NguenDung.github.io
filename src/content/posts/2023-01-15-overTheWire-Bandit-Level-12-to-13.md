@@ -190,4 +190,4 @@ Automating nested decompression is fun in a wargame, but in production services 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

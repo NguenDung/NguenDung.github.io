@@ -1,6 +1,6 @@
 ---
 title: "CryptoHack — Complete Write-ups Index"
-description: "Complete master index of all 64 CryptoHack walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+description: "Complete master index of all 28 CryptoHack write-ups — organized with difficulty badges, categories, and direct links."
 pubDate: "2026-11-25"
 slug: "cryptohack-complete-index"
 category: "Crypto"
@@ -11,21 +11,22 @@ difficulty: "Intermediate"
 tags: ["cryptohack", "crypto", "modular-arithmetic", "aes", "xor", "automation", "rsa"]
 officialUrl: "https://cryptohack.org/"
 comments: true
-readingTime: 4
+readingTime: 3
 ---
 
-Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **cryptohack** (cryptohack). Every entry below is a curated deep-dive walkthrough covering root-cause mechanics, hands-on verification commands, and production hardening notes.
+Welcome to the master index for **CryptoHack** — Modern applied cryptography challenges in Python: encoding pipelines, XOR analysis, modular arithmetic, AES modes, Diffie-Hellman, and RSA mathematics.
 
-![Suisei Index](/assets/images/picoctf/suisei-2.gif)
+![Suisei Index](/assets/images/natas/suipad.gif)
 
 ---
 
 ## Track Overview
 
-- **Platform:** cryptohack
+- **Platform / Track:** CryptoHack ([Browse interactive track view →](/series/cryptohack/))
 - **Total Deep Write-ups:** **28**
-- **Primary Focus:** Crypto · Intermediate
-- **Official Portal:** [https://nguendung.github.io](https://nguendung.github.io)
+- **Difficulty Spread:** 8 Beginner · 14 Intermediate · 6 Advanced
+- **Domains Covered:** Crypto (28)
+- **Official Portal:** [https://cryptohack.org/](https://cryptohack.org/)
 
 ---
 
@@ -48,7 +49,7 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **crypto
 | 13 | [CryptoHack — Modern AEAD Deep Dive: AES-GCM, Nonce Discipline & ChaCha20-Poly1305](/posts/cryptohack-aead-gcm-and-chacha20-design/) | Crypto | Intermediate |
 | 14 | [CryptoHack — CBC-MAC Forgeries: Variable-Length Messages & CMAC Defense](/posts/cryptohack-aes-cbc-mac-length-extension-forgeries/) | Crypto | Intermediate |
 | 15 | [CryptoHack — ECC Invalid Curve Attacks & Why Curve Validation Matters](/posts/cryptohack-ecc-invalid-curve-and-point-validation/) | Crypto | Advanced |
-| 16 | [CryptoHack — Hash Length Extension (`H(key —— msg)`) vs HMAC & SHA-3](/posts/cryptohack-hash-length-extension-and-sha3/) | Crypto | Intermediate |
+| 16 | [CryptoHack — Hash Length Extension (`H(key || msg)`) vs HMAC & SHA-3](/posts/cryptohack-hash-length-extension-and-sha3/) | Crypto | Intermediate |
 | 17 | [CryptoHack — Flipping Cookie: Why AES-CBC Needs Authentication (MAC/GCM)](/posts/cryptohack-flipping-cookie-cbc-bit-flipping-defense/) | Crypto | Beginner |
 | 18 | [CryptoHack — Symmetry: OFB Mode Keystream Equivalence & IV Uniqueness](/posts/cryptohack-symmetry-ofb-keystream-properties/) | Crypto | Beginner |
 | 19 | [CryptoHack — Triple DES: Sweet32 64-Bit Blocks & Migrating to AES-256](/posts/cryptohack-triple-des-weak-keys-and-retirement/) | Crypto | Intermediate |
@@ -58,7 +59,7 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **crypto
 | 23 | [CryptoHack — Static Diffie-Hellman: Small-Subgroup Confinement & X25519](/posts/cryptohack-additive-and-static-dh-subgroup-audit/) | Crypto | Intermediate |
 | 24 | [CryptoHack — Elliptic Curve Point Addition & Montgomery Ladder Timing Safety](/posts/cryptohack-ecc-point-addition-and-double-and-add/) | Crypto | Beginner |
 | 25 | [CryptoHack — Twist-Secure Elliptic Curves: Why Curve25519 Resists Twists](/posts/cryptohack-ecc-twist-security-and-montgomery-curves/) | Crypto | Advanced |
-| 26 | [CryptoHack — Length Extension Attacks: Why HMAC Replaces H(key —— msg)](/posts/cryptohack-hash-length-extension-and-hmac-sha256/) | Crypto | Beginner |
+| 26 | [CryptoHack — Length Extension Attacks: Why HMAC Replaces H(key || msg)](/posts/cryptohack-hash-length-extension-and-hmac-sha256/) | Crypto | Beginner |
 | 27 | [CryptoHack — Mersenne Twister MT19937: Linear State vs Cryptographic RNGs](/posts/cryptohack-mt19937-state-recovery-and-csprng/) | Crypto | Intermediate |
 | 28 | [CryptoHack — Post-Quantum Intro: Learning With Errors (LWE) & ML-KEM (Kyber)](/posts/cryptohack-lwe-and-ml-kem-kyber-post-quantum/) | Crypto | Advanced |
 
@@ -66,10 +67,14 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **crypto
 
 ## Suggested Study Flow
 
-1. Work through the **Beginner** labs in order to lock in command-line, protocol, and debugging muscle memory.
-2. Tick **✓ Mark Solved** at the top of each post — your progress automatically updates the **Skill Radar** and **Shareable Profile Card** on [/stats/](/stats/) and syncs via Cloudflare D1.
-3. Cross-reference related defensive guides in [/playbooks/](/playbooks/) and test encodings/JWTs live inside the **🧰 CTF Toolbox (`Alt+T`)**.
+1. Start with the **Beginner** write-ups to lock in protocol, CLI, and triage habits before tackling **Intermediate** and **Advanced** challenges.
+2. Click **✓ Mark Solved** (or open **📖 Focus** mode for distraction-free reading) at the top of any article — your progress updates the live **Skill Radar** and **Profile Card** on [/stats/](/stats/) and syncs across devices via Cloudflare D1.
+3. Pair these walkthroughs with the deep defensive architecture guides in [/playbooks/](/playbooks/), or hit `Ctrl + K` anytime to jump straight to any challenge, tag, or track.
+
+---
+
+## Thanks for reading!
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

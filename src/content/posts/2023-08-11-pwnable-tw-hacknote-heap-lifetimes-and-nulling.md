@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi — **SuiiKawaii** here! 👋✨ Today we are diving into **pwnable.tw — hacknote**, a classic glibc heap Use-After-Free (UAF) challenge that shows exactly why forgetting a single `= NULL` after `free()`—combined with mixing function pointers and raw user buffers in the same allocator—creates a textbook type-confusion primitive. Let's inspect the object lifetimes and see how AddressSanitizer catches it immediately!
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -145,4 +145,4 @@ void safe_print_note(const safe_note_t *n) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

@@ -16,7 +16,7 @@ readingTime: 5
 
 Yahallo~! **SuiiKawaii** here! 💙☄️ **HTB — ScriptKiddie** is one of the best beginner Linux boxes for understanding why *wrapping* CLI tools inside a web app or a background log-parsing script is harder than it looks. Both stages fail for the exact same reason: untrusted bytes cross straight into shell or third-party parser evaluation.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -173,4 +173,4 @@ done < /tmp/test_scanners.log
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Securing an Android application starts with accepting an uncomfortable truth: **the client runs on hardware you do not control**. Anyone can pull your APK off a device, run `jadx-gui` or `apktool`, attach Frida at runtime, and replay API traffic straight through Burp Suite. Real mobile security therefore pairs strict on-device component hygiene with zero-trust backend APIs.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -150,4 +150,4 @@ Finally, assume an attacker bypasses TLS pinning and strips client checks anyway
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/binary/sui.gif)

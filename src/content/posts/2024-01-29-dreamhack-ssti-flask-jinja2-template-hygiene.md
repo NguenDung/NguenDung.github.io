@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In this walkthrough we examine **Dreamhack — SSTI**, focusing on why passing user-controlled strings into Flask's `render_template_string()` turns an innocent error page or greeting banner into full Jinja2 expression evaluation—and how to audit large Flask repositories automatically with Semgrep.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -148,4 +148,4 @@ def test_404_does_not_evaluate_jinja_expressions(client):
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

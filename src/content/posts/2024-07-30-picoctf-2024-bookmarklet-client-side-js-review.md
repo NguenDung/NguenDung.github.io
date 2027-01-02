@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're walking through **picoCTF 2024 — Bookmarklet**, a clean beginner Web challenge that highlights two timeless lessons: client-side JavaScript never hides logic from a reader, and blindly running `javascript:` snippets in your browser is a habit worth unlearning early.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -121,4 +121,4 @@ export function safeHttpUrl(rawUrl) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

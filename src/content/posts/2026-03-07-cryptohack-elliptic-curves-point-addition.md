@@ -15,7 +15,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** dessu!! ✨ Elliptic Curve Cryptography (**ECC**) secures TLS 1.3 key exchanges, SSH `ed25519` keys, and modern WebAuthn passkeys using 256-bit keys instead of bulky 3072-bit RSA moduli. Today we walk through CryptoHack's introductory ECC track by building finite-field **point addition** and **double-and-add scalar multiplication** from scratch in Python!
 
-![Suisei Focus](/assets/images/picoctf/suisei-8.gif)
+![Suisei Focus](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -164,4 +164,4 @@ def safe_ecdh_shared_secret(priv_d: int, peer_Q, a: int, b: int, p: int, order_n
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

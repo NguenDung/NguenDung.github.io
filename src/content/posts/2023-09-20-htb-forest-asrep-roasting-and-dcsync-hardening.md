@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, defenders! **SuiiKawaii** here — ready to shine a spotlight on one of Active Directory's sharpest identity escalation chains. 🌟 In **HTB — Forest**, a single service account without Kerberos pre-authentication pairs with legacy Exchange group permissions to hand over full domain replication rights (`DCSync`), all audit-verifiable straight from a Linux analyst workstation.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -134,4 +134,4 @@ tags:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

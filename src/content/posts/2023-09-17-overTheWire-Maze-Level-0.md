@@ -140,5 +140,5 @@ The `access()` man page explicitly warns against this exact pattern. To make fil
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)
 

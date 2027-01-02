@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In digital forensics, brilliance at carving artifacts means nothing if one careless command mutates the evidence before analysis even starts. **TryHackMe — Digital Forensics** focuses on the discipline behind trustworthy findings: strict chain of custody, cryptographic verification, read-only acquisition, and **MACB filesystem timeline triage**.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -113,4 +113,4 @@ sha256sum -c workstation_disk.raw.sha256
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

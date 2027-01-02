@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In **pwn.college**'s advanced ROP track, **SROP (Sigreturn-Oriented Programming)** always turns heads because it lets a single syscall reset *every* general-purpose register at once. Let's look under the hood at how Linux constructs an `rt_sigframe` during POSIX signal delivery, why `SYS_rt_sigreturn` trusts user-space stack memory, and how `seccomp-bpf` and hardware shadow stacks defend against it.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -145,4 +145,4 @@ grep -E "^(Seccomp|NoNewPrivs)" /proc/$(pidof sandboxed)/status
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

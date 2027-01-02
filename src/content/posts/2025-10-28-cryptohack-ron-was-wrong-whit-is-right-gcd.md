@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo~ **SuiiKawaii** here! 💙☄️ CryptoHack's **"Ron Was Wrong, Whit Is Right"** takes its name from a landmark 2012 paper by Lenstra et al. (*"Ron was wrong, Whit is right"*), alongside Heninger et al.'s *"Mining Your Ps and Qs"*, which found thousands of live TLS and SSH keys sharing prime factors due to early-boot entropy starvation. Let's explore why a single shared prime breaks RSA completely and how **Batch GCD** audits thousands of certificates in seconds.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -131,4 +131,4 @@ systemctl status systemd-random-seed.service --no-pager
 
 Keep your entropy pools full and your primes distinct — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

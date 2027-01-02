@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ **Hack The Box — Cap** is one of the best beginner Linux machines because both stages mirror mistakes security engineers still catch in real production environments: an **Insecure Direct Object Reference (IDOR)** exposing internal packet captures, followed by a misconfigured **Linux file capability (`cap_setuid+ep`)** on a general-purpose Python interpreter.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -109,4 +109,4 @@ After stripping `cap_setuid` and applying the systemd unit, re-run `getcap -r /u
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

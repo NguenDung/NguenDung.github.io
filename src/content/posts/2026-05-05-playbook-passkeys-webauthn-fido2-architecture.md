@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Password reuse and SMS OTP interception still drive most account takeovers—and even TOTP authenticator apps fall to Adversary-in-the-Middle (AitM) reverse proxies. Implementing **WebAuthn / FIDO2 passkeys** eliminates shared secrets by binding asymmetric signatures directly to the browser's verified TLS origin.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -148,4 +148,4 @@ Emit structured audit telemetry on every registration and login—recording `aag
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

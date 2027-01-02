@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, Hoshiyomis — **SuiiKawaii** here! ☄️✨ Today we are reviewing **ELF x86 Format String Bugs & Fortify Source Checks**, a classic Root-Me App-System topic that shows why passing user-controlled strings straight into `printf()` turns a harmless logging call into an arbitrary memory read/write primitive—and how modern toolchains catch it before deployment.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -116,4 +116,4 @@ Pairing `-Werror=format-security` with Full RELRO (`-Wl,-z,relro,-z,now`) and PI
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Next up in our Root-Me Web series is **Root-Me — SQL Injection String Context & Parameterized Queries**. String-context SQL injection is one of the oldest web vulnerabilities on the books, yet understanding how the database parser turns data into syntax explains *why* escaping fails and *why* prepared statements solve it permanently.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -130,4 +130,4 @@ def search_articles(conn: sqlite3.Connection, term: str, sort_key: str) -> list[
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

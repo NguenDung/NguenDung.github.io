@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're examining **PortSwigger Academy — SQL Query Structure & Parameterized Defense**, focusing on how relational query parsers separate SQL grammar from user data—and why string concatenation destroys that boundary.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -150,4 +150,4 @@ def test_category_injection_stays_literal(db_conn):
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

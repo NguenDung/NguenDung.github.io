@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, Hoshiyomis — **SuiiKawaii** here! ☄️✨ In this Root-Me Web write-up, we are auditing **GraphQL Introspection, Query Depth & Field Authorization**. Unlike REST APIs where each endpoint maps cleanly to a route handler and middleware stack, GraphQL exposes a typed graph through a single `/graphql` endpoint—which means missing field-level checks or unbounded query trees can quietly expose sensitive objects or exhaust backend resources.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -148,4 +148,4 @@ limits:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

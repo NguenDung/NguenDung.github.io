@@ -102,4 +102,4 @@ Disabling right-click, hiding DOM elements with `display: none`, or gating actio
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, stargazers! **SuiiKawaii** here! 💙☄️ Before firing up a heavy disassembler on a fresh Linux crackme, you can often uncover 80% of its behavior in under thirty seconds just by watching the boundaries where the binary talks to libc and the kernel. Today we are walking through rapid dynamic triage with `ltrace`, `strace`, and simple call-graph extraction so you know *where* to look before reading a single instruction.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -136,4 +136,4 @@ From a defensive engineering perspective, dynamic tracing also reveals how fragi
 
 Keep your traces clean and your sandboxes tighter — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

@@ -10,20 +10,20 @@ difficulty: "Beginner"
 tags: ["picoctf", "pwn", "buffer-overflow", "gdb", "x86-64"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
 # picoCTF 2023 — Local Target
 
-Halloo **SuiiKawaii** here! 💙✨ Today we are diving into **picoCTF 2023 — Local Target**, an introductory binary exploitation challenge that teaches one of the most important habits in Pwn: **never guess stack offsets from C source code—always measure the compiled stack frame in GDB**.
+Staring at two back-to-back variable declarations in C—a 16-byte `char` array followed by an `int`—it is tempting to send 17 bytes and expect byte 17 to land in the integer. On x86-64, that guess misses completely: the integer stays untouched until byte 25. **picoCTF 2023 — Local Target** is built around that exact gap between C source syntax and the stack frame GCC actually emits.
 
-![Suisei](/assets/images/picoctf/suisei-2.gif)
+![Suisei](/assets/images/maze/suipad.gif)
 
 ---
 
-## Vulnerable Source & Attack Surface
+## Why C Declaration Order Lies About the Stack
 
-The challenge ships with `local-target.c` alongside the compiled ELF binary. Inside `main()`, two stack variables sit near each other:
+The challenge provides both `local-target.c` and the compiled ELF binary. Inside `main()`, two local variables sit near the entry point:
 
 ```c
 char input[16];
@@ -41,15 +41,19 @@ if (num == 65) {
 }
 ```
 
-The bug is a textbook unbounded read via `gets(input)`. Because `gets()` reads bytes from `stdin` until a newline (`\n`) or `EOF` without checking the destination buffer's 16-byte capacity, anything past byte 16 spills upward into higher stack addresses toward `rbp`. Our goal is not to hijack `RIP`—we simply need to overwrite `num` from `64` (`0x40`) to `65` (`0x41`). Because `local-target` has no canary check between `input` and `num`, corrupting `num` alters program control flow cleanly without triggering a crash.
+The bug is an unbounded write through `gets(input)`. Because `gets()` reads bytes from `stdin` until a newline (`0x0a`) or `EOF` without knowing the destination buffer's 16-byte limit, anything past byte 16 spills upward toward higher stack addresses—toward `rbp` and the saved return address.
+
+Unlike a classic `RIP`-hijack challenge, we do not need shellcode or a `ret2win` gadget here. We only need to flip `num` from `64` (`0x40`) to `65` (`0x41`). Why doesn't the C standard guarantee `num` sits at `input + 16`? Because the compiler is free to reorder locals, insert alignment padding, and round the entire frame size up to a 16-byte boundary as required by the System V AMD64 ABI before `main` issues any `call` instructions. Guessing offsets from source code fails as soon as alignment, optimization flags (`-O2`), or stack-protector reordering change the layout.
 
 ---
 
-## Measuring the 64-Bit Stack Frame in GDB
+## Disassembling main and Mapping the Frame
 
-A common beginner mistake is assuming `num` sits immediately after `input[16]`, leading to a 16-byte padding guess. On x86-64, GCC aligns stack frames to 16-byte boundaries and arranges local variables independently of declaration order. Disassembling `main` in GDB reveals the exact offsets:
+Before opening a debugger, a quick triage with `file` and `checksec` (or `readelf -l` / `readelf -s`) tells us whether stack canaries or PIE are active. Then disassembling `main` in GDB shows the true byte offsets relative to `rbp`:
 
 ```text
+$ file local-target
+local-target: ELF 64-bit LSB executable, x86-64, dynamically linked, not stripped
 $ gdb -q ./local-target
 (gdb) disas main
 Dump of assembler code for function main:
@@ -67,27 +71,50 @@ Dump of assembler code for function main:
    0x0000000000401297 <+97>:    cmp    DWORD PTR [rbp-0x8],0x41
 ```
 
-Look closely at those two addresses relative to `rbp`:
-- `input` begins at `[rbp - 0x20]` (`32` bytes below `rbp`).
+Reading those two stack-relative operands gives us the entire map:
+- `input` starts at `[rbp - 0x20]` (`32` bytes below `rbp`).
 - `num` lives at `[rbp - 0x8]` (`8` bytes below `rbp`).
 
-Subtracting the two offsets gives the exact distance from the start of `input` to the start of `num`:
+Subtracting the two addresses gives the exact distance from `input[0]` to `num`:
 
 `0x20 - 0x08 = 0x18` = **24 bytes**.
 
-Even though `input` only holds 16 bytes (`[rbp-0x20]` through `[rbp-0x11]`), the compiler left 8 bytes of alignment padding (`[rbp-0x10]` through `[rbp-0x09]`) before `num`.
+Visualizing the stack from low addresses (top of stack, `rsp`) up toward high addresses (`rbp`) makes the 8-byte compiler gap obvious:
+
+```text
+Low addresses
+  [rbp - 0x30] .. [rbp - 0x21]  (16 bytes reserved / scratch space)
+  [rbp - 0x20] .. [rbp - 0x11]  input[0..15]       (16 bytes)
+  [rbp - 0x10] .. [rbp - 0x09]  compiler padding   ( 8 bytes)
+  [rbp - 0x08] .. [rbp - 0x05]  num = 0x00000040   ( 4 bytes)  <-- target!
+  [rbp - 0x04] .. [rbp - 0x01]  alignment padding  ( 4 bytes)
+  [rbp + 0x00] .. [rbp + 0x07]  saved RBP          ( 8 bytes)
+  [rbp + 0x08] .. [rbp + 0x0f]  saved RIP          ( 8 bytes)
+High addresses
+```
+
+Even though `input` is declared as 16 bytes, GCC placed it 32 bytes below `rbp` and parked `num` 8 bytes below `rbp`, leaving an 8-byte gap between them.
 
 ---
 
-## Endianness, Alignment, and Why 24 Bytes Works
+## Little-Endian Byte Math & gets() Edge Cases
 
-On little-endian x86-64, a 32-bit `int num = 65` is stored in memory as the four bytes `\x41\x00\x00\x00`. Since `gets()` automatically appends a `\x00` null terminator after reading our line, sending `24` filler bytes followed by a single ASCII `'A'` (`0x41`) writes `0x41` into `[rbp-0x8]` and `0x00` into `[rbp-0x7]`. Because `[rbp-0x6]` and `[rbp-0x5]` already hold `0x00` from the initial `mov DWORD PTR [rbp-0x8], 0x40`, the full 32-bit integer becomes `0x00000041` (`65`).
+On little-endian x86-64, the 32-bit integer `65` (`0x00000041`) sits in memory least-significant byte first: `\x41\x00\x00\x00`. Notice how `gets()` interacts with that layout:
+
+1. Writing `24` filler bytes fills `input[0..15]` plus the 8-byte alignment gap right up to `[rbp - 0x09]`.
+2. Appending a single `'A'` (`0x41`) writes `0x41` into `[rbp - 0x08]`.
+3. Because `gets()` appends a terminating `\x00` byte after the input stream ends, `[rbp - 0x07]` becomes `0x00`.
+4. The upper two bytes (`[rbp - 0x06]` and `[rbp - 0x05]`) still hold `0x00` from the prologue's `mov DWORD PTR [rbp-0x8], 0x40`. Together, the 4 bytes at `[rbp - 0x08]` read `0x00000041` (`65`).
+
+Watch out for two subtle failure modes when adapting this technique to other binaries:
+- **Newline truncation:** `gets()` stops reading on `0x0a` (`\n`). If a target integer value contains `0x0a` in any byte (for example, `10`), `gets()` cuts the payload short right before writing that byte.
+- **NUL bytes are fine in `gets()`, not in `strcpy()`:** Unlike string copy routines that halt at `\x00`, `gets()` happily copies NUL bytes into the buffer—though for `"A"` we do not even need an explicit `\x00`.
 
 ---
 
-## Verifying the Overwrite Locally
+## Verifying the Overwrite in GDB
 
-We can inspect the stack right after `gets()` in GDB to watch the memory transition, then run the payload directly:
+Before pointing an exploit at a remote socket, confirm the byte alignment locally by breaking right after `gets@plt` at `main+71` and dumping memory from `$rbp-0x20`:
 
 ```text
 (gdb) b *main+71
@@ -97,28 +124,27 @@ We can inspect the stack right after `gets()` in GDB to watch the memory transit
 0x7fffffffe120: 0x42424242      0x42424242      0x00000041      0x00000000
 ```
 
-Seeing `0x00000041` at `$rbp-0x8` confirms the layout before we even execute the comparison. Running the same payload outside the debugger triggers the winning branch:
+Six words of `0x42424242` (`24` bytes) sit right ahead of `0x00000041` (`65`). Running the binary outside GDB confirms the branch:
 
 ```bash
 $ python3 -c 'print("B" * 24 + "A")' | ./local-target
 Enter a string: 
 num is 65
 You win!
-...
 ```
 
-If you test with 25 `'B'` bytes instead, `num` becomes `0x42` (`66`) and the `num == 65` branch fails—confirming the 24-byte boundary down to the exact byte. Note also that `gets()` stops on `\n` (`0x0a`), so payloads containing `0x0a` mid-stream would truncate early (not an issue here since `'A'` is `0x41`).
+Sending 25 `'B'` bytes shifts `'B'` (`0x42`) into `[rbp-0x8]`, printing `num is 66` and failing the equality check—proving the 24-byte boundary down to the exact byte.
 
 ---
 
-## Mitigation Analysis: fgets, Canaries, and Compiler Diagnostics
+## Production Hardening & Detection
 
-Why does this bug still teach an important lesson for modern C development?
+Even though `gets()` looks ancient, intra-frame stack corruption still appears in embedded C, legacy parsers, and JNI wrappers whenever unbounded writes (`scanf("%s")`, `strcpy`, unchecked `memcpy`) share a frame with state variables:
 
-1. **Ban `gets()` completely:** `gets()` was deprecated in C99 and removed in C11 because it cannot express a destination size. Replace it with `fgets(input, sizeof(input), stdin)` and check the return value.
-2. **Understand Stack Canaries (`-fstack-protector-strong`):** A stack canary sits between local buffers and saved `RBP`/`RIP`—it detects return-address corruption at function epilogue, **not** intra-frame overwrites of adjacent local variables like `num` unless the compiler reorders buffers above scalars (`-fstack-protector-strong` helps by placing arrays near the canary, above scalar variables, though bounds checking remains essential).
-3. **Enable `-Wall -Werror -D_FORTIFY_SOURCE=2`:** Modern toolchains emit link-time warnings for `gets()` and can trap verifiable overflows during `memcpy`/`strcpy` when buffer sizes are statically known.
+- **Eliminate `gets()` and unbounded `%s` reads:** Replace `gets(input)` with `fgets(input, sizeof(input), stdin)` and strip any trailing newline with `input[strcspn(input, "\n")] = '\0';`.
+- **Don't treat stack canaries as complete protection:** Enabling `-fstack-protector-strong` places a random canary right below saved `RBP` and pushes `char` arrays closer to the canary (above scalar variables) so overflowing an array cannot touch scalars before hitting the canary. However, two adjacent arrays or structs can still corrupt each other before function return.
+- **Turn on compile-time and CI safeguards:** Compile with `-Wall -Werror=implicit-function-declaration -Werror=deprecated-declarations -D_FORTIFY_SOURCE=3`, run AddressSanitizer (`-fsanitize=address,undefined`) during fuzzing, and flag dangerous C sinks (`gets`, `strcpy`, `sprintf`) in CI with `semgrep` rules before binaries ship.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

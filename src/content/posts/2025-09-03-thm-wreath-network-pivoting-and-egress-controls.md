@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ **TryHackMe — Wreath** moves beyond single-box CTFs into a realistic multi-subnet environment. When an internet-facing Linux host gets compromised, the real damage happens next: attackers turn that dual-homed machine into a SOCKS5 or SSH jump point to probe internal Git servers and Windows workstations that were never meant to face the outside world.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -119,4 +119,4 @@ table inet dmz_filter {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

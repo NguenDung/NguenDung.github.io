@@ -15,7 +15,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Whenever a Blue Team or DFIR challenge hands you a raw `.dd` or `.img` disk image, the worst mistake you can make is running `mount -o loop` directly on the evidence. Even a standard mount can replay an ext4 journal or touch metadata—**The Sleuth Kit (TSK)** lets you inspect partitions, deleted inodes, unallocated blocks, and timelines completely read-only at the byte level.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -129,4 +129,4 @@ Look closely at discrepancies between `M` and `C`: if an attacker uses `touch -d
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/suisei/chibi.gif)

@@ -178,4 +178,4 @@ Putting `exit` or a restricted menu inside `.bashrc` or `.profile` is a classic 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wah.gif)

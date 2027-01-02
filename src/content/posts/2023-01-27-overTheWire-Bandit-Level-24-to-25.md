@@ -178,4 +178,4 @@ grep -iE 'password|bandit25' /tmp/b25_output.log
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

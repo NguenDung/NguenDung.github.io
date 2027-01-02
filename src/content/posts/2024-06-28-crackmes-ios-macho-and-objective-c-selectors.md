@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! 👋✨ Stripped ELF binaries hide almost everything once local symbols vanish, yet Apple Mach-O crackmes built with Objective-C or Swift behave very differently. Because the Apple runtime relies on dynamic message dispatch and reflection metadata, a huge amount of structural intent survives compilation if you know which sections to read.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -136,4 +136,4 @@ Studying Mach-O crackmes highlights how easily mobile and desktop apps leak busi
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

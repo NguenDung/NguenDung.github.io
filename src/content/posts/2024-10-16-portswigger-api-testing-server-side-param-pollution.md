@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello everyone — **SuiiKawaii** here! 💙☄️ Modern web apps love hiding microservice complexity behind an API gateway or Backend-for-Frontend (BFF). When that BFF decodes a user's input and formats it straight into an internal HTTP request string, **Server-Side Parameter Pollution (SSPP)** lets an attacker rewrite query parameters, truncate trailing constraints, or traverse internal REST paths. Let's trace how it happens and build a bulletproof client pattern.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -150,4 +150,4 @@ tests/test_sspp_serialization.py::test_sspp_delimiters_remain_percent_encoded[al
 
 Keep your internal REST clients strictly typed and properly encoded — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/re/sui.gif)

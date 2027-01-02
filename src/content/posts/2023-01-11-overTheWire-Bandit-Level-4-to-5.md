@@ -128,4 +128,4 @@ Defensively, always end option parsing with `--`, anchor globs with `./*` (never
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/leviathan/sui.gif)

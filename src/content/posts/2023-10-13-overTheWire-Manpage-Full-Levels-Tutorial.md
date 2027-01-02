@@ -17,7 +17,7 @@ readingTime: 3
 
 Halloo **SuiiKawaii** dessu!! Glad to see you again. This page is the **master index** for my Manpage walkthroughs — actually i don’t have much to say because the title and desciption already help you figure out what is this post about so yeah today we gonna do some OverTheWire Manpage 🗣️🔥🔥🔥🔥!!
 
-![Suipad](/assets/images/manpage/suipad.gif)
+![Suipad](/assets/images/picoctf/suisei-6.gif)
 
 ## Introduction
 
@@ -116,4 +116,4 @@ Keep playing, keep breaking (legally!), keep notes — **you got this** 💪
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

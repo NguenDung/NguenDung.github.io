@@ -16,7 +16,7 @@ readingTime: 4
 
 Good evening, investigators! **SuiiKawaii** here with a deep-dive forensic and Active Directory graph review. 🔍✨ **HTB — Reel** (`HTB.LOCAL`) is a gold-standard advanced lab because it mirrors how real corporate intrusions happen: an innocent-looking Rich Text Format (`.rtf`) attachment crosses the email boundary, lands a user foothold, and chained AD object permissions (`WriteOwner`, `WriteDacl`, `Backup_Admins`) silently turn that foothold into domain dominance.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -134,4 +134,4 @@ Pair this static signature with Attack Surface Reduction (ASR) rules blocking Of
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wink.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

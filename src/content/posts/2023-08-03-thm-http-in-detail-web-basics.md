@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ Before touching any web vulnerability scanner or proxy tool, you want total fluency in raw **HTTP**. TryHackMe's **HTTP in Detail** room strips away browser UI abstractions so you can read every request line, header, status code, and cookie attribute directly off the wire.
 
-![Suisei Book](/assets/images/advice/book.gif)
+![Suisei Book](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -119,4 +119,4 @@ Using `curl -i` alongside your browser's Network DevTools tab builds the habit o
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

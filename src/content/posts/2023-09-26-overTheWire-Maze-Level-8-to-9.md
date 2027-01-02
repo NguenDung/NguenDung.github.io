@@ -128,4 +128,4 @@ Across Levels 0 through 8, you worked through controlled reads/writes, shellcode
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

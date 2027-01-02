@@ -17,7 +17,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Whenever a crypto CTF drops an RSA public key or an `(N, e, c)` tuple on your desk, launching straight into heavy general factoring is almost always the wrong first move. Auditing the relationships between `N`, `e`, and `c` first lets you spot textbook parameter bugs in seconds.
 
-![Suisei](/assets/images/picoctf/suisei-8.gif)
+![Suisei](/assets/images/picoctf/suisei-1.gif)
 
 ## Initial Key & Parameter Inspection
 
@@ -143,4 +143,4 @@ $ python3 rsa_audit.py --check wiener
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

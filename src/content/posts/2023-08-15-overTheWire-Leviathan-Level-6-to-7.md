@@ -278,4 +278,4 @@ cat /etc/leviathan_pass/leviathan7
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

@@ -135,4 +135,4 @@ Binding a daemon to `127.0.0.1` stops random internet scanners, not local attack
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

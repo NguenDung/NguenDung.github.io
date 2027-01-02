@@ -1,6 +1,6 @@
 ---
 title: "picoCTF — Complete Write-ups Index"
-description: "Complete master index of all 152 picoCTF walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+description: "Complete master index of all 60 picoCTF write-ups — organized with difficulty badges, categories, and direct links."
 pubDate: "2026-12-08"
 slug: "picoctf-complete-writeups-index"
 category: "Forensics"
@@ -11,21 +11,22 @@ difficulty: "Intermediate"
 tags: ["picoctf", "forensics", "encoding", "automation", "web", "crypto", "linux"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 8
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **picoctf** (picoctf). Every entry below is a curated deep-dive walkthrough covering root-cause mechanics, hands-on verification commands, and production hardening notes.
+Welcome to the master index for **picoCTF** — Multi-category picoCTF walkthroughs spanning Forensics, Cryptography, Reverse Engineering, Binary Exploitation, Web Recon, and Linux CLI.
 
-![Suisei Index](/assets/images/picoctf/suisei-2.gif)
+![Suisei Index](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
 ## Track Overview
 
-- **Platform:** picoctf
+- **Platform / Track:** picoCTF ([Browse interactive track view →](/series/picoctf/))
 - **Total Deep Write-ups:** **60**
-- **Primary Focus:** Forensics · Intermediate
-- **Official Portal:** [https://nguendung.github.io](https://nguendung.github.io)
+- **Difficulty Spread:** 40 Beginner · 20 Intermediate
+- **Domains Covered:** Web (13), Forensics (12), Reverse Engineering (11), Crypto (11), Pwn (8), Linux (5)
+- **Official Portal:** [https://play.picoctf.org/](https://play.picoctf.org/)
 
 ---
 
@@ -48,10 +49,10 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **picoct
 | 13 | [picoCTF 2021 — Wireshark Doo Dooo Do Doo](/posts/picoctf-2021-wireshark-doo-dooo-do-doo/) | Forensics | Beginner |
 | 14 | [picoCTF 2022 — Redaction Gone Wrong](/posts/picoctf-2022-redaction-gone-wrong/) | Forensics | Beginner |
 | 15 | [picoCTF 2023 — PcapPoisoning](/posts/picoctf-2023-pcappoisoning/) | Forensics | Beginner |
-| 16 | [picoCTF 2021 — Mod 26](/posts/picoctf-2021-mod-26/) | Crypto | Beginner |
-| 17 | [picoCTF 2024 — FactCheck](/posts/picoctf-2024-factcheck/) | Reverse Engineering | Intermediate |
-| 18 | [picoCTF 2021 — New Caesar](/posts/picoctf-2021-new-caesar/) | Crypto | Intermediate |
-| 19 | [picoCTF 2024 — Blame Game & Binhexa](/posts/picoctf-2024-blame-game-and-binhexa/) | Linux | Beginner |
+| 16 | [picoCTF 2024 — FactCheck](/posts/picoctf-2024-factcheck/) | Reverse Engineering | Intermediate |
+| 17 | [picoCTF 2021 — Mod 26](/posts/picoctf-2021-mod-26/) | Crypto | Beginner |
+| 18 | [picoCTF 2024 — Blame Game & Binhexa](/posts/picoctf-2024-blame-game-and-binhexa/) | Linux | Beginner |
+| 19 | [picoCTF 2021 — New Caesar](/posts/picoctf-2021-new-caesar/) | Crypto | Intermediate |
 | 20 | [picoCTF 2022 — Substitution 0, 1 & 2](/posts/picoctf-2022-substitution0-1-2/) | Crypto | Intermediate |
 | 21 | [picoCTF 2022 — Credstuff](/posts/picoctf-2022-credstuff/) | Crypto | Beginner |
 | 22 | [picoCTF 2021 — Transformation](/posts/picoctf-2021-transformation/) | Reverse Engineering | Beginner |
@@ -98,10 +99,14 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **picoct
 
 ## Suggested Study Flow
 
-1. Work through the **Beginner** labs in order to lock in command-line, protocol, and debugging muscle memory.
-2. Tick **✓ Mark Solved** at the top of each post — your progress automatically updates the **Skill Radar** and **Shareable Profile Card** on [/stats/](/stats/) and syncs via Cloudflare D1.
-3. Cross-reference related defensive guides in [/playbooks/](/playbooks/) and test encodings/JWTs live inside the **🧰 CTF Toolbox (`Alt+T`)**.
+1. Start with the **Beginner** write-ups to lock in protocol, CLI, and triage habits before tackling **Intermediate** and **Advanced** challenges.
+2. Click **✓ Mark Solved** (or open **📖 Focus** mode for distraction-free reading) at the top of any article — your progress updates the live **Skill Radar** and **Profile Card** on [/stats/](/stats/) and syncs across devices via Cloudflare D1.
+3. Pair these walkthroughs with the deep defensive architecture guides in [/playbooks/](/playbooks/), or hit `Ctrl + K` anytime to jump straight to any challenge, tag, or track.
+
+---
+
+## Thanks for reading!
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

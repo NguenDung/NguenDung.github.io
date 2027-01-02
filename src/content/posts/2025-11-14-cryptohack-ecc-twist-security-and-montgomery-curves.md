@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In our previous ECC post we saw why constant-time ladders stop scalar bit timing leaks. Today we go one layer deeper into Curve25519's design: what happens when a peer sends an $x$-coordinate that doesn't even lie on the curve, and why **twist security** makes X25519 immune even without expensive $y$-coordinate validation.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -121,4 +121,4 @@ Because scalar clamping forces $k \equiv 0 \pmod{8}$ (also $\equiv 0 \pmod{4}$),
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

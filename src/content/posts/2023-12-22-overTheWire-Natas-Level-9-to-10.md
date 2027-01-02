@@ -139,4 +139,4 @@ Better yet, don't spawn a shell at all: for searching a static word list in PHP,
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

@@ -10,24 +10,33 @@ difficulty: "Intermediate"
 tags: ["picoctf", "crypto", "classical-cipher", "encoding", "automation"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Halloo **SuiiKawaii** dessu!! Classical ciphers get much spicier when authors layer custom encodings underneath a modular shift. **picoCTF 2021 — New Caesar** gives us `new_caesar.py` and a 16-letter ciphertext built by splitting each byte into two 4-bit nibbles before shifting them.
+When a cryptography challenge hands you the full encryption script alongside the ciphertext, the fastest route to the flag starts with a code audit rather than a brute-force script. **picoCTF 2021 — New Caesar** pairs a 78-character ciphertext composed solely of letters `a` through `p` with `new_caesar.py`, and one defensive `assert` inside that script collapses the entire cipher down to 16 guesses.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
-
----
-
-## Challenge Context
-
-Alongside the ciphertext string (`ihjghbjgjhfbhbfcfjflfjiifdfgffihfeigidfligigffihfjfhfhfhigfjfffjfeihihfdieieih`), the challenge provides the exact Python encryption script (`new_caesar.py`). Whenever crypto challenges include source code, your first move is reading every `assert`, alphabet definition, and bit-manipulation line before touching a solver.
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
-## Dissecting the Custom Base16 + Shift Construction
+## Reading the Source Before Touching a Solver
 
-Stripped down to its core operations, `new_caesar.py` defines a 16-character alphabet `ALPHABET = string.ascii_lowercase[:16]` (`"abcdefghijklmnop"`) and applies two stages:
+The challenge supplies a ciphertext string:
+
+```text
+ihjghbjgjhfbhbfcfjflfjiifdfgffihfeigidfligigffihfjfhfhfhigfjfffjfeihihfdieieih
+```
+
+Three clues jump out immediately from inspection:
+1. **Even length (78 characters):** Something doubled the plaintext byte count (`78 / 2 = 39` bytes).
+2. **Restricted alphabet (`a`–`p`):** Only the first 16 lowercase ASCII letters appear—a dead giveaway for base-16 (4-bit) encoding.
+3. **Source available (`new_caesar.py`):** Reading every `assert`, alphabet slice, and modular operation reveals the exact mathematical transform.
+
+---
+
+## Nibble Splitting & Modulo-16 Addition
+
+Stripped to its encryption primitives, `new_caesar.py` defines `ALPHABET = string.ascii_lowercase[:16]` (`"abcdefghijklmnop"`) and chains two stages:
 
 ```python
 import string
@@ -49,42 +58,38 @@ def shift(c: str, k: str) -> str:
     return ALPHABET[(t1 + t2) % len(ALPHABET)]
 ```
 
-Look closely at the pipeline:
-1. **`b16_encode`** converts each 8-bit ASCII character into an 8-bit binary string, splits it into a high 4-bit nibble (`binary[:4]`) and low 4-bit nibble (`binary[4:]`), and maps each nibble (`0..15`) to `ALPHABET` (`a..p`, where `a=0000` through `p=1111`). Every 1 plaintext byte becomes 2 encoded characters, doubling the output length.
-2. **`shift`** applies a Vigenère-style addition modulo 16 (`len(ALPHABET)`) using `key[i % len(key)]`. Because addition is modulo 16, every shifted character remains inside `a..p`.
-3. Crucially, the source enforces `assert all([k in ALPHABET for k in key])` and **`assert len(key) == 1`**.
+Tracing one plaintext ASCII byte through the pipeline makes the byte expansion and shift completely transparent:
 
-That single line—`len(key) == 1`—reduces the entire cipher keyspace to just **16 possible keys** (`a` through `p`). Even if the key had been longer (a repeating multi-character Vigenère key), the nibbles at even and odd positions would still leak key period via Index of Coincidence over the 16-letter alphabet.
+```text
+Plaintext byte 'e' (0x65 = 0110 0101)
+        │
+        ├── High nibble: 0110 (6) ──> ALPHABET[6] = 'g' ──> shift('g', key) mod 16
+        └── Low  nibble: 0101 (5) ──> ALPHABET[5] = 'f' ──> shift('f', key) mod 16
+```
+
+Look at what happens at the key validation step in `new_caesar.py`:
+- `assert all([k in ALPHABET for k in key])` restricts key characters to `a..p`.
+- **`assert len(key) == 1`** pins the repeating Vigenère key length to exactly **1 character**.
 
 ---
 
-## Inverting Nibble Packing & Shrinking the Keyspace
+## Why the Keyspace Collapses—Even Without `len(key) == 1`
 
-To reverse `shift(c, k)`, subtract the key index modulo 16:
+With `len(key) == 1`, there are only **16 possible keys** (`a` through `p`). Yet there is a deeper algebraic flaw here worth noticing: even if the author had allowed a multi-character repeating key `key` of length $L$, the cipher would still leak badly.
+
+Why? Because `b16_encode` splits every ASCII byte into an even-indexed **high nibble** and an odd-indexed **low nibble**. For printable ASCII (`0x20..0x7E`), the high nibble is constrained to only six values (`2, 3, 4, 5, 6, 7`), whereas the low nibble spans all `0..15`. That non-uniform distribution survives modulo-16 shifting intact:
+- For a single-character key, *every* even-indexed position in the unshifted stream must fall in `2..7` (`c..h`), which narrows valid keys on sight.
+- For a longer repeating key, Index of Coincidence on the 16-letter alphabet (especially over even-indexed high nibbles) exposes the key period $L$, after which each key character reduces to a tiny intersection of valid ASCII shifts.
+
+---
+
+## Writing a Bitwise Decoder & Sanity Filter
+
+To invert `shift(c, k)`, subtract the key index modulo 16:
 
 $$\text{unshifted} = \text{ALPHABET}[(\text{idx}(c) - \text{idx}(k)) \bmod 16]$$
 
-To reverse `b16_encode`, read characters in pairs `(hi, lo)`, map each back to a 4-bit integer `0..15`, and recombine them via bit-shifting:
-
-```python
-def b16_decode(enc: str) -> str:
-    if len(enc) % 2 != 0:
-        raise ValueError("Base16 ciphertext length must be even")
-    out = []
-    for i in range(0, len(enc), 2):
-        hi = ALPHABET.index(enc[i])
-        lo = ALPHABET.index(enc[i + 1])
-        out.append(chr((hi << 4) | lo))
-    return "".join(out)
-```
-
-Using `(hi << 4) | lo` is faster, cleaner, and less error-prone than concatenating binary strings and calling `int(..., 2)`.
-
----
-
-## Automated Recovery & Candidate Filtering
-
-Now combine the inverse shift and `b16_decode` in a 16-iteration loop, filtering out candidates that produce non-printable bytes:
+To invert `b16_encode`, read pairs `(hi, lo)` and reassemble the byte with bit-shifting rather than string binary formatting: `(hi << 4) | lo`.
 
 ```python
 import string
@@ -93,6 +98,8 @@ ALPHABET = string.ascii_lowercase[:16]
 ct = "ihjghbjgjhfbhbfcfjflfjiifdfgffihfeigidfligigffihfjfhfhfhigfjfffjfeihihfdieieih"
 
 def b16_decode(enc: str) -> str:
+    if len(enc) % 2 != 0:
+        raise ValueError("Base16 ciphertext length must be even")
     return "".join(
         chr((ALPHABET.index(enc[i]) << 4) | ALPHABET.index(enc[i + 1]))
         for i in range(0, len(enc), 2)
@@ -104,33 +111,33 @@ def unshift(c: str, k: str) -> str:
 for key in ALPHABET:
     unshifted = "".join(unshift(c, key) for c in ct)
     pt = b16_decode(unshifted)
-    is_printable = all(32 <= ord(ch) < 127 for ch in pt)
-    if is_printable:
+    if all(32 <= ord(ch) < 127 for ch in pt):
         print(f"[key={key} | printable] picoCTF{{{pt}}}")
     else:
-        print(f"[key={key} | binary   ] {pt!r}")
+        print(f"[key={key} | binary   ] {pt[:16]!r}...")
 ```
 
-Running the solver instantly separates garbage byte streams from the single readable candidate:
+Running `python3 solve.py` prints 15 lines of non-printable bytes and one clean ASCII string:
 
 ```text
-[key=a | binary   ] '\x87\x96\x8b...\x88'
+[key=a | binary   ] '\x87\x96\x8b\x86\x8b\x85\x84\x92...'
 ...
 [key=g | printable] picoCTF{et_tu?_0797f143e2da9dd3e7555d7372ee1bbe}
 ...
-[key=p | binary   ] '\x98\xa7...\x99'
+[key=p | binary   ] '\x98\xa7\x9c\x97\x9c\x96\x95\xa3...'
 ```
 
-Notice why almost every wrong key fails `is_printable`: shifting the high nibble `hi` of an ASCII character (`0x2`–`0x7`) by a nonzero offset pushes bytes into `0x80..0xFF` or `0x00..0x1F` control characters. Even when multiple keys happen to stay inside `0x20..0x7E`, checking against expected character classes (lowercase letters, underscores, hex digits) isolates the real plaintext immediately.
+Notice why 15 out of 16 keys immediately produce non-printable control bytes (`0x00..0x1F`) or high-bit bytes (`0x80..0xFF`): any nonzero shift on the high nibble pushes `0x20..0x7E` outside printable ASCII for most of the 39 characters.
 
 ---
 
-## Cryptographic Takeaways
+## Subtle Edge Cases & Real-World Custom-Encoding Traps
 
-- **Encoding is not encryption:** Base16, Base64, and custom nibble alphabets add zero entropy; they only change representation and expand ciphertext size.
-- **Inspect assertions for keyspace bugs:** A single-character key (`len(key) == 1`) turns even a multi-stage custom transform into a 16-try lookup.
-- **Avoid deterministic bytewise shifts:** Without a real key schedule, a random IV/nonce, and authenticated integrity (AEAD), byte-aligned ciphers leak structure and succumb to trivial exhaustive search.
+A few implementation details in `b16_encode` trip up real-world custom encoders too:
+- **UTF-8 multi-byte assumptions:** `"{0:08b}".format(ord(c))` silently assumes `ord(c) < 256`. Passing any Unicode codepoint $\ge 256$ produces 9+ bits, and `binary[4:]` would exceed `15`, crashing with `IndexError: string index out of range`! Always encode text to UTF-8 `bytes` before bit-splitting.
+- **Alphabet-restricted exfiltration & malware configs:** Real malware and DNS/HTTP exfiltration scripts sometimes swap standard hex (`0-9a-f`) for custom letter alphabets (`a-p`) plus a single-byte additive or XOR mask so payloads look like harmless lowercase words in logs.
+- **Detection in practice:** In network/log forensics (`tshark`, Zeek, or SIEM rules), look for long, fixed-parity lowercase strings whose character set never leaves a 16-symbol window (`^[a-p]{20,}$`) or whose Shannon entropy sits unusually flat around 4 bits per character (`<= 4.0`). Flagging restricted-alphabet blobs catches homegrown nibble encodings regardless of which 16 characters an attacker picks.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

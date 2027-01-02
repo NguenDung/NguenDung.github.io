@@ -297,4 +297,4 @@ Three independent layers neutralize this entire class of vulnerability on contem
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

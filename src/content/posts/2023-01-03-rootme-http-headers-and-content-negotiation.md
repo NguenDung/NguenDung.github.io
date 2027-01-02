@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Today we're kicking off the Root-Me Web track with **Root-Me — HTTP Headers, User-Agent & Content Negotiation Audit**. Even though header manipulation is classified as an introductory challenge, the exact same trust assumption still shows up in modern reverse-proxy setups, feature-flag gates, and multi-tenant APIs.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -141,4 +141,4 @@ async def service_status(
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

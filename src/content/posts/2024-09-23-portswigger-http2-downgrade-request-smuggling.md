@@ -16,7 +16,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** here! ✨ Today we are tackling one of the most impactful infrastructure bugs in modern web stacks: **HTTP/2 Downgrade Request Smuggling (`H2.CL` and `H2.TE`)**. Even though HTTP/2 itself is binary-framed and immune to framing ambiguity, translating HTTP/2 into HTTP/1.1 on a reverse proxy reintroduces classic desynchronization unless proxies strictly sanitize headers or speak HTTP/2 end-to-end.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -157,4 +157,4 @@ If an HTTP/1.1 backend ever encounters a framing parse error (`400 Bad Request` 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

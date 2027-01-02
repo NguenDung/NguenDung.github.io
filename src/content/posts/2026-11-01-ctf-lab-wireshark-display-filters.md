@@ -15,7 +15,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Opening a 100 MB `.pcapng` in the Wireshark GUI and scrolling frame by frame is the fastest way to burn half your CTF clock. Pairing high-signal display filters with headless `tshark` pipelines lets you map protocols, follow streams, and carve transferred payloads in under a minute.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -132,4 +132,4 @@ tshark -r capture.pcapng -Y "dns.txt" \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/re/sui.gif)

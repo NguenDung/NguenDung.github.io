@@ -18,7 +18,7 @@ readingTime: 3
 Halloo **SuiiKawaii** dessu!! ✨ Welcome backkk 🔥  
 After Bandit & Narnia, it’s time to face something even juicier — **Behemoth** 🗡️🐉.  
 
-![Suii](/assets/images/behemoth/sui.gif)
+![Suii](/assets/images/picoctf/suisei-8.gif)
 
 This post is the **master index** for my Behemoth walkthroughs. Nothing fancy here — just one place to keep everything organized so you can jump straight into the levels. Strap in, binary exploitation time! 🚀
 
@@ -126,6 +126,6 @@ Keep hacking, keep learning, keep breaking (responsibly) 📝💥
 
 Until next time — **Otsumachi!!** 💖☄️✨  
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)
 
 

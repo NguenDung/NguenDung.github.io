@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, **SuiiKawaii** here! 💙✨ In **CyberDefenders — BankingTroubles: Hunting Self-Signed Certs & JA3 Fingerprints**, the adversary hides C2 communications inside TLS. Even without session keys (`SSLKEYLOGFILE`), TLS handshakes leak huge amounts of structural metadata—cipher preferences, elliptic curves, SNI headers, and X.509 certificate anomalies—that let defenders isolate banking trojan beacons reliably.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -163,4 +163,4 @@ alert tls $HOME_NET any -> $EXTERNAL_NET any (
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

@@ -17,7 +17,7 @@ readingTime: 3
 
 Halloo **SuiiKawaii** dessu!! Welcome back. This page is the **master index** for my Narnia walkthroughs — today we’re diving into classic **binary exploitation** on Linux: overflows, format strings, env tricks, and SUID shells 🗣️🔥🔥🔥!!
 
-![Sui](/assets/images/narnia/sui.gif)
+![Sui](/assets/images/bandit/suipad.gif)
 
 ## Introduction
 
@@ -118,5 +118,5 @@ Keep tinkering, keep notes, and keep it legal. You got this 💪
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)
 

@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Memory corruption in C and C++ rarely happens because someone skipped a single magic switch; it turns exploitable when missing compiler mitigations leave GOT entries writable, stack frames unguarded, or undefined behavior silent until production. Standardizing **two distinct flag profiles**—one for **hardened production binaries** (Full RELRO, PIE, CET, Fortify) and one for **CI fuzzing/testing** (ASan + UBSan)—catches bugs early and sharply raises exploitation cost.
 
-![Suisei Binary Hardening](/assets/ringo.gif)
+![Suisei Binary Hardening](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -141,4 +141,4 @@ Seeing `Full RELRO`, `Canary found`, `NX enabled`, `PIE enabled`, `FORTIFY: Yes`
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

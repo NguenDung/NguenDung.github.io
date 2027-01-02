@@ -17,7 +17,7 @@ readingTime: 3
 
 Halloo **SuiiKawaii** dessu!! Glad to see you again 💖. This page is the **master index** for my Krypton walkthroughs — actually i don’t have much to say because one more time as the title and description already tell you what this is about sooo yeah today we gonna do some OverTheWire Krypton 🗣️🔥🔥🔥!!
 
-![Sui placeholder](/assets/images/krypton/sui.gif)
+![Sui placeholder](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -118,4 +118,4 @@ Keep playing, keep breaking (legally!), keep notes — **you got this** 💪
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema placeholder](/assets/images/advice/cinema.gif)
+![Cinema placeholder](/assets/images/ai/ai.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Multi-factor authentication looks reassuring on an architecture diagram, yet subtle state-machine flaws often let attackers skip the second factor entirely or brute-force a 4- to 6-digit OTP in seconds. In this guide, we examine the classic MFA implementation traps and build a step-up session model with strict per-challenge attempt caps, short TTLs, and single-use backup codes.
 
-![Suisei Intro](/assets/images/suisei/chibi.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -143,4 +143,4 @@ tests/test_mfa_flow.py::test_backup_code_cannot_be_reused_concurrently PASSED
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wah.gif)

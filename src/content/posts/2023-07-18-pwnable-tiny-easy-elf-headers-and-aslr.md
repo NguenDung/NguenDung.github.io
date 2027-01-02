@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we are cracking open **pwnable.kr — tiny_easy**, one of the smallest runnable binaries you will ever meet, to explore how the Linux kernel parses hand-crafted ELF headers and why 32-bit ASLR entropy behaves dramatically differently from 64-bit address space randomization. Let's inspect every byte!
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -121,4 +121,4 @@ sysctl kernel.randomize_va_space vm.mmap_rnd_bits
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

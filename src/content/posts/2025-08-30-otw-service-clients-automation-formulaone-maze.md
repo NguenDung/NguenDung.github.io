@@ -15,7 +15,7 @@ readingTime: 7
 
 In FormulaOne/Maze (and many modern CTFs), you’re not just “solving a puzzle”—you’re **speaking a protocol**. This tutorial is a field guide to **recon** (pcap + filters), **protocol reverse engineering**, **client building** (Python sockets / asyncio / pwntools), **traffic interception** (mitmproxy), and **robust automation** (timeouts, retries, assertions, logging). The goal: **stable solvers** that survive flaky I/O, weird encodings, and grumpy services.
 
-![Sui](/assets/images/automation/sui.gif)
+![Sui](/assets/images/picoctf/suisei-4.gif)
 
 If you’re following my series, peek the official pages: **[OverTheWire — FormulaOne](https://overthewire.org/wargames/formulaone/)** and **[Maze](https://overthewire.org/wargames/maze/)**.
 
@@ -570,5 +570,5 @@ Think **pcap → spec → tiny client → robust solver**. Once you can **speak*
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)
 

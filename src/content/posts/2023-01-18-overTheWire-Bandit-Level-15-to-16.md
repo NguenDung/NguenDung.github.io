@@ -152,4 +152,4 @@ Notice how `openssl s_client`, `ncat --ssl`, and `socat ... verify=0` all happil
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/leviathan/sui.gif)

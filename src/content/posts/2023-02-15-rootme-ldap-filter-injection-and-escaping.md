@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Wrapping up this batch of Root-Me Web notes, we're tackling **Root-Me — LDAP Filter Injection & RFC 4515 Escaping Controls**. Directory services power enterprise SSO and internal portals everywhere, yet LDAP's Polish prefix notation trips up developers who assume SQL-style quote escaping protects directory lookups.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -138,4 +138,4 @@ function authenticateLdapUser($ldapConn, string $username, string $password): bo
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wah.gif)

@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi!! **SuiiKawaii** here! ✨ RSA feels unbreakable when you look at a 2048-bit modulus $N = p \cdot q$, yet choosing a tiny exponent to "optimize performance" collapses the entire cryptosystem in milliseconds. In Root-Me's intermediate RSA challenges, two classic mistakes appear repeatedly: a tiny public exponent $e$ with unpadded plaintext, and a tiny private exponent $d$ vulnerable to Wiener's continued-fraction attack. Let's analyze the math behind both and verify them cleanly in Python.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -164,4 +164,4 @@ plaintext = private_key.decrypt(
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

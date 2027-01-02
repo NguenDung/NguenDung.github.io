@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we are looking at **Bashed**, a classic beginner-friendly Linux box that packs an uncomfortably realistic operational lesson. Even without memory corruption or exotic zero-days, leaving one diagnostic script in a webroot and loosening permissions on a scheduled job folder is enough to hand over an entire host.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -110,4 +110,4 @@ Key takeaways to bring into every Linux host audit:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

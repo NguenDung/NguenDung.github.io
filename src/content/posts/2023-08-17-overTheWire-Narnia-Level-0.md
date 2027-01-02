@@ -125,6 +125,6 @@ Wargames intentionally expose vulnerable SUID binaries so you can study memory s
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)
 
 

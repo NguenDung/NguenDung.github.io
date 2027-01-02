@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ In this intermediate Root-Me Web write-up we're digging into **Root-Me — PHP Wrappers, Local File Inclusion & Path Canonicalization**. Dynamic template loaders look innocent enough—just `include` a page parameter—until stream wrappers turn an unexecuted source file into readable Base64 output.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -142,4 +142,4 @@ expose_php = Off
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

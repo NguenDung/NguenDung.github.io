@@ -237,4 +237,4 @@ Turning a single `snprintf` call into an arbitrary function-pointer overwrite re
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

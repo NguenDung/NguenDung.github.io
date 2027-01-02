@@ -16,7 +16,7 @@ readingTime: 5
 
 Yahallo, **SuiiKawaii** here! ✨ In CryptoHack's hashing track, **Hash Length Extension** is the canonical demonstration of why a collision-resistant hash function is *not* automatically a secure Message Authentication Code (MAC). If an API builds session signatures as `SHA256(secret || data)`, anyone who knows a valid `(data, digest)` pair and `len(secret)` can forge a valid digest for `data || padding || extra_data` without ever learning `secret`.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ## Merkle–Damgård Mechanics & Why Output Equals Internal State
 
@@ -153,4 +153,4 @@ Extended valid: False
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

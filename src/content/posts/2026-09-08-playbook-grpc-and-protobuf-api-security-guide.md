@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Because gRPC runs over binary HTTP/2 framing instead of human-readable JSON, teams often assume internal `.proto` contracts are "obscure enough" to stay safe. In reality, unhardened gRPC services routinely leak their entire RPC catalog via Server Reflection, accept unbounded `repeated` payloads, and leave long-lived HTTP/2 streams vulnerable to resource exhaustion. Let's lock them down!
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -153,4 +153,4 @@ route:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 👋✨ In TryHackMe's **MITRE ATT&CK** room, the real skill isn't memorizing T-codes—it's taking messy endpoint telemetry, mapping attacker behavior accurately to Tactics and Techniques, and proving which blind spots your SOC still needs to close. Let's walk through a practical SOC mapping workflow from raw logs to Sigma rules and coverage scoring!
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -157,4 +157,4 @@ Once gaps like `T1003.001` (LSASS access) appear, export the results into **ATT&
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

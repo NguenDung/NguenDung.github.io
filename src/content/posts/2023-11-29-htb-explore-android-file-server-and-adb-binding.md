@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi~! **SuiiKawaii** here! 💙✨ **HTB — Explore** takes us off standard x86 Linux and onto an Android target! It's a super illuminating beginner challenge because it models two classic mobile/IoT security gaps: an unauthenticated third-party file-sharing HTTP service bound to all interfaces, and an Android Debug Bridge (`adbd`) TCP listener reachable over local port forwarding.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -115,4 +115,4 @@ In addition, set `android:usesCleartextTraffic="false"` in `AndroidManifest.xml`
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Konnichiwa — **SuiiKawaii** here! 💙☄️ In an earlier note we locked down authorization-code flows with PKCE and `state`. Today we tackle the sibling anti-pattern that still haunts legacy SPAs and multi-tenant identity providers: **OAuth Implicit Flow (`response_type=token`) paired with wildcard `redirect_uri` rules**. Let's see how URL fragments survive HTTP redirects to leak bearer tokens, and how to retire both patterns cleanly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -159,4 +159,4 @@ spa-v2 -> ['OK']
 
 Keep your tokens out of URL fragments and your redirect allowlists exact — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

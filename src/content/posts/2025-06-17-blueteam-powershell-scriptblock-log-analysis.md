@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ One of the most satisfying moments in Windows log hunting is watching five layers of backtick, `-join`, and Base64 obfuscation melt away inside `Microsoft-Windows-PowerShell/Operational`. Today we're digging into **PowerShell Event ID 4104**, how ScriptBlock logging differs from process-creation logs, and how to reassemble and decode staged payloads during incident response.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -166,4 +166,4 @@ Pair telemetry with prevention so attackers cannot simply abuse Full Language Mo
 
 Keep your ScriptBlock logs shipping to the SIEM — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

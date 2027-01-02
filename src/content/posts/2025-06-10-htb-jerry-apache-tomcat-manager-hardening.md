@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're revisiting **Hack The Box — Jerry**, a classic beginner box that cleanly illustrates why leaving Apache Tomcat's management console exposed with factory credentials is equivalent to handing out remote code execution. Let's trace the exposure mechanics, verify how Tomcat evaluates WAR archives, and walk through the exact configuration changes that close this attack path permanently.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -126,4 +126,4 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/manager/html
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

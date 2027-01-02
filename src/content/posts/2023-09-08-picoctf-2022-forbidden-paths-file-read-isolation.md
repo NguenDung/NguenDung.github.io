@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 💙✨ Today we're reviewing **picoCTF 2022 — Forbidden Paths**, a clean Beginner Web challenge that demonstrates why blocking absolute paths in PHP does almost nothing when relative `../` sequences remain valid. Let's look at how the working directory shapes path resolution and how `basename()`, `realpath()`, and explicit lookup maps lock file reads down completely.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -161,4 +161,4 @@ encoded=404
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

@@ -472,5 +472,5 @@ This exploit relies on three separate flaws that modern C practices and compiler
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/krypton/sui.gif)
 

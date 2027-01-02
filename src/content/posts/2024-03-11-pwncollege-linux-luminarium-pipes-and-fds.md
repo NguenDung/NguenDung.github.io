@@ -15,7 +15,7 @@ readingTime: 5
 
 Yahallo! **SuiiKawaii** here! ✨ In pwn.college's Linux Luminarium module, a huge share of early "why didn't my command work?" moments come down to not picturing what the kernel actually does when a shell redirects streams, spawns pipes, and forks child processes. Let's trace file descriptors, `dup2()` ordering, FIFOs, and `O_CLOEXEC` inheritance from the inside out.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -131,4 +131,4 @@ If you run that binary, `/proc/self/fd` inside `/bin/ls` will still list `leaked
 
 May your pipelines never deadlock and your descriptors always close cleanly — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

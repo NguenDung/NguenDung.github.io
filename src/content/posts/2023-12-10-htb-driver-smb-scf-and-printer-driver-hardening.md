@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo~! **SuiiKawaii** here! 💙☄️ **HTB — Driver** is a sharp Windows/networking lab that spotlights two classic enterprise headaches: **outbound SMB credential coercion** triggered by uploaded `.scf` files on a file-backed firmware portal, and **PrintNightmare** (`Point and Print` privilege escalation) on the Print Spooler service. Let's break down both mechanics and how defenders eliminate them at scale.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -136,4 +136,4 @@ level: high
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

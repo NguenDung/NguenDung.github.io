@@ -207,4 +207,4 @@ Writing an unencrypted private key to `/tmp` works for a wargame pivot, but on a
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Encryption hides HTTP request bodies and DNS tunnels encode commands inside benign-looking domain queries, yet attackers still can't hide **physics and statistics**. Today we'll walk through how I triage suspicious `.pcapng` captures using `tshark` and Python to catch periodic C2 beacons, high-entropy DNS tunnels, and anomalous TLS metadata.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -146,4 +146,4 @@ Defensively, **block direct outbound UDP/TCP port 53** at the perimeter firewall
 
 Keep watching those flow deltas — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

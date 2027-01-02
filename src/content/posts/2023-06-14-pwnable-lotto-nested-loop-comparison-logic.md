@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi! **SuiiKawaii** here — today we are auditing **pwnable.kr — lotto**, one of the cleanest examples of a pure business-logic bug in C. There is no buffer overflow, no format string, and no heap corruption here: the binary compiles cleanly, reads `/dev/urandom` properly, and still fails its security invariant because of a broken nested loop!
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -137,4 +137,4 @@ If the game rules also require 6 *distinct* numbers (like a real lottery), enfor
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

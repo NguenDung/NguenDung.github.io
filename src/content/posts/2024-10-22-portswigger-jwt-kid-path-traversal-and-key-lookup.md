@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 💙✨ The JSON Web Signature (`JWS`) `kid` (Key ID) header exists to make key rotation painless: instead of trying every active signing key in a loop, the verifier checks `kid` to grab the right key immediately. The trouble starts when developers treat `kid` as a trusted filesystem path or database query fragment instead of an opaque lookup token. Let's walk through why that fails and replace it with a strict in-memory key map.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -162,4 +162,4 @@ tests/test_jwt_kid.py::test_kid_traversal_and_alg_confusion_rejected PASSED   [1
 
 Keep your signing keys off the user's filesystem path — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

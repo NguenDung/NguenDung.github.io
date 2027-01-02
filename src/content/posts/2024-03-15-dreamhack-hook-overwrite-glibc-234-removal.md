@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, everyone — **SuiiKawaii** here! 👋✨ In this note we dive into **Dreamhack — Malloc Hooks: Why glibc 2.34 Removed `__free_hook`**, examining why a decades-old debugging feature became one of the most notorious heap exploitation targets in Linux history, and how glibc 2.34 finally retired it from `libc.so.6`.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -131,4 +131,4 @@ gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o app_asan app.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

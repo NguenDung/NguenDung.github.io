@@ -10,24 +10,20 @@ difficulty: "Beginner"
 tags: ["picoctf", "forensics", "polyglot", "bash-cli"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Halloo **SuiiKawaii** dessu!! Just like Russian nesting dolls, **picoCTF 2021 — Matryoshka Doll** hides a PNG inside a ZIP inside another PNG, four layers deep. Today we will inspect the file signatures by hand, see *why* image viewers and archive tools both accept the exact same file, and peel every layer cleanly down to `flag.txt`.
+Two different file parsers can read the exact same sequence of bytes and reach completely valid—yet totally contradictory—conclusions about what the file is. Image decoders scan forward from byte `0` and stop the instant they hit an end-of-stream marker; archive utilities scan backward from `EOF` to locate their directory footer and ignore whatever sits ahead of it. **picoCTF 2021 — Matryoshka Doll** exploits that exact parser asymmetry four layers deep.
 
 ![Suisei](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-## Challenge Context
+## When Two File Formats Share One Byte Stream
 
-You download a single file named `dolls.jpg` alongside a hint referencing Matryoshka nesting dolls. Opening it in any normal image viewer renders an ordinary picture of a wooden doll — meaning the real payload is riding silently outside the decoded pixel stream.
+The challenge provides a single file named `dolls.jpg` alongside a hint referencing Russian nesting dolls. Opening `dolls.jpg` in an image viewer renders an ordinary picture of a wooden doll with zero visual distortion—no corrupted bottom rows, no error popups. That tells us immediately that any hidden data lives outside the decoded pixel buffer.
 
----
-
-## Initial Recon & Polyglot Mechanics
-
-Rule #1 of CTF forensics: **never trust a file extension**. Always start with magic-byte identification (`file`), hex inspection around the image trailer, and signature scanning (`binwalk`):
+Never trust a filename extension during triage. Starting with `file` (which inspects leading magic bytes via `libmagic`) and `binwalk` (which scans the entire byte stream for known format signatures) exposes two surprises right away:
 
 ```bash
 $ file dolls.jpg
@@ -43,11 +39,27 @@ DECIMAL       HEXADECIMAL     DESCRIPTION
 651700        0x9F1B4         End of Zip archive, footer length: 22
 ```
 
-Two details immediately stand out:
-1. Despite its `.jpg` filename, `dolls.jpg` starts with the 8-byte **PNG signature** (`89 50 4E 47 0D 0A 1A 0A`), not a JPEG SOI marker (`FF D8 FF`).
-2. Right after the PNG `IEND` chunk (`49 45 4E 44 AE 42 60 82`) at offset `0x428DE` (decimal `272606`), there is an appended **ZIP archive** containing `base_images/2_c.jpg` (`PK\x03\x04` = `50 4B 03 04`).
+First, `dolls.jpg` is not a JPEG (`FF D8 FF`) at all—it starts with the 8-byte PNG signature (`89 50 4E 47 0D 0A 1A 0A`). Second, at offset `0x428DE` (decimal `272606`), an entire ZIP archive containing `base_images/2_c.jpg` is concatenated onto the tail of the PNG. Notice the `TIFF image data` signature at `0x4284A` as well: PNG's `eXIf` chunk wraps a raw TIFF/EXIF header beginning with `MM\x00\x2A` (big-endian TIFF magic), so `binwalk` flags it as embedded metadata rather than a separate hidden file. Distinguishing benign metadata chunks from appended container signatures saves you from chasing false leads during triage.
 
-Why doesn't concatenating a ZIP break the PNG? Because **PNG decoders** parse chunks sequentially from offset `0x00` and terminate the instant they read the `IEND` CRC trailer. Conversely, **ZIP tools** (`unzip`, `7z`) begin at the **end of the file**, scan backward for the End of Central Directory record (`PK\x05\x06`), and compute offsets relative to that archive structure — ignoring any leading image bytes in front. Confirming that boundary with `xxd` makes the polyglot structure crystal clear:
+---
+
+## Offset Anatomy: Forward Chunk Parsing vs. Backward EOCD
+
+To see why concatenating a ZIP after a PNG creates a valid polyglot rather than a broken file, look at how both containers are laid out sequentially:
+
+```text
+Offset 0x00000                                   Offset 0x428D2      0x428DE             0x9F1CA
++--------------+------+--------+------+---------+-------------------+-------------------+-------+
+| PNG Magic    | IHDR | IDAT.. | EXIF | IEND    | ZIP Local Header  | Deflate Payload   | EOCD  |
+| 89 50 4E 47  |      | (zlib) | TIFF | + CRC32 | 50 4B 03 04       | base_images/2_c.. | 50 4B |
++--------------+------+--------+------+---------+-------------------+-------------------+-------+
+|--------------- libpng reads forward --------->| (stops at IEND)
+                                                 |<--------- unzip scans backward from EOF -----|
+```
+
+Every PNG chunk uses the layout `[4-byte length][4-byte type][payload][4-byte CRC32]`. The PNG specification encodes chunk semantics in the ASCII case bits of the 4-byte chunk name: uppercase first letters (`IHDR`, `IDAT`, `IEND`) mark *critical* chunks required for decoding, whereas lowercase first letters (`eXIf`, `tEXt`) mark *ancillary* chunks a viewer can safely ignore. A compliant parser like `libpng` walks chunks from offset `0x00`, validates each CRC32, and halts the moment it processes the zero-length `IEND` chunk (`49 45 4E 44 AE 42 60 82`). Whatever bytes follow `IEND` are never touched.
+
+ZIP tools take the opposite path. Because the ZIP format supports self-extracting SFX stubs prepended before the archive, `unzip` and `7z` seek to the end of the file, search backward for the End of Central Directory (EOCD) signature `50 4B 05 06`, and parse the Central Directory relative to that footer. Confirming the exact boundary at `0x428d0` with `xxd` shows `IEND`'s fixed CRC32 (`AE 42 60 82`) sitting directly adjacent to the ZIP local file header (`50 4B 03 04`):
 
 ```bash
 $ xxd -s 0x428d0 -l 32 dolls.jpg
@@ -57,18 +69,16 @@ $ xxd -s 0x428d0 -l 32 dolls.jpg
 
 ---
 
-## Step-by-Step Extraction & Verification
+## Peeling the Layers: Manual Carving vs. Recursive Extraction
 
-### Method 1: Manual Layer-by-Layer Unpacking (`dd` / `unzip`)
+### 1. Manual Carving with `dd` and `unzip`
 
-Understanding the manual route pays off whenever `binwalk` encounters non-standard offsets, encrypted entries, or trailing garbage:
+Running `unzip dolls.jpg` directly often works, though `unzip` warns about extra prepended bytes (`warning: 272606 extra bytes at beginning or within zipfile`) because the Central Directory records offsets relative to byte `0` of the standalone ZIP unless corrected with `zip -A`. Stricter parsers—such as custom validation scripts or streaming unzip utilities—can reject unadjusted offsets, so carving from byte `272606` with `dd` and running `unzip -t layer1.zip` to verify CRC32 checksums produces a clean archive before peeling each nested layer:
 
 ```bash
-# Carve the exact ZIP payload starting at byte 272606 (optional when unzip handles offsets)
 $ dd if=dolls.jpg of=layer1.zip bs=1 skip=272606 status=none
 $ unzip -q layer1.zip -d layer1
 
-# Peel layers 2, 3, and 4 sequentially
 $ unzip -q layer1/base_images/2_c.jpg -d layer2
 $ unzip -q layer2/base_images/3_c.jpg -d layer3
 $ unzip -q layer3/base_images/4_c.jpg -d layer4
@@ -79,35 +89,50 @@ $ cat layer4/flag.txt
 picoCTF{...}
 ```
 
-### Method 2: Recursive Extraction with `binwalk -eM`
+### 2. Recursive Extraction with `binwalk -eM`
 
-If a challenge nests 50 dolls instead of 4, manual `unzip` becomes tedious fast. Passing `-e` (`--extract`) and `-M` (`--matryoshka`) instructs `binwalk` to recursively scan and unpack every newly extracted artifact automatically:
+When a sample nests dozens of layers instead of four, passing `-e` (extract) and `-M` (matryoshka recursion) tells `binwalk` to re-scan every extracted output automatically:
 
 ```bash
 $ binwalk -eM dolls.jpg
-$ find _dolls.jpg.extracted -type f | sort
-_dolls.jpg.extracted/428DE.zip
-_dolls.jpg.extracted/base_images/2_c.jpg
-_dolls.jpg.extracted/base_images/_2_c.jpg.extracted/2D2FA.zip
-_dolls.jpg.extracted/base_images/_2_c.jpg.extracted/base_images/3_c.jpg
-_dolls.jpg.extracted/base_images/_2_c.jpg.extracted/base_images/_3_c.jpg.extracted/.../4_c.jpg
-_dolls.jpg.extracted/.../flag.txt
-
 $ find _dolls.jpg.extracted -name "flag.txt" -exec cat {} +
 picoCTF{...}
 ```
 
-*(Side note: notice the `TIFF image data` line `binwalk` printed at offset `0x4284A`? That is simply an embedded EXIF metadata chunk inside the PNG, not another hidden file.)*
+Watch out for two operational quirks when relying on `binwalk -eM`. First, `binwalk` extracts raw `zlib` streams (`0x29 Zlib compressed data`) alongside containers, generating noisy decompressed blobs unless filtered or pruned. Second, running automated recursive extraction against untrusted uploads without depth and size limits exposes your host to symlink traversal or `42.zip`-style decompression bombs. Before extracting anything, a five-line Python check can inspect the exact `IEND` boundary and verify whether trailing overlay bytes exist:
+
+```python
+with open("dolls.jpg", "rb") as f:
+    data = f.read()
+
+iend = data.find(b"IEND")
+trailer_offset = iend + 8  # 4-byte chunk type ("IEND") + 4-byte CRC32
+print(f"PNG ends at {trailer_offset:#x}, trailing bytes={len(data) - trailer_offset}")
+print(f"Trailing magic={data[trailer_offset:trailer_offset+4]!r}")
+```
 
 ---
 
-## Blue-Team Takeaways & Hardening
+## Defending Upload Pipelines Against Appended Polyglots
 
-Appended polyglots aren't just a CTF trick; malware droppers and exfiltration scripts abuse the exact same `image + archive` concatenation to bypass gateways that only inspect leading magic bytes (`libmagic`):
+Threat actors use the exact same `PNG + ZIP/HTML/JS` concatenation technique to smuggle payloads past upload gateways that only check file extensions, HTTP `Content-Type`, or leading `libmagic` signatures.
 
-- **Never trust extension or header-only validation** on user-uploaded images (`image/png`, `image/jpeg`).
-- **Apply Content Disarm & Reconstruction (CDR):** Decode uploaded images into raw pixel matrices and re-encode a clean PNG/JPEG server-side (e.g., with `Pillow` or `libvips`), which strips all trailing bytes past `IEND` or `EOI`.
-- **Cap recursive extraction in scanners:** Whenever automating `binwalk` or archive unpackers against untrusted uploads, enforce strict recursion-depth and total-uncompressed-byte limits inside an isolated sandbox to prevent zip-bomb DoS.
+- **Re-encode untrusted images (CDR):** Never serve raw user-uploaded images directly from static buckets. Decode uploads into a raw pixel buffer using `libvips` or `Pillow` and re-encode a clean PNG/JPEG—this strips every byte past `IEND` or JPEG's `EOI` (`FF D9`) along with risky EXIF/XMP chunks.
+- **Detect trailing overlays in scanners:** Flag any PNG where `file_size > iend_offset + 8`. A compact `yara` rule catches ZIP payloads appended directly after `IEND`:
+
+```yara
+rule PNG_Appended_Zip_Polyglot {
+    condition:
+        uint32be(0) == 0x89504E47 and
+        for any i in (0..filesize - 12): (
+            uint32be(i) == 0x49454E44 and
+            uint32be(i + 4) == 0xAE426082 and
+            uint32be(i + 8) == 0x504B0304
+        )
+}
+```
+
+- **Sandbox recursive unpackers:** Enforce strict caps on recursion depth, extracted entry count, and total uncompressed bytes whenever scanning nested containers. A tiny nested archive can expand into gigabytes via overlapping DEFLATE streams, exhausting disk or memory unless the extractor tracks cumulative decompressed output and rejects symlinks escaping the extraction root.
 
 ---
 
@@ -115,4 +140,4 @@ Appended polyglots aren't just a CTF trick; malware droppers and exfiltration sc
 
 Until next time — keep checking past `IEND` and stay curious — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/krypton/sui.gif)

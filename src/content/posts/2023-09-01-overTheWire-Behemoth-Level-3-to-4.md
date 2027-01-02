@@ -281,4 +281,4 @@ cat /etc/behemoth_pass/behemoth4
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

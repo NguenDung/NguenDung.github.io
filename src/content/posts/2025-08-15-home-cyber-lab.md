@@ -14,7 +14,7 @@ readingTime: 12
 
 Halloo, another time another post it’s me lovely **SuiiKawaii** again — this time we’re building your **home cybersecurity lab**. A virtual lab lets you learn hacking **legally and safely**: you practice on machines you own, isolated from your real network and data. In this guide, you’ll set up an **attacker VM** (Kali or Parrot), add a few **intentionally vulnerable targets**, wire them with the right **virtual network modes**, and learn a clean **snapshot workflow** so you can break things and roll back in seconds.
 
-![Suiw](/assets/images/homelab/Suiw.gif)
+![Suiw](/assets/images/picoctf/suisei-4.gif)
 
 > **Internal reads:** If you’re new to Linux, skim my post **[Mastering Linux for Cybersecurity](/posts/mastering-linux-for-cybersecurity/)** first. And when you’re ready to practice fundamentals, jump into **[OverTheWire Bandit Index](/posts/overthewire/bandit-overview/)**.
 
@@ -663,4 +663,4 @@ You now have a safe playground to learn. Keep the **attacker** on Host-only + NA
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

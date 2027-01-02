@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here — today we are examining **pwnable.kr — horcruxes**, a binary challenge that beautifully demonstrates why modern ELF executables rely on **PIE** (Position Independent Executables), stack canaries, and **Control-Flow Integrity (CFI)**. Instead of popping a shell, `horcruxes` isolates pure control-flow redirection: chaining calls across seven internal functions (`A()` through `G()`) and returning back to `ropme()`.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -109,4 +109,4 @@ gcc -O2 -Wall -Wextra -Werror=format-security \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

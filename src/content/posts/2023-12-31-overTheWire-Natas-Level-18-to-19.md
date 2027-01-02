@@ -151,4 +151,4 @@ Confusing **encoding** (hex, Base64, URL encoding) with **encryption or authenti
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

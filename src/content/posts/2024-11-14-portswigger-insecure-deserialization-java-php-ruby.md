@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Native binary and object serialization formats were built for trusted RPC peers, not browser cookies or public APIs. When an application feeds untrusted bytes into Java `ObjectInputStream`, PHP `unserialize()`, or Ruby `Marshal.load`, attackers do not need custom code execution bugs—they simply assemble classes already sitting on your classpath into a gadget chain. Let's break down why native streams fail and how to replace them with signed, strictly typed JSON.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -138,4 +138,4 @@ $ mvn test -Dtest=SafeLegacyDeserializerTest
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wink.gif)

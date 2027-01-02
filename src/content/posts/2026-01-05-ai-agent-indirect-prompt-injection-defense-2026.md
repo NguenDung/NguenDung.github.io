@@ -13,7 +13,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** here! 👋✨ Autonomous agents that browse docs, triage tickets, and fire API calls are everywhere now, which means a single poisoned webpage or calendar invite can turn your assistant into an attacker's remote shell. Today we are building real architectural guardrails against **indirect prompt injection and tool hijacking** — no fragile regex filters, just hard privilege boundaries.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -168,4 +168,4 @@ Running this check yields deterministic enforcement telemetry that your SIEM can
 
 Stay sharp and keep your trust boundaries outside the prompt — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

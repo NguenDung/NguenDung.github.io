@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In **TryHackMe — Daily Bugle**, a single unpatched Joomla! instance chains cleanly into full system compromise because of two classic operational oversights: delaying CMS security updates and handing a non-root user passwordless `sudo` access to `yum`. Let's unpack both layers from root cause to remediation.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -109,4 +109,4 @@ sudo systemctl enable --now yum-cron
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

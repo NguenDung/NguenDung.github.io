@@ -162,4 +162,4 @@ Implicitly trusting that an HTTP query or form parameter arrives as a `string` i
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wink.gif)

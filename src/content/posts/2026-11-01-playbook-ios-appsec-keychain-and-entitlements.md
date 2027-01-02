@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Mobile clients operate inside an environment you do not control: users back up phones to cloud accounts, enterprises inspect traffic, and security researchers attach Frida or dump decrypted `.ipa` bundles on jailbroken devices. On iOS, resilient client security starts with getting three fundamentals right: **Keychain accessibility classes & Secure Enclave binding**, **strict App Transport Security (ATS)**, and **clean release entitlements**.
 
-![Suisei Mobile Security](/assets/images/advice/book.gif)
+![Suisei Mobile Security](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -160,4 +160,4 @@ Verify three invariants automatically in the pipeline: `get-task-allow` is absen
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

@@ -130,4 +130,4 @@ Dash-prefixed filenames aren't just a quirky puzzle — they cause **argument in
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

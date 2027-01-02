@@ -10,28 +10,20 @@ difficulty: "Beginner"
 tags: ["picoctf", "crypto", "classical-cipher", "automation"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
 # picoCTF 2023 — Rotation
 
-Halloo **SuiiKawaii** dessu!! Today we are tackling **picoCTF 2023 — Rotation**, a beginner cryptography warm-up that looks like plain ROT13 at first glance until you test it and realize the alphabet was rotated by a different offset. Let's inspect the artifact, derive the shift mathematically, and build a clean solver you can reuse even when a challenge hides the flag prefix!
+One of the fastest traps to fall into on a beginner crypto challenge is seeing scrambled letters, assuming `ROT13` out of muscle memory, and wondering why the output is still nonsense. `ROT13` is just the single self-inverse member of a 26-element cyclic group $\mathbb{Z}_{26}$—and **picoCTF 2023 — Rotation** deliberately rotates by a different offset so you have to verify the shift instead of guessing.
 
-![Suisei Rotation](/assets/images/picoctf/suisei-3.gif)
-
----
-
-## Challenge Context
-
-> *"You will find the flag after decrypting this file."*
-
-The challenge provides a single downloadable text artifact named `encrypted.txt`. There are no network services, binaries, or RSA parameters—just a ciphertext string waiting for classical cryptanalysis.
+![Suisei Rotation](/assets/images/wsl/hi.gif)
 
 ---
 
-## Initial Recon & Ciphertext Inspection
+## Triage & Structural Fingerprinting of `encrypted.txt`
 
-Start by checking the file type, byte length, and raw contents in the terminal so we know whether we are dealing with Base64, hex, binary data, or an alphabetic substitution:
+The challenge hands over a single text file, `encrypted.txt`, with the prompt: *"You will find the flag after decrypting this file."* Before reaching for any decoder, check the file encoding, byte count, and raw characters in the terminal:
 
 ```bash
 file encrypted.txt && wc -c encrypted.txt && cat encrypted.txt
@@ -40,20 +32,32 @@ file encrypted.txt && wc -c encrypted.txt && cat encrypted.txt
 # xqkwKBN{z0bib1wv_l3kzgxb3l_4k71n5j0}
 ```
 
-Look closely at the shape of that string:
-- Curly braces `{` and `}` appear in the exact positions of a standard `picoCTF{...}` flag (`7` letters before `{`).
-- Case is preserved (`xqkw` is lowercase, `KBN` is uppercase, matching `pico` and `CTF`).
-- Digits (`0`, `1`, `3`, `4`, `5`, `7`) and underscores (`_`) remain untouched.
+Three structural fingerprints jump out immediately:
+1. **Punctuation stays fixed:** `{`, `}`, and `_` sit in the exact positions of a `picoCTF{...}` flag (`7` letters before `{`).
+2. **Case is preserved:** `xqkw` is lowercase and `KBN` is uppercase, mirroring `pico` and `CTF`.
+3. **Digits are untouched:** `0`, `1`, `3`, `4`, `5`, and `7` pass straight through unencrypted.
 
-Those three observations immediately rule out Base64, XOR over raw bytes, and polyalphabetic ciphers with a changing key across non-letters: we are looking at a **monoalphabetic Caesar rotation** over `A–Z` and `a–z` with an unknown shift `k`.
+Together, those three traits rule out Base64, raw byte XOR, and modern block/stream ciphers (all of which scramble non-alphabetic bytes and destroy length or punctuation alignment). Notice also what would look different if the author had used **ROT47** instead of an alphabetic shift: ROT47 rotates across all 94 printable ASCII characters (`!` through `~`), which would have shifted `{`, `}`, `_`, and the digits `0`–`7` into unrelated symbols too. Keeping digits and braces intact narrows the search straight down to a **monoalphabetic Caesar rotation** over `A–Z` and `a–z` with an unknown shift $k \in \{0..25\}$.
+
+Checking `file` and `wc -c` before touching a decoder is worth making automatic—when an artifact turns out to contain non-printable bytes or `0x00` padding instead of clean ASCII, switching early to `xxd` prevents wasting time on alphabetic solvers.
 
 ---
 
-## Caesar Cipher Mechanics & Known-Plaintext Shortcut
+## Modular Arithmetic & Known-Plaintext Recovery
 
-A Caesar cipher maps each letter index `x ∈ {0..25}` to `E_k(x) = (x + k) mod 26`, and decrypts via `D_k(y) = (y - k) mod 26` (equivalently shifting forward by `26 - k`). Because `picoCTF` challenges almost always follow a known flag format, we have a **7-character known plaintext** right at the start of the string: `picoCTF`.
+A Caesar cipher maps each zero-indexed letter $x \in \{0..25\}$ via $E_k(x) = (x + k) \bmod 26$, and inverts via $D_k(y) = (y - k) \bmod 26 \equiv (y + (26 - k)) \bmod 26$. Only $k = 13$ (`ROT13`) satisfies $k \equiv 26 - k \pmod{26}$, making it the unique non-trivial involution where applying the cipher twice returns the original text. Notice also that because addition modulo `26` is closed under composition ($E_{k_1}(E_{k_2}(x)) = E_{(k_1 + k_2) \bmod 26}(x)$), chaining multiple Caesar rotations adds zero extra security—it collapses right back into a single shift.
 
-Let's verify in Python whether every single letter of `xqkwKBN` shares the exact same modular distance to `picoCTF`:
+```text
+Plaintext :  p   i   c   o   C   T   F
+             │   │   │   │   │   │   │   (+8 mod 26)
+             ▼   ▼   ▼   ▼   ▼   ▼   ▼
+Ciphertext:  x   q   k   w   K   B   N
+             │   │   │   │   │   │   │   (+18 mod 26)
+             ▼   ▼   ▼   ▼   ▼   ▼   ▼
+Recovered :  p   i   c   o   C   T   F
+```
+
+Because `picoCTF` flags start with a known 7-letter prefix, we can check whether every character in `xqkwKBN` shares a constant modular offset from `picoCTF`:
 
 ```python
 ct_prefix = "xqkwKBN"
@@ -66,13 +70,13 @@ print("Decryption forward shift:", (26 - shifts[0]) % 26)
 # Decryption forward shift: 18
 ```
 
-Every single character shifted forward by `+8` during encryption (`p + 8 = x`, `i + 8 = q`, `c + 8 = k`, `o + 8 = w`, `C + 8 = K`, `T + 8 = B`, `F + 8 = N`). That confirms a pure **ROT-8** encryption (which we invert by rotating forward `+18`, i.e., `ROT-18`).
+Every letter shifted by `+8` during encryption, so rotating forward by `+18` (`ROT-18`, equivalently `-8 mod 26`) recovers the plaintext. *(Note a classic language gotcha if you port this to C or JavaScript: Python's `%` operator always returns a non-negative remainder for modulus `26`, whereas C/JS `%` can yield negative numbers on `y - k` unless you add `26` first.)*
 
 ---
 
-## Step-by-Step Analysis & Generalized Python Solver
+## Keyspace Exhaustion & Chi-Squared Ranking
 
-In real CTFs, sometimes the flag prefix itself is encoded or absent (for example, inside an intermediate stage before Base64 decoding). Rather than hardcoding `startswith("picoCTF{")`, a great toolkit helper tries all 26 shifts **and** ranks candidates using English character-frequency chi-squared scoring (`χ²`) whenever no known prefix matches.
+When a challenge hides the flag prefix—for example, inside an intermediate Base64 or hex stage—printing all 26 shifts or ranking them by English letter frequency ($\chi^2$) works reliably. One subtle edge case to guard against in Python: `str.isalpha()` returns `True` for accented Unicode letters (`é`, `ß`), which will trigger a `KeyError` on an ASCII frequency table unless you filter strictly against `string.ascii_lowercase`.
 
 ```python
 import string
@@ -94,7 +98,7 @@ def caesar_shift(text: str, k: int) -> str:
     return text.translate(trans)
 
 def chi_squared(text: str) -> float:
-    letters = [c.lower() for c in text if c.isalpha()]
+    letters = [c.lower() for c in text if c.lower() in EN_FREQ]
     total = len(letters) or 1
     counts = Counter(letters)
     return sum(((counts[ch] - (EN_FREQ[ch] / 100) * total) ** 2) / ((EN_FREQ[ch] / 100) * total) for ch in EN_FREQ)
@@ -113,7 +117,7 @@ for score, k, pt in sorted(candidates)[:3]:
 # k= 7 (chi2=164.11): etrfREU{g0ipi1dc_s3rgnei3s_4r71u5q0}
 ```
 
-And if you only have a shell on a minimal box with no Python needed, `tr` performs the exact same alphabet translation in one line—and you can verify reversibility immediately:
+Keep in mind another realistic failure mode: on very short ciphertexts or heavy leetspeak (`r0tat1on_d3crypt3d`, where digits replace `o`, `i`, and `e`), $\chi^2$ statistics measure normalized squared deviation between observed letter counts and expected English frequencies. With fewer than ~30 letters, a single missing `e` or extra `k` adds noise, so the true shift can occasionally slip to rank #2 or #3. Printing the top 3–5 candidates alongside structural regex checks (`picoCTF{`) prevents false negatives. If you just want a quick POSIX shell verification with no Python script, `tr` performs the exact 26-letter rotation directly:
 
 ```bash
 tr 'A-Za-z' 'S-ZA-Rs-za-r' < encrypted.txt
@@ -122,12 +126,12 @@ tr 'A-Za-z' 'S-ZA-Rs-za-r' < encrypted.txt
 
 ---
 
-## Key Takeaways
+## From Classical Shifts to Modern Crypto Hygiene
 
-- **Keyspace exhaustion beats guessing:** A monoalphabetic shift has only 25 non-trivial keys; always check `range(26)` instead of assuming ROT13.
-- **Known plaintext gives instant verification:** Comparing `xqkwKBN` against `picoCTF` proves both the shift (`8`) and the cipher type in one line of arithmetic.
-- **Keep `str.maketrans` in your muscle memory:** Using `str.translate` is faster, cleaner, and less error-prone than manual `ord()`/`chr()` branching during live competitions.
+- **Why substitution fails immediately:** A 26-key space is exhausted in microseconds, and leaving punctuation, word lengths, case, and letter frequencies intact leaks structure even without known plaintext. Even a full arbitrary substitution (`26!` permutations) falls quickly to frequency analysis and hill-climbing over bigrams.
+- **Audit for "homegrown obfuscation" in codebases:** Legacy applications and malware droppers sometimes hide internal URLs, feature flags, or config keys behind `codecs.decode(..., "rot_13")` or custom `ord()` shift loops. Flag those patterns during code review or via `semgrep` rules—treat rotated strings as plaintext, never as protected secrets.
+- **Use authenticated encryption in production:** Real confidentiality requires standard AEAD primitives (`AES-GCM` or `ChaCha20-Poly1305`) paired with unique nonces/IVs so even an attacker who knows an exact prefix like `picoCTF{` learns nothing about the key or remaining bytes.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wink.gif)

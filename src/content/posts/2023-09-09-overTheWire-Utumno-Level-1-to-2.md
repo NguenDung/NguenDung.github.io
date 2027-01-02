@@ -237,4 +237,4 @@ Two classic security lessons stand out here:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

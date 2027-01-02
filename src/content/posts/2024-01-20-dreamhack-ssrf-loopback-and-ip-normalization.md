@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we are unpacking **Dreamhack — Web SSRF**, a classic server-side request forgery challenge that exposes why naive string blocklists like `"127.0.0.1"` and `"localhost"` collapse the moment an OS resolver or HTTP client parses alternate IP notations.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -206,4 +206,4 @@ spec:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

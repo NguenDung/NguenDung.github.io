@@ -17,7 +17,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Stepping into CryptoHack's **Mathematics** track means leaving byte-level XOR puzzles behind and building the number-theoretic engine behind RSA, Diffie–Hellman, and elliptic curves. Today we unpack the **Euclidean Algorithm** and its **Extended** sibling for computing Bézout coefficients and modular inverses.
 
-![Suisei](/assets/images/picoctf/suisei-5.gif)
+![Suisei](/assets/images/formulaone/suipad.gif)
 
 ## Problem Statement
 
@@ -131,4 +131,4 @@ print(f"d = {d}, verification (e*d mod phi) = {(e * d) % phi}")
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/ringo.gif)

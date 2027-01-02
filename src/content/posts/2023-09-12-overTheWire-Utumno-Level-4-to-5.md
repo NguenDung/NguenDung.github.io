@@ -236,4 +236,4 @@ Truncating a length integer between validation and use creates a classic time-of
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

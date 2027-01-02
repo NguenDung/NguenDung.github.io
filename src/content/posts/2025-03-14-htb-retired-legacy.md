@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 💙✨ Today we're revisiting **HTB Retired — Legacy**, one of Hack The Box's earliest Windows boxes, to unpack why unpatched **SMBv1** and missing **SMB signing** remain devastating on internal networks—and how defenders contain End-of-Life (EOL) hosts when an immediate OS upgrade isn't possible.
 
-![Suisei Recon](/assets/images/picoctf/suisei-5.gif)
+![Suisei Recon](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -104,4 +104,4 @@ nft add rule inet filter forward ip daddr 10.10.50.0/24 ip saddr != 10.10.99.10 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

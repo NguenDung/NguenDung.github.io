@@ -10,29 +10,36 @@ difficulty: "Intermediate"
 tags: ["picoctf", "pwn", "gdb", "ghidra", "mitigations", "threat-hunting"]
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Konmachi — **SuiiKawaii** here! 💙✨ Whenever you download an unfamiliar ELF binary in a Pwn challenge—or triage a third-party native helper during an application security review—jumping straight into GDB without profiling the binary wastes time. Having a disciplined five-step intake workflow turns mysterious machine code into clear control-flow boundaries in under five minutes.
+Launching GDB on an unfamiliar ELF binary before profiling its headers and mitigations is like debugging a production crash without reading the kernel logs—you spend twenty minutes chasing `.plt` stubs or wondering why your breakpoints move on every launch. A disciplined five-step intake pass turns raw machine code into an actionable attack-surface map in under five minutes, whether you are triaging a Pwn challenge or auditing a third-party native helper binary.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
-
----
-
-## Why Structured Triage Beats Blind Debugging
-
-Before setting a single breakpoint, you need four pieces of ground truth:
-
-1. **ABI & linking model:** Is it 32-bit or 64-bit, dynamically linked against system `libc.so.6`, or statically compiled with stripped symbols?
-2. **Active binary mitigations:** Which exploit primitives are blocked at compile/link time (NX, Stack Canaries, PIE, RELRO)?
-3. **Input entry points:** Where do untrusted bytes enter (`read`, `fgets`, `gets`, `scanf`, `recv`, `argv`, environment variables)?
-4. **Trust & bounds assumptions:** Does the program compute buffer lengths with signed integers, trust user strings in `printf`, or reuse freed heap chunks?
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## Step 1 & 2: File Identification and Mitigation Mapping
+## The Five-Minute ELF Intake Pipeline
 
-Start every binary audit with `file`, `checksec`, and `readelf` in one quick terminal pass:
+Before setting a single breakpoint, establish four pieces of ground truth: ABI and linkage, active binary mitigations, untrusted input sinks, and trust/bounds assumptions.
+
+```text
+  [1] Architecture & Linkage     file / readelf -h -d / ldd
+               |
+  [2] Exploit Mitigations        checksec / readelf -l (GNU_STACK, GNU_RELRO)
+               |
+  [3] Imports & String Landmarks strings / nm / readelf --dyn-syms / ltrace
+               |
+  [4] Sink-to-Source Audit       Ghidra decompiler (bounds, signedness, lifetimes)
+               |
+  [5] Dynamic Proof in GDB       pwndbg (vmmap, got, canary, telescope)
+```
+
+---
+
+## Phase 1 & 2: ELF Headers, Linkage, and Active Mitigations
+
+Start every audit in the shell with `file`, `checksec`, and `readelf`:
 
 ```bash
 $ file ./vuln
@@ -43,24 +50,35 @@ $ checksec --file=./vuln
 RELRO           STACK CANARY      NX            PIE             RPATH      RUNPATH
 Partial RELRO   No canary found   NX enabled    No PIE          No RPATH   No RUNPATH
 
-$ readelf -d ./vuln | grep NEEDED
+$ readelf -d ./vuln | grep -E "NEEDED|BIND_NOW|RUNPATH"
  0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
 ```
 
-Reading those three outputs together immediately tells you the security posture:
+Reading those outputs together immediately defines what is fixed and what is guarded:
 
-- **`No PIE` + `Partial RELRO`:** Code addresses (`.text`, `.plt`, `.got.plt`) are fixed at load time, and the Global Offset Table remains writable after symbol resolution.
-- **`No canary found`:** Stack frames lack the randomized `fs:0x28` guard cookie before saved `rbp` and the return address.
-- **`NX enabled`:** Stack and heap pages are non-executable (`RW-`), preventing direct shellcode execution on the stack.
+- **`No PIE` (`ET_EXEC`) vs. `PIE enabled` (`ET_DYN`):** Without PIE, `.text`, `.rodata`, and `.got.plt` load at fixed virtual addresses (typically `0x400000`). With PIE, ASLR randomizes the base address on every run unless a pointer leak reveals it.
+- **`Partial RELRO` vs. `Full RELRO`:** Partial RELRO marks `.init_array`/`.fini_array` read-only after startup, yet leaves `.got.plt` writable so lazy binding (`_dl_runtime_resolve`) can patch function pointers on first call. Full RELRO (`BIND_NOW` in `readelf -d`) resolves all imports before `main()` and remaps the entire GOT read-only (`r--`).
+- **`No canary found` vs. `Canary found`:** Stack canaries place a per-process random guard word from `fs:0x28` (x86-64) right before saved `rbp`/`rip`. A canary blocks linear stack overflows from returning cleanly, yet does **nothing** against format-string leaks, out-of-bounds indexed writes, or heap corruption.
+- **`NX enabled` (`PT_GNU_STACK` = `RW`):** Stack and heap pages lack execute permission, stopping direct shellcode execution on the stack.
+
+Also check `RPATH`/`RUNPATH` and whether the binary is **stripped** or **statically linked**: static binaries bundle `libc` directly (making `strings` huge and `checksec` report `No PIE`), whereas stripped dynamic binaries discard `.symtab` while keeping `.dynsym` intact—so `readelf --dyn-syms ./vuln` still reveals every imported `libc` call (`gets`, `printf`, `malloc`, `system`).
 
 ---
 
-## Step 3 & 4: Strings, Symbols, and Ghidra Control-Flow Mapping
+## Phase 3 & 4: Imports, Runtime Tracing & Ghidra Sink-to-Source Review
 
-Next, inspect readable strings and symbol tables to locate interesting functions (`win`, `authenticate`, `read_flag`, `parse_packet`) before opening Ghidra:
+Before opening Ghidra, run `strings -tx` (which prints hex offsets alongside each string) and `ltrace` on a dummy input to watch which `libc` calls fire at runtime:
+
+```bash
+$ strings -tx ./vuln | grep -E "flag|admin|Enter|/bin/sh"
+$ ltrace ./vuln <<< "test_input"
+```
+
+Note one classic `ltrace` gotcha: on binaries compiled with `Full RELRO` or custom `syscall` wrappers, `ltrace` may miss PLT hooks—in that case `strace -e trace=read,write,openat,execve ./vuln` still captures every kernel boundary cleanly.
+
+Inside Ghidra, work **backward from dangerous sinks** rather than reading `main()` top-to-bottom:
 
 ```c
-// Typical memory-safety bugs surfaced during Ghidra decompilation review
 #include <stdio.h>
 #include <unistd.h>
 
@@ -68,28 +86,28 @@ void audit_targets(void) {
     char name[64];
     int len = 0;
 
-    // Bug 1: Unbounded format string if user controls 'name'
+    // Sink 1: Controlled format string if user controls `name`
     fgets(name, sizeof(name), stdin);
-    printf(name); // Unsafe: should be printf("%s", name) or fputs(name, stdout)
+    printf(name); // Bug: missing "%s" specifier allows %p/%n memory read/write
 
-    // Bug 2: Signed-to-unsigned mismatch (negative len passes < 64 check, becomes huge in read)
+    // Sink 2: Signed-to-unsigned integer mismatch
     scanf("%d", &len);
     if (len < (int)sizeof(name)) {
-        read(STDIN_FILENO, name, (size_t)len);
+        read(STDIN_FILENO, name, (size_t)len); // Negative `len` passes check, becomes huge size_t!
     }
 }
 ```
 
-In Ghidra's **Decompiler** and **Symbol Tree**, focus on three specific checks:
-- **Every input call's destination size:** Compare the `nbytes` argument of `read`/`fgets`/`memcpy` against the stack frame offset (`char buf[64]` at `rbp-0x50` vs `rbp-0x40`).
-- **Signed integer guards:** Any `if (len <= MAX_SIZE)` check using a signed `int` fails if `len` is negative and later cast to `size_t`.
-- **Pointer lifetimes:** Note where `free()` is called and verify the pointer is immediately nulled (`ptr = NULL;`) to prevent dangling-pointer reuse.
+During static review, audit three invariants on every input routine:
+1. **Destination capacity vs. copy length:** Match Ghidra's stack variable offset (`local_48` = `rbp - 0x40`, i.e. 64 bytes to saved `rbp`) against the byte count passed to `read`, `fgets`, `memcpy`, or `snprintf`. Watch for off-by-one NUL writes (`buf[64] = '\0'`) that overwrite the low byte of saved `rbp`!
+2. **Signedness & integer overflow:** Flag any `if (len <= MAX)` check on a signed `int` passed to `read`/`memcpy`, as well as `malloc(count * elem_size)` arithmetic that can wrap 32/64 bits.
+3. **Pointer lifetimes:** On error-handling `goto cleanup` paths, verify `free(ptr)` is followed by `ptr = NULL` so subsequent menu iterations cannot trigger double-free or use-after-free.
 
 ---
 
-## Step 5: Dynamic Verification in GDB / pwndbg
+## Phase 5: Dynamic Verification in GDB / pwndbg
 
-Once Ghidra maps the target function, verify your static assumptions dynamically in GDB (`pwndbg` or `gef`):
+Confirm your static offsets against live process state in `gdb` (`pwndbg` or `gef`):
 
 ```bash
 $ gdb -q ./vuln
@@ -98,7 +116,6 @@ pwndbg> info functions
 0x0000000000401142  audit_targets
 
 pwndbg> b *audit_targets+34
-Breakpoint 1 at 0x401164
 pwndbg> run < test_input.txt
 pwndbg> vmmap
 LEGEND: STACK | HEAP | CODE | DATA | WX | RODATA
@@ -106,33 +123,32 @@ LEGEND: STACK | HEAP | CODE | DATA | WX | RODATA
           0x401000           0x402000 r-xp     1000   1000 ./vuln
     0x7ffffffde000     0x7ffffffff000 rw-p    21000      0 [stack]
 
-pwndbg> telescope $rsp 8
-00:0000│ rsp 0x7fffffffdc90 ◂— 'AAAA...'
-01:0008│     0x7fffffffdc98 ◂— 0x0
+pwndbg> got
+pwndbg> canary
+pwndbg> telescope $rsp 10
 ```
 
-`vmmap` confirms page permissions (`r-xp` vs `rw-p`), while `telescope` shows stack layout, saved registers, and exact byte distances relative to `$rsp`/`$rbp`.
+`vmmap` verifies exact page permissions (`r-xp` vs `rw-p`), `got` displays which GOT slots are currently resolved or writable, `canary` prints the runtime guard value at `fs:0x28`, and `telescope` visualizes exact byte distances from `$rsp` to saved `rbp` and the return address.
 
 ---
 
-## Compiler Hardening & Code-Review Checklist
+## Production Hardening & Binary Release Gates
 
-From a defensive engineering perspective, almost every classic C/C++ CTF memory bug disappears—or becomes far harder to reach—when you enforce strict compiler warnings and modern hardening flags in CI:
+In production engineering, manual ELF triage scales into automated CI policy and runtime telemetry:
 
 ```makefile
 CFLAGS := -O2 -Wall -Wextra -Werror -Wformat=2 -Wformat-security \
           -Wconversion -fstack-protector-strong -D_FORTIFY_SOURCE=3 \
-          -fPIE -fstack-clash-protection
+          -fPIE -fstack-clash-protection -fcf-protection=full
 LDFLAGS := -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack
 ```
 
-### Triage & Remediation Summary
-- **Inventory mitigations first:** Never design an analysis or hardening plan without recording `ARCH`, `PIE`, `Canary`, `NX`, and `RELRO`.
-- **Replace unsafe libc APIs:** Ban `gets`, `strcpy`, `sprintf`, and single-argument `printf(user_input)`.
-- **Enable Sanitizers in CI:** Run unit and fuzz tests (`libFuzzer` / `AFL++`) under `-fsanitize=address,undefined` so out-of-bounds reads, signed overflows, and use-after-free bugs fail builds before release.
+- **Enforce compiler baselines:** `-D_FORTIFY_SOURCE=3` replaces bounded `memcpy`/`sprintf`/`strcpy` calls with runtime `__*_chk` length checks when the compiler knows destination sizes, while `-Wformat-security -Werror` blocks `printf(user_input)` at compile time.
+- **Gate releases with `hardening-check` / `checksec`:** Fail CI builds if any shipped ELF lacks PIE, Full RELRO, NX, or stack canaries.
+- **Fuzz with Sanitizers & monitor crashes:** Run `libFuzzer` or `AFL++` targets compiled with `-fsanitize=address,undefined` before release, and alert in production EDR/auditd logs on repeated `SIGSEGV`/`SIGABRT` core dumps (`__stack_chk_fail` or `FORTIFY_SOURCE` aborts), which often signal active memory-corruption probing.
 
 ---
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

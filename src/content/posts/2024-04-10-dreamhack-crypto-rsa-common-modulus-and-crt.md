@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, stargazers — **SuiiKawaii** here! 👋✨ Today we are unpacking **Dreamhack — RSA Common Modulus & CRT Fault Safety**, exploring two classic number-theoretic failures in RSA deployments: reusing a single modulus $N = p \cdot q$ across keypairs, and returning RSA-CRT computations without verifying the recombined result.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -145,4 +145,4 @@ openssl rsa -in service_a.key -check -noout
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! ✨ Server-Side Request Forgery (**SSRF**) shows up whenever an application fetches a user-supplied URL—whether for webhook delivery, link previews, PDF rendering, or remote image imports. Because that request originates *inside* the server's network namespace, a naive fetcher turns into an internal pivot against localhost admin ports and cloud metadata services. Let's look at why string blocklists fall apart and how to build an SSRF-resistant egress boundary.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ## Architecture & Threat Model
 
@@ -148,4 +148,4 @@ spec:
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/krypton/sui.gif)

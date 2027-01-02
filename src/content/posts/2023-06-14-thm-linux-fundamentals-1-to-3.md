@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ TryHackMe's **Linux Fundamentals 1–3** trilogy builds the exact command-line reflexes you rely on in every lab, defensive audit, and CTF box afterward. Instead of memorizing fifty obscure flags, these three rooms focus on moving confidently through the filesystem, reading permissions accurately, checking running automation, and inspecting logs.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -104,4 +104,4 @@ Notice `--bind 127.0.0.1` when testing locally—only bind to a VPN interface wh
 
 Until next time — **Otsumachi!! 💖☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

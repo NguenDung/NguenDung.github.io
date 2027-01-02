@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Moving from user-space binaries into kernel modules on **pwn.college** shifts the entire threat model: a single unchecked pointer or integer bug inside a `.ko` driver crosses directly into Ring 0. In this field note, we dissect how `/dev` character devices handle `ioctl` requests, why `copy_from_user` and TOCTOU bugs happen, and how hardware mitigations like SMEP and SMAP interact with driver code.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ## Kernel Driver Attack Surface & Trust Boundary
 
@@ -147,4 +147,4 @@ During development, compile test kernels with `CONFIG_KASAN=y`, `CONFIG_UBSAN=y`
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

@@ -13,7 +13,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! ☄️🔍 Dumping raw IP addresses and SHA-256 hashes from a threat feed straight into your firewall or EDR creates more alert fatigue than coverage. Adversaries recompile loaders and rotate cloud VPS nodes in minutes. Let's look at how to operationalize intelligence across **STIX 2.1 / TAXII feeds, infrastructure pivot graphs, and low-false-positive YARA hunts**.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -172,4 +172,4 @@ yara -c -r /tmp/hunt_api_hasher.yarac /mnt/cleanware-corpus/
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

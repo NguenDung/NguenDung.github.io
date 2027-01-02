@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 💙✨ Today we're examining **Hack The Box — Auditing SYSVOL & Eliminating Legacy GPP Passwords**, unpacking the cryptography behind `cpassword`, why `SYSVOL` remains a classic Active Directory credential leak vector, and how **Windows LAPS** eliminates static local administrator reuse.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -123,4 +123,4 @@ Get-ADComputer -Filter * -Properties msLAPS-PasswordExpirationTime, msLAPS-Encry
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

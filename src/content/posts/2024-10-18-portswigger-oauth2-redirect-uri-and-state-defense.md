@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 💙☄️ OAuth 2.0 authorization-code bugs remain one of the highest-impact account takeover vectors in modern web applications. Even when teams switch away from the legacy Implicit Flow, weak `redirect_uri` matching, missing `state` verification, or optional PKCE can still let an attacker hijack codes or force-link accounts. Today we'll build a clean, spec-compliant authorization server and client boundary aligned with **OAuth 2.1 / RFC 9700**.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -180,4 +180,4 @@ tests/test_oauth2_security.py::test_oauth_hardening_invariants PASSED         [1
 
 Stay sharp with your OAuth trust boundaries — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

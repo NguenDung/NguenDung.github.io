@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In this blue-team playbook we cover **Living-off-the-Land (LOLBins) Threat Hunting & WDAC / AppLocker Controls**, focusing on **high-signal telemetry for dual-use signed Windows binaries** and **enforcing cryptographic application control policies**.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -164,4 +164,4 @@ Notice the `<Exceptions>` block inside `%WINDIR%\*`: standard AppLocker defaults
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Stepping from user-space binaries into the **Linux Kernel Security** module on **pwn.college** shifts the stakes dramatically. Inside a kernel module, there is no per-process crash isolation: a single unchecked pointer dereference or missing bounds check inside an `ioctl` handler executes in ring 0 and puts the entire operating system at risk.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -163,4 +163,4 @@ static long safe_lab_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

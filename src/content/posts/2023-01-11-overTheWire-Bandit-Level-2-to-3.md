@@ -129,4 +129,4 @@ Unquoted shell expansions (`cp $FILE /backup/` or `for f in $(ls); do ...`) brea
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

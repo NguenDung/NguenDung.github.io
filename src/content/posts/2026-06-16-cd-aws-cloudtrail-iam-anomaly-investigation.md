@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ In a live Cloud SOC environment, downloading gigabytes of raw CloudTrail archives to a laptop doesn't scale when an incident is actively unfolding. In **CyberDefenders — Cloud SOC: Triaging Suspicious AWS CloudTrail Activity**, the winning workflow starts by triaging an incoming **Amazon GuardDuty** finding, scoping the blast radius across regions with **Amazon Athena**, and verifying CloudTrail log integrity before containment.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -148,4 +148,4 @@ aws cloudtrail validate-logs \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

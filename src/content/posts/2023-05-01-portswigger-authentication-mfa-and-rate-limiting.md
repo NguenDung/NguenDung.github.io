@@ -15,7 +15,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're digging into **PortSwigger Academy — Authentication Flows, MFA & Brute-Force Controls**. Broken login state machines and leaky error paths remain some of the fastest ways attackers turn weak credentials into full account takeovers, so let's examine how these flaws appear in labs and how to eliminate them cleanly in production.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -166,4 +166,4 @@ In production telemetry, alert on spikes in `429` responses, high ratios of `MFA
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

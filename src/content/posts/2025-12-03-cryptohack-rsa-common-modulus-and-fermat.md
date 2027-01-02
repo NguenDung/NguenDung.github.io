@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ Even when `p` and `q` are large 1024-bit primes, subtle mistakes during RSA key generation or multi-recipient encryption let pure number theory break a 2048-bit modulus in milliseconds. Let's analyze the math behind **Fermat's factorization** and the **common modulus attack**, verify both cleanly in Python, and review the modern safeguards that eliminate them.
 
-![Suisei Sparkle](/assets/images/picoctf/suisei-8.gif)
+![Suisei Sparkle](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -125,4 +125,4 @@ ct = priv.public_key().encrypt(
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Suisei](/assets/images/advice/suihi.gif)
+![Suisei](/assets/images/narnia/sui.gif)

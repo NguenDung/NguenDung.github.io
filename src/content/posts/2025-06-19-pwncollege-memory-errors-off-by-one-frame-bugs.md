@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In **pwn.college**, the Memory Errors module shows how devastating a single miscounted byte can be. Today we're dissecting off-by-one loop bounds (`<=` vs `<`), missing null terminators in C strings, how one stray `\x00` can corrupt a saved frame pointer (`RBP`), and how to catch these bugs automatically with AddressSanitizer and UBSan in CI.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -158,4 +158,4 @@ int read_clean_line(int fd, char *buf, size_t cap) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

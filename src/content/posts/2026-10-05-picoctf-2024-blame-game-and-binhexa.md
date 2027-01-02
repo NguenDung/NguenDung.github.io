@@ -10,36 +10,42 @@ difficulty: "Beginner"
 tags: ["picoctf", "linux", "git", "networking", "encoding", "automation", "ssh"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
 # picoCTF 2024 — Blame Game & Binhexa
 
-Konmachi — **SuiiKawaii** desu!! ☄️🐧 Today we pair two crisp **picoCTF 2024** General Skills fundamentals: tracking rogue commit authorship with **`git blame`** (*Blame Game*) and automating **8-bit bitwise arithmetic plus hex conversion** over netcat (*Binhexa*). Both challenges teach habits you will lean on constantly in incident response, forensics, and binary exploitation.
+Two terminal habits separate slow manual guesswork from fast triage: knowing how to interrogate Git's internal object history when code breaks, and performing bit-width-aware arithmetic without transcription slips. **picoCTF 2024** packages both skills into two compact General Skills tasks—**Blame Game** (Git authorship forensics) and **Binhexa** (8-bit bitwise operations and hex conversion over netcat).
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
-## 1. Challenge Context
+## Two Practical Foundations at a Glance
 
 1. **Blame Game:**
    > *"Someone's commits seems to be preventing the program from working. Who is it?"*
-   You receive `challenge.zip` containing a local Git repository (`drop-in/`) and a broken Python file `message.py`. Instead of guessing who introduced the regression, you inspect Git's local commit object history to attribute the exact broken line.
+   Unpacking `challenge.zip` drops you into a local repository (`drop-in/`) containing a broken `message.py`. Rather than guessing which line regressed or reading diffs blindly, you query Git's commit metadata to attribute the exact broken edit.
 2. **Binhexa:**
    > *"How well can you perform basic binary operations? Start searching for the flag here `nc titan.picoctf.net <PORT>`."*
-   An interactive TCP service presents two 8-bit binary numbers (`Binary Number 1` and `Binary Number 2`), asks six binary/bitwise questions (`>>`, `<<`, `&`, `|`, `+`, `*`), and finishes by asking for the final result in hexadecimal without the `0x` prefix.
+   An interactive TCP service supplies two 8-bit binary values (`Binary Number 1` and `Binary Number 2`), asks six operations across `>>`, `<<`, `&`, `|`, `+`, and `*`, and closes by requesting one final value in hexadecimal without the `0x` prefix.
 
 ---
 
-## 2. Part 1 — Blame Game: Git Forensics
+## Blame Game: Inside `.git/objects` & Line Attribution
 
-### Mechanics: Why `git blame` Works Even After Edits
-Git tracks every snapshot of a repository as content-addressed commit objects inside `.git/objects/`. Each commit records both a diff tree and metadata (`Author`, `AuthorDate`, `Committer`). Running `git blame <file>` maps every line currently in the working tree back to the exact commit hash and author string that last touched that line.
+Git stores every tracked snapshot as content-addressed zlib-compressed objects inside `.git/objects/`, linked from commits down to directory trees and file blobs:
 
-### Step-by-Step Inspection
+```text
+HEAD ──> Commit (<sha1>) ──> Tree ──> Blob (message.py)
+            ├── Author: <name> <email> <timestamp>
+            ├── Committer: ...
+            └── Parent: <prev_sha1>
+```
 
-Unpack the archive, test the broken script to see which line fails, then inspect both `git blame` and `git log`:
+Running `git blame <file>` walks backward along commit parents and annotates each line in the current working tree with the shortest commit SHA, author name, timestamp, and line number that last modified it.
+
+Unzip the archive, trigger the error to identify the failing line, and inspect both `git blame` and the full commit object:
 
 ```bash
 unzip challenge.zip
@@ -51,30 +57,21 @@ python3 message.py
 # SyntaxError: invalid syntax
 
 git blame message.py
-# 00000000 ( ... ) 1) ...
 # a1b2c3d4 (picoCTF{...} 2024-03-11 19:21:04 +0000 3) <broken line>
 
-# Cross-check full commit metadata and diff
+# Inspect the full commit metadata and patch
 git show a1b2c3d4
+# Or list all authors across repo history in one pass:
+git log --all --format="%h %an <%ae> | %s"
 ```
 
-Look closely at the **Author** field on the offending commit—the flag sits directly inside the author name string (`picoCTF{...}`). You can also scan all commit authors across history at once with `git log --format="%h %an | %s"`.
+In this challenge, the flag sits directly inside the **Author** (`%an`) field of the offending commit. Checking `git log --all` also catches commits on detached branches or later reverted edits that `git blame` on `HEAD` might no longer display.
 
 ---
 
-## 3. Part 2 — Binhexa: Bitwise Operations & Width Gotchas
+## Binhexa: Bit Widths, Shifts & Base-16 Grouping
 
-### Mechanics: Shifts, Masks, and Binary-to-Hex
-In Binhexa, the server picks two 8-bit unsigned integers `a` and `b` and walks through six operations:
-
-- **`>> 1` (right shift):** Moves all bits right by 1 (equivalent to integer division `// 2`), padding a leading `0`.
-- **`<< 1` (left shift):** Moves all bits left by 1 (equivalent to `* 2`). On 8-bit numbers, watch whether the prompt specifies an 8-bit wrap (`& 0xFF`) or keeping all bits.
-- **`&` (AND) and `|` (OR):** Computed bit-by-bit across aligned positions.
-- **`+` and `*`:** Standard unsigned integer addition and multiplication, formatted back to base-2 (and finally base-16 without `0x`).
-
-### Interactive Session Example
-
-Connecting with `nc` looks like this:
+Connecting to the netcat endpoint starts an interactive drill:
 
 ```text
 $ nc titan.picoctf.net 55555
@@ -90,44 +87,44 @@ Perform a left shift of Binary Number 1 by 1 bits.
 Enter the binary result:
 ```
 
-### Reusable Python Helper
+Three subtle details cause most mistakes under a timeout:
+- **Operand swapping:** The server randomizes whether each question targets `Binary Number 1` or `Binary Number 2`, and which of the six results must be converted to hexadecimal at the end.
+- **8-bit truncation vs. full precision on `<<`:** Shifting `10010110 << 1` mathematically produces `100101100` (9 bits), whereas an 8-bit register wraps it to `00101100` (`& 0xFF`). Read the wording carefully (`8-bit` padding vs. full binary) and keep both representations visible in your helper.
+- **Leading zeros and `0x` prefixes:** Hex conversion groups 4 bits per nibble (`0000..1111` → `0..f`). Strip `0x` before submitting.
 
-Rather than doing 8-bit multiplication by hand under a timeout, run a clean Python helper in a second terminal pane (or wire it with `pwntools` if practicing automation):
+Run a small local helper in a second terminal pane so you never miscalculate an 8-bit product by hand:
 
 ```python
-a_str = input("Binary Number 1: ").strip()
-b_str = input("Binary Number 2: ").strip()
+a = int(input("Binary Number 1: ").strip(), 2)
+b = int(input("Binary Number 2: ").strip(), 2)
 
-a = int(a_str, 2)
-b = int(b_str, 2)
-
-print(f"a >> 1 (8-bit) : {format(a >> 1, '08b')}")
-print(f"b >> 1 (8-bit) : {format(b >> 1, '08b')}")
-print(f"a << 1 (8-bit) : {format((a << 1) & 0xFF, '08b')}  | unmasked: {bin(a << 1)[2:]}")
-print(f"b << 1 (8-bit) : {format((b << 1) & 0xFF, '08b')}  | unmasked: {bin(b << 1)[2:]}")
-print(f"a & b          : {format(a & b, '08b')}")
-print(f"a | b          : {format(a | b, '08b')}")
-print(f"a + b          : {bin(a + b)[2:]}")
-print(f"a * b          : {bin(a * b)[2:]}")
-print(f"hex(a * b)     : {hex(a * b)[2:]}")
+print(f"a >> 1 (8-bit) : {a >> 1:08b}")
+print(f"b >> 1 (8-bit) : {b >> 1:08b}")
+print(f"a << 1 (8-bit) : {(a << 1) & 0xFF:08b} | full: {bin(a << 1)[2:]}")
+print(f"b << 1 (8-bit) : {(b << 1) & 0xFF:08b} | full: {bin(b << 1)[2:]}")
+print(f"a & b          : {a & b:08b}")
+print(f"a | b          : {a | b:08b}")
+print(f"a + b          : {bin(a + b)[2:]}  (hex: {a + b:x})")
+print(f"a * b          : {bin(a * b)[2:]}  (hex: {a * b:x})")
 ```
-
-Pay attention to which operand each prompt names (the server randomizes whether it asks `Number 1` or `Number 2` for shifts, and which final binary result needs to be converted to hex).
 
 ---
 
-## 4. Hardening & Real-World Takeaways
+## Supply-Chain Spoofing & Defensive Engineering
 
-In real engineering teams, Git `user.name` and `user.email` are **unverified self-asserted strings**—anyone can configure `git config user.name "Tech Lead"` and push misleading history unless commit signatures are enforced. Harden sensitive repositories by requiring SSH or GPG commit verification alongside branch protection:
+In real repositories, **Git `user.name` and `user.email` are completely unverified, self-asserted strings**. Anyone with push access—or an attacker modifying a local `.git/config` before opening a PR—can set `git config user.name "Release Bot"` and attribute malicious changes to a teammate. Harden production repositories by requiring cryptographic commit signatures and enforcing branch protection checks:
 
 ```bash
-# Sign all local commits using an SSH signing key
+# Configure SSH-based commit signing globally
 git config --global gpg.format ssh
 git config --global user.signingkey ~/.ssh/id_ed25519.pub
 git config --global commit.gpgsign true
+
+# Verify signatures during incident response or code review
+git log --show-signature -n 5
 ```
 
-On the binary side, practicing `&`, `|`, `<<`, `>>`, and bitmasking (`& 0xFF`) builds instant muscle memory for reading network packet headers, file magic numbers, and disassembly bitflags later in Pwn and Reverse Engineering. Notice how the same operations map directly to real systems work: checking TCP flags (`flags & 0x02` for SYN), extracting nibbles from packed protocol bytes (`(byte >> 4) & 0x0F`), and converting raw memory dumps into readable hex strings. Whenever a timed interactive challenge tests mental math, wrapping those primitives in a tiny Python script eliminates transcription errors and lets you double-check bit widths before hitting Enter.
+Meanwhile, fluency with `&`, `|`, `<<`, `>>`, and bitmasking (`& 0xFF`) transfers directly to systems and network debugging: extracting TCP control flags in `tshark` (`tcp.flags & 0x02` for SYN), decoding packed permission bits (`chmod` octal modes), and reading flag registers during crash analysis. Pairing clean CLI inspection with short, verifiable Python scripts eliminates manual transcription bugs across both domains.
 
 ---
 
@@ -135,4 +132,4 @@ On the binary side, practicing `&`, `|`, `<<`, `>>`, and bitmasking (`& 0xFF`) b
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ Hack The Box Starting Point Tier 2 steps up from single-misconfiguration boxes into realistic multi-stage chains. **Archetype** and **Oopsie** pair classic service-layer exposure—cleartext database configs on SMB, over-privileged MSSQL logins, and unquoted/relative `PATH` lookups—with web application authorization flaws like predictable IDOR parameters and unsigned role cookies.
 
-![Suisei Sparkle](/assets/images/picoctf/suisei-6.gif)
+![Suisei Sparkle](/assets/images/picoctf/suisei-1.gif)
 
 ## Auditing Multi-Stage Trust Chains in Tier 2
 
@@ -112,4 +112,4 @@ Defensive remediation is straightforward:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

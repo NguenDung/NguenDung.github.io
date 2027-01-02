@@ -11,20 +11,18 @@ tags: ["cloudctf", "cloud-security", "aws", "forensics"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Konmachi — **SuiiKawaii** here! 👋✨ Storage leaks in AWS aren't limited to S3 buckets. **flAWS Level 4** shifts focus to EC2 block storage, showing how a single unencrypted **public EBS snapshot** exposes an entire server filesystem—config files, shell histories, and hardcoded credentials—to anyone holding an AWS account, and why **default KMS encryption** prevents that mistake from ever happening.
+Teams routinely lock down S3 buckets, yet leave unencrypted **EBS snapshots** marked public—effectively publishing a raw sector-by-sector copy of `/etc`, `~/.ssh`, and shell history to every AWS account on the planet without generating a single HTTP log on the original server. **flAWS Level 4** walks straight through that blind spot, and shows why enabling EBS encryption by default removes the failure mode entirely.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
-## 1. Challenge Context & Forensic Enumeration
+## Enumerating Unencrypted Snapshots and Mounting Safely
 
-After obtaining read credentials for an AWS account during earlier reconnaissance, `sts get-caller-identity` reveals the target AWS Account ID (`975426262029` in the original flAWS lab). Querying `ec2 describe-snapshots` for snapshots owned by that account turns up an unencrypted snapshot, and inspecting its `createVolumePermission` attribute shows `"Group": "all"`.
-
-Because the snapshot is unencrypted and shared publicly, any external AWS account can instantiate a volume from it, attach it to a disposable lab EC2 instance in the same Availability Zone, and mount the filesystem read-only for forensic review:
+Once read-only credentials from earlier levels identify the target AWS Account ID via `aws sts get-caller-identity` (`975426262029` in the flAWS environment), querying `ec2 describe-snapshots` for snapshots owned by that account turns up an unencrypted snapshot. Under the hood, an EBS snapshot is an incremental, block-level backup stored inside AWS-managed S3 infrastructure; its `createVolumePermission` attribute controls which AWS accounts can call `ec2:CreateVolume` from those blocks. When `"Group": "all"` is present, *any* external AWS account in the same region can materialize a live block device from it:
 
 ```bash
 # 1. Enumerate snapshots owned by the target account and inspect sharing attributes
@@ -45,27 +43,45 @@ $ aws ec2 describe-snapshot-attribute \
 }
 ```
 
-Once attached as a secondary block device inside an isolated analysis VM, mount it **read-only** (`ro,noload` for ext4 journals) so forensic timestamps remain intact:
+From an isolated forensics VM in `us-west-2`, you create a volume from `snap-0b49342abd1bdcb89` in the **same Availability Zone** as your analysis instance (snapshots are regional, whereas EBS volumes are AZ-scoped), attach it as a secondary block device (for example `/dev/sdf`, which Nitro instances expose as `/dev/nvme1n1` or `/dev/xvdf`), and inspect the partition table with `lsblk` before mounting.
+
+Always mount forensic volumes **read-only** with `noload` on ext4 filesystems—and add `nouuid` if you ever audit an XFS root snapshot whose filesystem UUID collides with your host:
 
 ```bash
-# Create volume in lab AZ, attach to /dev/sdf, then mount read-only inside the lab VM
-sudo mkdir -p /mnt/snap_audit
-sudo mount -o ro,noload /dev/xvdf1 /mnt/snap_audit
-ls -la /mnt/snap_audit/home/ubuntu/
+# Inspect partition layout, then mount read-only without replaying the ext4 journal
+$ lsblk -f /dev/xvdf
+$ sudo mkdir -p /mnt/snap_audit
+$ sudo mount -o ro,noload /dev/xvdf1 /mnt/snap_audit
+$ ls -la /mnt/snap_audit/home/ubuntu/
+$ sudo find /mnt/snap_audit -maxdepth 4 \( -name "*.env" -o -name "*credentials*" \) 2>/dev/null
 ```
 
-In flAWS Level 4, `/home/ubuntu/setupNginx.sh` sits right on disk containing plaintext HTTP basic-auth credentials for the level's web service.
+Why does `noload` matter? Because an EBS snapshot taken from a running instance captures an unclean filesystem state with pending entries in the ext4 journal. A plain `-o ro` mount tries to replay that journal before mounting and fails on a read-only block device; `ro,noload` bypasses journal replay cleanly and keeps filesystem metadata untouched. In flAWS Level 4, `/home/ubuntu/setupNginx.sh` sits directly on disk containing plaintext HTTP basic-auth credentials—and in real incident reviews, `/root/.bash_history`, `/etc/shadow`, cloud-init user-data caches under `/var/lib/cloud/instance/`, and `~/.aws/credentials` are usually right next to it.
 
 ---
 
-## 2. Why Default EBS Encryption Stops Public Snapshot Exposure
+## How KMS Encryption Breaks the Public-Share Path
 
-AWS enforces a crucial architectural boundary on EBS encryption: **snapshots encrypted with a KMS key cannot be marked public (`Group: all`)**. Even the AWS-managed key (`alias/aws/ebs`) blocks public sharing, and customer-managed keys (CMKs) require explicit cross-account KMS key policy grants in addition to snapshot sharing.
+AWS enforces a hard control-plane boundary around encrypted block storage: **an EBS snapshot encrypted with a KMS key cannot be made public (`Group: all`)**. Restoring a KMS-encrypted snapshot requires clearing two separate authorization gates—EC2 must permit volume creation via `createVolumePermission`, and KMS must permit `kms:Decrypt` and `kms:CreateGrant` against the underlying key policy:
 
-That means enabling **EBS Encryption by Default** per region both encrypts data at rest and structurally eliminates accidental public snapshot exposure for every new volume and snapshot going forward:
+```text
+  Unencrypted Snapshot
+    └─► createVolumePermission: Group="all"  ──► ANY AWS account can CreateVolume / CopySnapshot
+
+  KMS-Encrypted Snapshot
+    ├─► AWS-managed key (alias/aws/ebs)      ──► Public AND cross-account sharing blocked
+    └─► Customer-managed key (CMK)           ──► Public blocked; targeted share requires
+                                                 BOTH CreateVolumePermission + KMS Key Policy
+```
+
+Three operational realities here catch engineers off guard:
+
+1. **AWS-Managed vs. Customer-Managed Keys:** If a snapshot is encrypted with the default `alias/aws/ebs` key, you cannot edit its KMS key policy, so it cannot be shared even with a *trusted* partner or disaster-recovery account. If your workflows share AMIs or snapshots across accounts in your AWS Organization, configure a **Customer-Managed Key (CMK)** as your regional default.
+2. **Making a Public Snapshot Private Does Not Claw Back Copies:** If an unencrypted snapshot was exposed as `Group: all` for even a few minutes, an external account could already have run `ec2 copy-snapshot` (even encrypting their own copy under their own KMS key). Removing `Group: all` afterward only stops *new* external restores—treat every credential on that disk as compromised and rotate immediately.
+3. **Account-Level Encryption by Default:** Enabling `enable-ebs-encryption-by-default` per region forces every newly created EBS volume—and every snapshot taken from it—to be encrypted automatically, even if Terraform templates or developers omit `encrypted = true`:
 
 ```bash
-# Enable EBS encryption by default across every active region
+# Enable EBS encryption by default across every opted-in region
 for region in $(aws ec2 describe-regions --query 'Regions[*].RegionName' --output text); do
   aws ec2 enable-ebs-encryption-by-default --region "$region" >/dev/null
   echo "[+] EBS default encryption enabled in $region"
@@ -77,13 +93,13 @@ $ aws ec2 get-ebs-encryption-by-default --region us-west-2
 }
 ```
 
-You can also bind a dedicated customer-managed KMS key via `aws ec2 modify-ebs-default-kms-key-id` if your compliance baseline requires key rotation or cross-account sharing control.
+If your compliance baseline requires CMK rotation or cross-account KMS grants, bind the CMK explicitly with `aws ec2 modify-ebs-default-kms-key-id --kms-key-id <arn> --region <region>`.
 
 ---
 
-## 3. Auditing Existing Snapshots & Enforcing Org-Wide SCPs
+## Hunting Legacy Exposure Across Regions
 
-Default encryption protects *new* volumes, but legacy unencrypted snapshots already sitting in an account remain shareable until remediated. Run an automated cross-region audit to locate both unencrypted snapshots and any public `createVolumePermission` entries:
+Turning on default encryption protects *future* volumes, but older unencrypted snapshots already sitting in your account stay shareable until you find and re-encrypt them. Use a paginated `boto3` sweep across all active regions—relying on a single unpaginated `describe_snapshots()` call will silently miss snapshots or time out in accounts with thousands of automated backups:
 
 ```python
 import boto3
@@ -93,46 +109,36 @@ regions = [r["RegionName"] for r in ec2_global.describe_regions()["Regions"]]
 
 for region in regions:
     ec2 = boto3.client("ec2", region_name=region)
-    snaps = ec2.describe_snapshots(OwnerIds=["self"])["Snapshots"]
-    for s in snaps:
-        sid = s["SnapshotId"]
-        perms = ec2.describe_snapshot_attribute(
-            SnapshotId=sid, Attribute="createVolumePermission"
-        )["CreateVolumePermissions"]
-        is_public = any(p.get("Group") == "all" for p in perms)
-        if is_public or not s["Encrypted"]:
-            print(f"[{region}] {sid} encrypted={s['Encrypted']} public={is_public}")
+    paginator = ec2.get_paginator("describe_snapshots")
+    for page in paginator.paginate(OwnerIds=["self"]):
+        for snap in page["Snapshots"]:
+            sid = snap["SnapshotId"]
+            perms = ec2.describe_snapshot_attribute(
+                SnapshotId=sid, Attribute="createVolumePermission"
+            )["CreateVolumePermissions"]
+            is_public = any(p.get("Group") == "all" for p in perms)
+            if is_public or not snap["Encrypted"]:
+                print(f"[{region}] {sid} encrypted={snap['Encrypted']} public={is_public}")
 ```
 
-To prevent any developer or CI role from ever sharing snapshots publicly in the first place, attach an AWS Organizations **Service Control Policy (SCP)**—and pair it with AWS EC2's **Block Public Access for EBS Snapshots** (`enable-snapshot-block-public-access`):
+In parallel, enable **Block Public Access for EBS Snapshots** per region. Notice it supports two modes: `block-new-sharing` (prevents new `Group: all` grants while you audit legacy workloads) and `block-all-sharing` (immediately overrides all existing public shares, even on unencrypted snapshots):
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "DenyPublicEBSSnapshotSharing",
-      "Effect": "Deny",
-      "Action": "ec2:ModifySnapshotAttribute",
-      "Resource": "*",
-      "Condition": {
-        "StringEquals": {
-          "ec2:Add/group": "all"
-        }
-      }
-    }
-  ]
-}
+```bash
+aws ec2 enable-snapshot-block-public-access \
+  --state block-all-sharing \
+  --region us-west-2
 ```
+
+Pair that with an AWS Organizations Service Control Policy denying `ec2:ModifySnapshotAttribute` whenever `ec2:Add/group` equals `all` (plus denying `ec2:DisableEbsEncryptionByDefault` and `ec2:DisableSnapshotBlockPublicAccess`) so no workload admin can weaken the regional baseline.
 
 ---
 
-## 4. Production Hardening Checklist
+## Re-Encrypting Old Snapshots and Detecting Drift
 
-- **Enable Snapshot Block Public Access:** Turn on `aws ec2 enable-snapshot-block-public-access --state block-all-sharing` across every region in your accounts.
-- **Re-encrypt legacy snapshots:** Copy unencrypted snapshots with `--encrypted` using your KMS CMK, update AMI references, and delete the unencrypted originals.
-- **Never bake credentials into AMI disks:** Replace static files like `setupNginx.sh` secrets with runtime fetches from AWS Secrets Manager or SSM Parameter Store (`SecureString`).
-- **Monitor with AWS Config:** Enable `ec2-ebs-encryption-by-default` and `ebs-snapshot-public-restorable-check` for continuous compliance alerts.
+- **Re-encrypt rather than patching in place:** EBS snapshots are immutable once written. To remediate an unencrypted snapshot, run `aws ec2 copy-snapshot --source-region <r> --source-snapshot-id <id> --encrypted --kms-key-id <cmk-arn>`. If `delete-snapshot` fails because an AMI still references it, locate dependent AMIs with `aws ec2 describe-images --owners self --filters "Name=block-device-mapping.snapshot-id,Values=<sid>"`, re-register against the encrypted snapshot, run `ec2 deregister-image`, and then delete the unencrypted original (remembering **Recycle Bin for EBS** retention rules if enabled).
+- **Lock down EBS Direct APIs (`ebs:GetSnapshotBlock`):** Unlike traditional `CreateVolume` workflows, the EBS Direct APIs allow callers with `ebs:ListSnapshotBlocks` and `ebs:GetSnapshotBlock` to read raw 512 KiB snapshot blocks straight over HTTPS without creating an EC2 volume or mounting anything. Audit IAM roles for wildcard `ebs:*` grants and prefer explicit resource and KMS conditions.
+- **Stop baking secrets onto AMI filesystems:** Replace static credentials inside bootstrap scripts like `setupNginx.sh` with boot-time IAM role lookups against AWS Secrets Manager or SSM Parameter Store (`SecureString`), or pass short-lived tokens via IMDSv2-protected instance roles.
+- **Alert on sharing and downgrade events:** Enable AWS Config rules `ec2-ebs-encryption-by-default` and `ebs-snapshot-public-restorable-check`, and route CloudTrail `ModifySnapshotAttribute` (with `createVolumePermission.add.items[].group = "all"`), `DisableEbsEncryptionByDefault`, and `DisableSnapshotBlockPublicAccess` events directly to your SIEM.
 
 ---
 
@@ -140,4 +146,4 @@ To prevent any developer or CI role from ever sharing snapshots publicly in the 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

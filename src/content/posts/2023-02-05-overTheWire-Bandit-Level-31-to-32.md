@@ -166,4 +166,4 @@ Two separate security myths show up in this single level:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

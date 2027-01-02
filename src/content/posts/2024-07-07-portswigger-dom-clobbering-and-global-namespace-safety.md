@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're tackling **DOM Clobbering**, a sneaky client-side bug where plain HTML markup—with zero `<script>` tags or `on*` event handlers—hijacks JavaScript variables simply by injecting `id` and `name` attributes.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -111,4 +111,4 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

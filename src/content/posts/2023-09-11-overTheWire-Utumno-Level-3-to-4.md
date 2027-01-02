@@ -284,4 +284,4 @@ Eliminating this bug class requires defense in depth:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

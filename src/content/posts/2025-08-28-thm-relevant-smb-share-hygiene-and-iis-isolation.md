@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ **TryHackMe — Relevant** is one of the best Windows boxes for illustrating a subtle architectural failure: two perfectly normal services—an SMB file share and an IIS web server—become a remote code execution vector simply because they point at the **exact same directory on disk**.
 
-![Suisei Intro](/assets/images/suisei/chibi.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -117,4 +117,4 @@ If an IIS directory must ever serve static downloads, drop a restrictive `web.co
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

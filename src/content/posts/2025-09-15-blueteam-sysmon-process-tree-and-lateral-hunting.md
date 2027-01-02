@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ When an attacker pivots laterally across Windows hosts using WMI, SMB named pipes, or WinRM, disk artifacts can be wiped in seconds—but **Sysmon** leaves a razor-sharp execution graph behind. Today we'll look at how to correlate Sysmon **Event ID 1, 3, and 17/18** using `ProcessGuid` to reconstruct lateral movement chains without falling into PID-reuse traps.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -171,4 +171,4 @@ Always baseline legitimate management tools (SCCM/MECM, Ansible over WinRM, moni
 
 Keep chasing those `ProcessGuid` threads — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/re/sui.gif)

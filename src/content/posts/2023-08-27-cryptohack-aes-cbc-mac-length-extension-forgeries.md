@@ -16,7 +16,7 @@ readingTime: 5
 
 Yahallo! **SuiiKawaii** here — sharpening our block-cipher intuition today like a freshly polished comet blade! ☄️✨ In **CryptoHack — CBC-MAC Forgeries**, we dissect why textbook CBC-MAC looks rock-solid on fixed-length blocks yet collapses completely the moment variable-length payloads or caller-supplied IVs enter the picture.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -154,4 +154,4 @@ assert not hmac.compare_digest(t_m2, t_forged)
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

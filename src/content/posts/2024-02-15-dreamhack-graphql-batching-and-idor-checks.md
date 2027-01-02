@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we are looking at **GraphQL API security** in the style of Dreamhack's modern web challenges: why single-endpoint GraphQL architectures bypass classic HTTP rate limits via batching/aliasing, and how resolver-level Broken Object Level Authorization (IDOR) exposes private records when authentication is checked only at the gateway.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -154,4 +154,4 @@ curl -s -X POST http://127.0.0.1:8000/graphql \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In **pwn.college**'s Shellcode Labs, you learn just how fast raw machine-code injection happens when a process leaves memory both writable and executable. Today we're looking at the hardware and OS boundary that stops direct shellcode execution cold: **NX (No-Execute)** and the **W^X (Write XOR Execute)** memory invariant, plus how to audit `mmap`/`mprotect` calls and ELF headers in real software.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -127,4 +127,4 @@ Also enforce `-Wl,-z,noexecstack` in `LDFLAGS` and verify runtime syscalls with 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Once you move past basic stack or shellcode challenges on **pwn.college**, sandboxing quickly enters the picture via **seccomp-BPF**. Auditing these filters is one of my favorite defensive exercises because a single missing comparison in a Berkeley Packet Filter program can quietly invalidate an entire sandbox boundary.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -155,4 +155,4 @@ int install_strict_allowlist(void) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wink.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ One of the most common misconceptions in applied cryptography is assuming that encrypting a session cookie with AES automatically prevents tampering. **CryptoHack — Flipping Cookie** tears that assumption apart in sixteen bytes: **confidentiality without integrity leaves AES-CBC wide open to deterministic byte-level forgery**.
 
-![Suisei Focus](/assets/images/picoctf/suisei-4.gif)
+![Suisei Focus](/assets/images/bandit/suipad.gif)
 
 ---
 

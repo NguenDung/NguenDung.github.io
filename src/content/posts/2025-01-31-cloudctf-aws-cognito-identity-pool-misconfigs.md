@@ -11,26 +11,41 @@ tags: ["cloudctf", "cloud-security", "aws", "auth-bypass"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
-Yahallo~ **SuiiKawaii** here! 💙☄️ When teams wire a single-page web app directly to AWS services using Cognito Identity Pools, a single unchecked checkbox or loose IAM trust policy can hand anonymous internet visitors temporary STS credentials. Let's dissect how Cognito unauthenticated identities work under the hood and how to lock down claim verification properly.
+Finding an `IdentityPoolId` like `us-east-1:4a2b8c10-9e3f-4b11-a210-88c1e2f30099` inside a minified React or Vue bundle is not a vulnerability by itself—the browser SDK needs that UUID to talk to Cognito. The real failure happens behind the scenes when an unauthenticated `GetId` request quietly resolves to an overly permissive IAM role, or when a missing `amr` condition lets an unauthenticated OpenID token assume the *authenticated* role directly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
-
----
-
-## Challenge Context: User Pools vs. Identity Pools
-
-In AWS Cloud CTF scenarios, confusion between **Cognito User Pools** (authentication: who the user is, issuing OIDC JWTs) and **Cognito Identity Pools** (authorization federation: exchanging an identity or anonymous request for temporary AWS IAM STS credentials) is a classic source of unintended exposure.
-
-Because a frontend JavaScript bundle must pass the `IdentityPoolId` (for example, `us-east-1:4a2b8c10-9e3f-4b11-a210-88c1e2f30099`) to the browser SDK, that UUID is public by design. An attacker or auditor inspecting minified client bundles or browser network logs immediately learns the pool ID and can query the `cognito-identity` regional endpoint directly without going through the application UI.
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
-## Initial Recon & Identity Pool Enumeration
+## User Pools vs. Identity Pools: Two Separate Flows
 
-Once an `IdentityPoolId` is discovered in a client-side config (or audited internally during a configuration review), the first step is checking whether unauthenticated access is enabled and which IAM roles are attached to the pool.
+Much of the confusion around AWS Cognito comes from mixing up **Cognito User Pools** (an OIDC identity provider that authenticates users and issues ID/access JWTs) with **Cognito Identity Pools** (federated authorization that trades either a login token or an anonymous request for temporary AWS STS credentials).
+
+Inside an Identity Pool, AWS supports two credential-exchange protocols that carry very different security properties:
+
+```text
+  Enhanced Flow (Recommended):
+    Client ──► GetId ──► GetCredentialsForIdentity ──► Cognito calls STS internally
+                                                       (Applies AmazonCognitoUnAuthedIdentitiesSessionPolicy
+                                                        + inline scope-down policy for unauth callers)
+
+  Classic / Basic Flow (Legacy):
+    Client ──► GetId ──► GetOpenIdToken (JWT) ──► Client calls sts:AssumeRoleWithWebIdentity
+                                                  (Bypasses Cognito's scope-down session policy!)
+```
+
+Look closely at what happens under the hood in each path. In **Enhanced Flow**, the browser sends an upstream `IdToken` inside the `Logins` map (`{"cognito-idp.<region>.amazonaws.com/<userPoolId>": "<jwt>"}`)—or omits `Logins` for a guest session—to `GetCredentialsForIdentity`. Cognito validates the upstream JWT signature, resolves the `IdentityId`, selects the target IAM role, and assumes it on the caller's behalf. Critically, for **unauthenticated** sessions in Enhanced Flow, Cognito automatically attaches `AmazonCognitoUnAuthedIdentitiesSessionPolicy` plus an inline scope-down session policy to the STS session; effective permissions become the intersection of the unauthenticated role's policies and that AWS-managed whitelist (covering Cognito Sync and Mobile Analytics/Pinpoint, while blocking IAM, STS, and arbitrary S3/DynamoDB mutations).
+
+In **Classic (Basic) Flow** (`AllowClassicFlow: true`), Cognito hands a signed OIDC JWT (`GetOpenIdToken`) directly back to the client, and the client invokes `sts:AssumeRoleWithWebIdentity` itself. Because the client speaks to STS directly rather than letting Cognito broker the session, **it completely bypasses Cognito's automatic unauthenticated scope-down policy**—leaving only the IAM role's trust and permission policies between an anonymous caller and your AWS resources.
+
+---
+
+## Auditing Pool Flags and Role Resolution Fallbacks
+
+When auditing an environment internally (or inspecting a client config in a Cloud CTF), examine both the Identity Pool configuration and its `RoleMappings` rules:
 
 ```bash
 # 1. Inspect pool settings (requires auditor IAM permissions)
@@ -59,18 +74,19 @@ aws cognito-identity get-identity-pool-roles \
   --region us-east-1
 ```
 
-Two red flags stand out in that output:
+Three settings deserve immediate scrutiny here:
 
-1. `AllowUnauthenticatedIdentities: true` lets anyone call `GetId` followed by `GetCredentialsForIdentity` with zero upstream login tokens.
-2. `AllowClassicFlow: true` re-enables the legacy Basic flow (`GetOpenIdToken` + `sts:AssumeRoleWithWebIdentity`), bypassing the Enhanced flow's automatic session policy scoping that otherwise caps unauthenticated sessions.
+1. `AllowUnauthenticatedIdentities: true` lets anyone on the internet invoke `GetId` and `GetCredentialsForIdentity` with no upstream User Pool or social login. Because `GetId` creates persistent identity records inside your pool, unrestricted calls can also inflate identity counts or pollute Cognito Sync datasets.
+2. `AllowClassicFlow: true` unlocks `GetOpenIdToken`, letting callers swap an unauthenticated token directly with STS if trust policies are sloppy or if a developer attached broad policies expecting Enhanced Flow's scope-down protection to save them.
+3. `RoleMappings` with `AmbiguousRoleResolution: AuthenticatedRole` silently falls back to the default authenticated role whenever a user's JWT lacks the expected claim (for instance `cognito:groups` or `custom:role`) or fails a string-matching rule, rather than failing closed with `Deny`. Note also that if an Identity Pool only trusts a User Pool with `ServerSideTokenCheck: false`, Cognito verifies the JWT signature offline without checking whether the user's refresh/access session was revoked or the user was disabled in the User Pool until the token naturally expires.
 
 ---
 
-## Root Cause: Loose Trust Policies & Unverified Claims
+## Why Missing the amr Condition Breaks Trust Policies
 
-Even when a Cognito Identity Pool is configured with distinct `authenticated` and `unauthenticated` IAM roles, authorization fails when the **IAM Role Trust Policy** omits Cognito-specific condition keys or allows broad `cognito-identity.amazonaws.com:amr` values.
+Look closely at the OIDC JWT returned by Cognito `GetOpenIdToken`. Its `aud` claim holds the `IdentityPoolId`, while its `amr` (Authentication Methods References) claim records whether the caller actually authenticated—for example `["unauthenticated"]` versus `["authenticated", "cognito-idp.us-east-1.amazonaws.com/us-east-1_AbCdEf123"]`.
 
-Consider a common misconfiguration on an **authenticated** role's trust policy:
+Compare that against a common trust policy mistake on the pool's **authenticated** IAM role:
 
 ```json
 {
@@ -92,15 +108,9 @@ Consider a common misconfiguration on an **authenticated** role's trust policy:
 }
 ```
 
-Notice what is missing: there is **no check on `cognito-identity.amazonaws.com:amr`**! If `AllowClassicFlow` is active—or if another identity pool in the same account is misconfigured, or an unauthenticated `GetOpenIdToken` response is passed directly to `sts:AssumeRoleWithWebIdentity`—STS sees a valid OIDC token whose `aud` matches the pool ID and grants the privileged authenticated role to an **unauthenticated** caller.
+Because `cognito-identity.amazonaws.com:amr` is missing, STS only checks that the token came from Cognito (`iss: https://cognito-identity.amazonaws.com`) and carries the expected `aud`. If `AllowUnauthenticatedIdentities` and `AllowClassicFlow` are enabled—or if a second misconfigured identity pool in the account trusts the same IAM role—anyone can request an unauthenticated `GetOpenIdToken` and exchange it via `sts:AssumeRoleWithWebIdentity` for the **authenticated** role. Even worse, if the same role trusts `cognito-identity.amazonaws.com` without verifying `amr`, switching an app from a strict User Pool provider to an unauthenticated or social login provider (such as an unrestricted Facebook or Google OAuth client) quietly inherits full authenticated privileges.
 
-A second vulnerability class happens inside **RoleMappings** when `AmbiguousRoleResolution` is set to `AuthenticatedRole` instead of `Deny`. If a user's JWT lacks the mapped claim (such as `cognito:groups` or `custom:tenant_role`), Cognito silently falls back to the default authenticated role rather than rejecting the request.
-
----
-
-## Verification in an Isolated Lab
-
-In a controlled CTF or audit lab, you can reproduce unauthenticated credential issuance with two unauthenticated AWS CLI calls (`--no-sign-request`) against the discovered pool:
+In an authorized CTF or lab environment, you can verify unauthenticated credential issuance directly with `--no-sign-request`, and check whether `GetOpenIdToken` is exposed whenever `AllowClassicFlow` is active:
 
 ```bash
 # Step 1: Request an anonymous IdentityId from the pool
@@ -130,13 +140,13 @@ aws cognito-identity get-credentials-for-identity \
 # }
 ```
 
-Exporting those temporary keys and running `aws sts get-caller-identity` reveals the exact `AssumedRole` ARN granted to anonymous users. From there, auditors verify whether the role's inline or managed policies allow unintended `s3:ListBucket`, `dynamodb:Scan`, or `lambda:InvokeFunction` calls.
+Running `aws sts get-caller-identity` with those temporary keys confirms which `AssumedRole` ARN was minted, and lets defenders test whether the attached policy exposes `s3:ListBucket`, `dynamodb:Scan`, or `lambda:InvokeFunction` to anonymous traffic. Note one important architectural takeaway: if a browser app genuinely needs unauthenticated access to public data, serve that data through **Amazon API Gateway + AWS Lambda** or CloudFront rather than handing anonymous clients direct IAM credentials via Classic Flow.
 
 ---
 
-## Hardening Cognito Trust Boundaries
+## Enforcing Tenant Isolation with Session Tags and CloudTrail
 
-Locking down Cognito Identity Pools requires aligning both the pool settings and the IAM trust/permission policies:
+Hardening an Identity Pool requires locking down both the pool settings and the IAM trust policy on the authenticated role:
 
 ```json
 {
@@ -164,12 +174,11 @@ Locking down Cognito Identity Pools requires aligning both the pool settings and
 }
 ```
 
-Beyond tightening the trust policy, apply these structural controls:
+Notice two subtle requirements when implementing this cleanly:
 
-- **Disable guest identities unless strictly required:** Set `AllowUnauthenticatedIdentities: false` and `AllowClassicFlow: false` so only the Enhanced flow issues scoped sessions.
-- **Pin `AmbiguousRoleResolution` to `Deny`:** When using claim-based `RoleMappings`, never fall back to a default privileged role if a claim is absent or unmatched.
-- **Isolate tenant objects via Principal Tags:** Map `sub` or `custom:tenant_id` into AWS STS session tags (`PrincipalTag`), then enforce `${aws:PrincipalTag/sub}` conditions on S3 prefixes (`arn:aws:s3:::app-uploads/${aws:PrincipalTag/sub}/*`) and DynamoDB leading keys (`dynamodb:LeadingKeys`).
-- **Audit with CloudTrail:** Alert on `GetCredentialsForIdentity` spikes or `AssumeRoleWithWebIdentity` calls carrying `amr: ["unauthenticated"]` against production roles.
+- **Include `sts:TagSession` alongside `sts:AssumeRoleWithWebIdentity`:** If you map JWT claims such as `sub` or `custom:tenant_id` into Cognito `PrincipalTags` for fine-grained ABAC, omitting `sts:TagSession` from the trust policy breaks credential issuance at runtime. Once enabled, you can scope S3 prefixes (`arn:aws:s3:::app-uploads/${aws:PrincipalTag/sub}/*`) and DynamoDB partition keys (`dynamodb:LeadingKeys: ["${aws:PrincipalTag/sub}"]`) per user instead of sharing a flat bucket.
+- **Keep `AllowClassicFlow: false` and fail closed:** Disable `AllowUnauthenticatedIdentities` unless anonymous guest access is explicitly required, set `AmbiguousRoleResolution` to `Deny` on all `RoleMappings`, and keep `ServerSideTokenCheck: true` on linked User Pool providers so Cognito validates user-pool revocations server-side.
+- **Monitor STS and Cognito telemetry:** Watch CloudTrail for `GetOpenIdToken` calls (a telltale sign that Classic Flow is active) and alert on `AssumeRoleWithWebIdentity` events carrying `amr` values containing `unauthenticated` against non-guest roles.
 
 ---
 
@@ -177,4 +186,4 @@ Beyond tightening the trust policy, apply these structural controls:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

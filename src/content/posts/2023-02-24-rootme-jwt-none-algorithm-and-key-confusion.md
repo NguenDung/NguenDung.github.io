@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, Hoshiyomis — **SuiiKawaii** here! ☄️✨ Today we are looking at **JWT Algorithm Pinning & Asymmetric Key Verification**, one of the classic Root-Me Web authentication challenges that still catches real production APIs off guard. Whenever a stateless token tells the server *how* it wants to be verified, you are one missing constraint away from an authorization bypass.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -147,4 +147,4 @@ def test_rejects_alg_none_and_key_confusion(rsa_keypair):
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

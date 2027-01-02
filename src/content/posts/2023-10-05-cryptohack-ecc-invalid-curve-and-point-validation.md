@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, cryptographers! **SuiiKawaii** here — diving into one of the sharpest algebraic bugs in applied cryptography! ✨ In **CryptoHack — ECC Invalid Curve Attacks**, omitting `y^2 == x^3 + ax + b mod p` lets a peer steer ECDH onto weak "shadow" curves and extract the private scalar.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -152,4 +152,4 @@ def derive_x25519_session_key(priv: x25519.X25519PrivateKey, peer_pub_bytes: byt
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/wink.gif)

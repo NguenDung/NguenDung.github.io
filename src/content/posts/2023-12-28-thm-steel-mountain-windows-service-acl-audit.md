@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's **Steel Mountain** is a classic Windows privilege-escalation lab that teaches two high-value lessons at once: why outdated HTTP file servers give away an initial shell, and how a single missing pair of quotation marks in a Windows service registry key turns weak folder ACLs into `SYSTEM` execution.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -136,4 +136,4 @@ Pair this rule with periodic `icacls` drift checks across `C:\Program Files*` an
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! ✨ Every production web app collects digital clutter over time: forgotten staging routes, editor swap files, database dumps left in `/var/www`, or unauthenticated Prometheus metrics. In this field note, we look at how attackers discover unlinked web assets and how engineering teams can audit and lock them down systematically.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ## Threat Model: Unlinked Does Not Mean Private
 
@@ -137,4 +137,4 @@ Clean asset boundaries keep reconnaissance noisy, slow, and fruitless for scanne
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/automation/sui.gif)

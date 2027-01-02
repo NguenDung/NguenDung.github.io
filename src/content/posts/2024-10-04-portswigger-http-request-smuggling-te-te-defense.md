@@ -16,7 +16,7 @@ readingTime: 5
 
 Konnichiwa — **SuiiKawaii** here! 💙☄️ HTTP/1.1 connection reuse is one of those deceptively simple optimizations that turns into a multi-tenant nightmare the moment two proxies disagree on where one message ends and the next begins. Today we're diving into **Request Smuggling (CL.TE / TE.CL / TE.TE)** from the PortSwigger Web Security curriculum and walking through how to harden reverse proxies so ambiguous framing never leaves the edge.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -185,4 +185,4 @@ Expected output against a properly hardened staging proxy:
 
 Keep your sockets tidy and your headers unambiguous — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/wink.gif)

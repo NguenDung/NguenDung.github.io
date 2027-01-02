@@ -144,4 +144,4 @@ From a cryptanalysis standpoint, **every** Caesar shift has a keyspace of just 2
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

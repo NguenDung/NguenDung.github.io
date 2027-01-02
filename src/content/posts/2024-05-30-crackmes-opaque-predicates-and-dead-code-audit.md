@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, reverse engineers! **SuiiKawaii** here! 💙☄️ Nothing slows down static analysis quite like opening a promising function in Ghidra only to see a tangled spiderweb of 90 basic blocks, half of them filled with bogus decryptors and fake error paths. Most of that noise comes from **opaque predicates**—conditional branches whose outcome is fixed at compile time, yet structured so naive disassemblers cannot fold them away. Let's break down how to spot, prove, and prune them systematically.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -146,4 +146,4 @@ Dropping from 84 basic blocks to 14 strips away the distraction while keeping ru
 
 May your CFGs collapse cleanly into single-screen functions — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/ringo.gif)

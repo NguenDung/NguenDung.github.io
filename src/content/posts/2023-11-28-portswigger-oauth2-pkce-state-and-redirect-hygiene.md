@@ -15,7 +15,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! 💙✨ Today we're tackling **PortSwigger Academy — OAuth 2.0 & OIDC Hardening**, looking closely at the subtle trust-boundary invariants that govern the Authorization Code flow. Even when TLS and token signing are rock solid, loose `redirect_uri` matching, missing `state` nonces, or absent PKCE challenges let attackers hijack sessions, link unauthorized accounts, or siphon authorization codes across origins.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -167,4 +167,4 @@ Test Files  1 passed (1)
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

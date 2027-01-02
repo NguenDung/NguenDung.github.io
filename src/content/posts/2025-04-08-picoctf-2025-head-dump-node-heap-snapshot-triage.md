@@ -11,70 +11,60 @@ tags: ["picoctf", "web", "forensics", "api-security"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Hello, starlights — **SuiiKawaii** here! ✨ Production debugging tools are absolute lifesavers when tracking down a memory leak, right up until someone leaves an unauthenticated V8 heap endpoint exposed to the internet. In **picoCTF 2025 — Head-Dump**, we examine why Node.js `.heapsnapshot` dumps leak live application secrets and how to analyze and lock down diagnostic routes safely.
+An engineer wires up a `/heapdump` diagnostic route next to `/api-docs` to chase down a slow memory leak in staging, forgets to gate it behind auth, and deploys to production. Unlike `/healthz` or Prometheus `/metrics`, calling `v8.getHeapSnapshot()` serializes the entire live V8 isolate heap on demand—streaming environment secrets, active JWTs, HTTP headers, and database strings straight to anyone who hits the endpoint. **picoCTF 2025 — Head-Dump** models that exact misconfiguration and shows how to triage large `.heapsnapshot` artifacts safely without locking up your workstation.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
-
----
-
-## Challenge Context & Exposure Surface
-
-In many Express or Fastify applications—and in the **Head-Dump** scenario—interactive API documentation (like `/api-docs` powered by Swagger UI) or a diagnostic route (`/heapdump`) ends up reachable without authentication. Triggering that endpoint invokes V8's `v8.writeHeapSnapshot()` or `v8.getHeapSnapshot()` and streams back a `.heapsnapshot` file.
-
-Why is that catastrophic? Unlike a harmless health check (`/healthz`), a V8 heap snapshot serializes **every live JavaScript object, closure, string, and buffer reference** inside the Node.js isolate at that instant:
-
-- Environment variables cached in `process.env` or configuration singletons
-- In-flight HTTP headers, cookies, JWT signing keys, and session tokens
-- Hardcoded flags, database connection strings, and recently queried records
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
-## Recon & Inspecting the Snapshot Endpoint
+## Why V8 Heap Snapshots Expose Live Secrets
 
-During a web audit, start by checking HTTP response headers and Swagger/OpenAPI schemas before pulling down multi-megabyte artifacts blindly:
+In Node.js, the V8 heap holds almost everything currently reachable inside the JavaScript runtime: module singletons, closure variables, parsed JSON bodies, and cached `process.env` strings. Even objects that went out of scope seconds ago remain in memory until V8's mark-sweep-compact garbage collector sweeps that generation.
+
+Because **Head-Dump** pairs an exposed Swagger UI (`/api-docs`) with a heap snapshot endpoint (`/heapdump`), any unauthenticated caller can discover the route from the OpenAPI spec and pull a complete memory snapshot of the worker process.
+
+---
+
+## Recon & How V8 Indexes Heap Objects
+
+During an authorized web assessment, inspect HTTP headers and the OpenAPI specification before downloading potentially huge diagnostic blobs:
 
 ```bash
-# Inspect headers and OpenAPI routes in an authorized lab
 curl -sSI http://localhost:3000/api-docs/
 curl -sS http://localhost:3000/heapdump -o lab_capture.heapsnapshot
 ls -lh lab_capture.heapsnapshot
 head -c 300 lab_capture.heapsnapshot
 ```
 
-A valid V8 heap snapshot is structured JSON containing four primary top-level fields:
+A `.heapsnapshot` file is a structured JSON graph made of four primary top-level keys (`snapshot`, `nodes`, `edges`, and `strings`):
 
-```json
-{
-  "snapshot": {
-    "meta": {
-      "node_fields": ["type", "name", "id", "self_size", "edge_count", "trace_node_id", "detachedness"],
-      "edge_fields": ["type", "name_or_index", "to_node"]
-    },
-    "node_count": 148920,
-    "edge_count": 612405
-  },
-  "nodes": [ ... ],
-  "edges": [ ... ],
-  "strings": [
-    "<dummy>",
-    "",
-    "global",
-    "process",
-    "JWT_SECRET=..."
-  ]
-}
+```text
+.heapsnapshot JSON Graph
+ ├── snapshot.meta ──► node_fields (7 ints/node), edge_fields (3 ints/edge)
+ ├── nodes[]       ──► [type, name_idx, id, self_size, edge_count, trace_id, detached]
+ ├── edges[]       ──► [type, name_or_idx, to_node_offset]
+ └── strings[]     ──► ["<dummy>", "", "global", "process", "JWT_SECRET=...", ...]
+                              ▲
+                              └── nodes[i + 1] indexes directly into strings[]
 ```
 
-Understanding that `"strings"` table is the key to fast triage. V8 deduplicates string values into `"strings"` and references them by integer index inside `"nodes"`.
+Understanding that layout explains why raw `grep` across the file is messy: `"nodes"` and `"edges"` can easily contain tens of millions of integers before `"strings"` even begins at the bottom of the file, and V8 deduplicates every string literal, property name, and heap string into that single `"strings"` array.
 
 ---
 
-## Safe Triage Without Freezing Your Workstation
+## Fast, Low-Memory Triage (`jq`, `ripgrep`, `ijson`, and DevTools)
 
-Real production heap snapshots routinely range from 150 MB to over 1.5 GB. Opening them in a GUI text editor can freeze your machine, and blind `grep` across raw JSON mixes graph indices with string data. Instead, inspect the `"strings"` array cleanly using Python or `jq`, or load the file directly into **Chrome DevTools -> Memory -> Load** when you need retainer paths.
+Real Node.js production heap dumps commonly reach 200 MB to 1.5 GB. Opening one in a GUI editor freezes most laptops, and `json.loads()` in Python allocates several times the file size in RAM. For quick string triage on large captures, extract only `"strings"` using `jq` streaming or Python's `ijson` instead of loading the entire graph:
+
+```bash
+# Stream strings directly without loading the full node/edge graph into Python RAM
+jq -r '.strings[]' lab_capture.heapsnapshot | rg -n "picoCTF|SECRET|Bearer|-----BEGIN"
+```
+
+For repeatable automated triage on smaller captures (or with `ijson` streaming on huge ones), filter against targeted credential patterns in Python:
 
 ```python
 import json
@@ -100,19 +90,20 @@ if __name__ == "__main__":
         print(match)
 ```
 
-For massive dumps (over 500 MB) where loading the entire JSON dictionary into Python RAM is undesirable, stream just the `"strings"` array with `ijson` (`ijson.items(f, "strings.item")`) or filter with `jq -r '.strings[]' lab_capture.heapsnapshot | rg 'picoCTF|SECRET|Authorization'` so memory usage stays flat.
+Note two practical caveats when hunting secrets in V8 dumps:
 
-When you *do* need to figure out **why** a secret was still sitting in memory—for example, whether a request object leaked via a global array or closure—load `.heapsnapshot` into Chrome DevTools' **Memory** panel, search for the string with `Ctrl+F`, and inspect the **Retainers** tree at the bottom. That pinpoints the exact variable or closure keeping the object alive.
+1. **String-only scans miss ownership context:** If you need to know *why* a token stayed in memory (e.g., stuck inside a leaked Express `req` closure or global cache array), load the `.heapsnapshot` file into **Chrome DevTools -> Memory -> Load**, search with `Ctrl+F`, and walk the **Retainers** tree at the bottom.
+2. **Binary `Buffer` quirks & DoS impact:** Raw `Buffer` / `Uint8Array` payloads live in off-heap/backing-store byte arrays rather than UTF-16 entries in `"strings"`. Worse yet, `v8.getHeapSnapshot()` blocks the Node.js event loop synchronously during the heap walk—meaning an unauthenticated `/heapdump` endpoint isn't just a secret-leak bug, it's also a trivial single-request availability DoS vector!
 
 ---
 
 ## Locking Down Node.js Diagnostics in Production
 
-Never rely on "obscure" route names or omitting links from the UI to protect heap dumps or Swagger specs. Enforce defense in depth at the application and network layers:
+Never rely on undocumented paths or hiding links from Swagger UI to secure diagnostic routes. Remove HTTP-triggered memory dumps from production altogether and capture snapshots out-of-band:
 
-1. **Disable heap dump HTTP routes in production by default:** Capture heap snapshots out-of-band via `SIGUSR2` (`node --heapsnapshot-signal=SIGUSR2`) or an internal Kubernetes ephemeral debug container, writing directly to an access-controlled volume rather than serving over HTTP.
-2. **Gate any remaining admin diagnostics behind strong auth & network isolation:** Require explicit service-to-service auth, RBAC admin claims, and loopback/private-CIDR binding.
-3. **Gate OpenAPI/Swagger UI:** Strip `/api-docs` in `NODE_ENV=production` or put it behind internal SSO.
+1. **Use process signals instead of HTTP routes:** Start production services with `node --heapsnapshot-signal=SIGUSR2 server.js` so operators (or a Kubernetes ephemeral debug container) can trigger a dump straight to a restricted root-only volume without exposing any network listener.
+2. **Disable or SSO-gate Swagger UI:** Turn off `/api-docs` when `NODE_ENV === "production"` or place it behind internal VPN/SSO authentication.
+3. **Fail closed on diagnostic middleware:** If an internal admin diagnostic route must exist in staging, require an explicit opt-in flag, RBAC verification, and local disk output rather than streaming raw memory over HTTP:
 
 ```javascript
 import v8 from "node:v8";
@@ -137,10 +128,10 @@ app.post("/internal/diagnostics/heapsnapshot", requireInternalAdmin, (_req, res)
 });
 ```
 
-### Engineering Checklist
-- **Signal over HTTP:** Prefer `node --heapsnapshot-signal=SIGUSR2` so no HTTP route can ever trigger or download a memory dump.
-- **Scrub & rotate:** Treat captured `.heapsnapshot` files with the same sensitivity as production secret stores—encrypt at rest and delete immediately after root-cause analysis.
-- **Minimize secret lifetime:** Keep raw credentials inside short-lived `Buffer` instances where practical and avoid cloning `process.env` into global state objects.
+### Operational Detection & Hygiene Checklist
+- **Hunt accidental `v8` imports in CI:** Run `rg -n "getHeapSnapshot|writeHeapSnapshot|heapdump" src/` in pull-request checks so debug endpoints never ship unnoticed.
+- **Treat captures like key material:** Encrypt `.heapsnapshot` artifacts at rest, scrub them immediately after root-cause analysis, and rotate any credentials found inside an accidentally exposed dump.
+- **Monitor anomalous response sizes:** Alert in reverse-proxy or WAF logs on unauthenticated `200 OK` responses exceeding tens of megabytes from API routes, especially with `application/octet-stream` or `.heapsnapshot` filenames.
 
 ---
 
@@ -148,4 +139,4 @@ app.post("/internal/diagnostics/heapsnapshot", requireInternalAdmin, (_req, res)
 
 Keep your heap clean and your admin routes locked tight — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

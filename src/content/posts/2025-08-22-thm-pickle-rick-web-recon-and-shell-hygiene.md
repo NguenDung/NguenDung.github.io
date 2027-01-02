@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello there — **SuiiKawaii** here! 👋✨ **TryHackMe — Pickle Rick** looks lighthearted on the surface, yet it captures two mistakes that still show up in real-world web engagements: leaving developer notes inside HTML source and trying to secure a shell command panel with a naive word blocklist. Let's inspect how those boundaries fail and how to engineer them properly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -131,4 +131,4 @@ grep -rn "<!--" /var/www/html/
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

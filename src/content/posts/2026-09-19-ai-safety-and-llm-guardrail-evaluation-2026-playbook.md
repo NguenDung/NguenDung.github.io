@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Before an enterprise LLM assistant or tool-using agent ships to production, teams often test a handful of direct jailbreaks in a chat UI and call it "AI safety verified." Unfortunately, real-world breaches rarely come from someone typing *"ignore all previous instructions"* in a single turn—they come from **indirect prompt injection** buried in retrieved documents, cross-tenant RAG leakage, and over-privileged tool calls. Here is a repeatable evaluation playbook to measure your guardrails objectively before launch!
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -140,4 +140,4 @@ Any non-zero attack success rate on cross-tenant leakage or unauthorized state-c
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

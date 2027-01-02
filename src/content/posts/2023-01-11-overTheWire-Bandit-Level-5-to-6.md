@@ -152,4 +152,4 @@ HWasnPhtq9AVKe0dmk45nxy20cvUa6EG
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo, **SuiiKawaii** dessu!! ✨ **TryHackMe — Pickle Rick** looks like a silly Rick-and-Morty themed box on the surface, yet underneath it packs a textbook chain of web security mistakes: leftover source comments, `robots.txt` secrets, a broken command denylist, and an overly permissive `sudo` rule. Let's walk through the lab cleanly and extract every defensive lesson from it!
 
-![Suisei Cheer](/assets/images/picoctf/suisei-9.gif)
+![Suisei Cheer](/assets/images/homelab/Suiw.gif)
 
 ## Challenge Context
 
@@ -118,4 +118,4 @@ Small hygiene gaps rarely stay isolated—HTML comments, weak credential storage
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wink.gif)

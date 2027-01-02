@@ -1,6 +1,6 @@
 ---
 title: "CyberDefenders & SOC — Complete Write-ups Index"
-description: "Complete master index of all 44 CyberDefenders & SOC walkthroughs — organized cleanly with difficulty badges, categories, and direct links."
+description: "Complete master index of all 20 CyberDefenders — CyberDefenders & SOC write-ups — organized with difficulty badges, categories, and direct links."
 pubDate: "2026-11-16"
 slug: "blueteam-complete-writeups-index"
 category: "Forensics"
@@ -14,18 +14,19 @@ comments: true
 readingTime: 3
 ---
 
-Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **blueteam** (blueteam). Every entry below is a curated deep-dive walkthrough covering root-cause mechanics, hands-on verification commands, and production hardening notes.
+Welcome to the master index for **CyberDefenders — CyberDefenders & SOC** — Blue Team DFIR & SOC investigations: phishing headers, VBA macros, Sysmon, Volatility 3 RAM forensics, Suricata/Zeek PCAP hunting, YARA, and Sigma.
 
-![Suisei Index](/assets/images/picoctf/suisei-2.gif)
+![Suisei Index](/assets/images/wsl/hi.gif)
 
 ---
 
 ## Track Overview
 
-- **Platform:** blueteam
+- **Platform / Track:** CyberDefenders — CyberDefenders & SOC ([Browse interactive track view →](/series/blueteam/))
 - **Total Deep Write-ups:** **20**
-- **Primary Focus:** Forensics · Intermediate
-- **Official Portal:** [https://nguendung.github.io](https://nguendung.github.io)
+- **Difficulty Spread:** 4 Beginner · 15 Intermediate · 1 Advanced
+- **Domains Covered:** Forensics (20)
+- **Official Portal:** [https://cyberdefenders.org/](https://cyberdefenders.org/)
 
 ---
 
@@ -58,10 +59,14 @@ Halloo **SuiiKawaii** dessu!! ☄️✨ Welcome to the master index for **bluete
 
 ## Suggested Study Flow
 
-1. Work through the **Beginner** labs in order to lock in command-line, protocol, and debugging muscle memory.
-2. Tick **✓ Mark Solved** at the top of each post — your progress automatically updates the **Skill Radar** and **Shareable Profile Card** on [/stats/](/stats/) and syncs via Cloudflare D1.
-3. Cross-reference related defensive guides in [/playbooks/](/playbooks/) and test encodings/JWTs live inside the **🧰 CTF Toolbox (`Alt+T`)**.
+1. Start with the **Beginner** write-ups to lock in protocol, CLI, and triage habits before tackling **Intermediate** and **Advanced** challenges.
+2. Click **✓ Mark Solved** (or open **📖 Focus** mode for distraction-free reading) at the top of any article — your progress updates the live **Skill Radar** and **Profile Card** on [/stats/](/stats/) and syncs across devices via Cloudflare D1.
+3. Pair these walkthroughs with the deep defensive architecture guides in [/playbooks/](/playbooks/), or hit `Ctrl + K` anytime to jump straight to any challenge, tag, or track.
+
+---
+
+## Thanks for reading!
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/re/sui.gif)

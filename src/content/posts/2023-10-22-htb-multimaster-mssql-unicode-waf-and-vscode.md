@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo, **SuiiKawaii** here! ✨ **HTB — Multimaster** is an advanced Active Directory and web assessment lab that teaches two critical lessons for modern engineering teams: why WAF regex filters crumble when JSON Unicode decoding happens *after* inspection, and why leaving developer IDE debugging sockets or untrusted extension hooks active on workstations creates an immediate lateral-movement risk. Let's analyze both mechanisms and how to engineer them out permanently.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ## Architecture & Attack Surface Overview
 
@@ -120,4 +120,4 @@ In addition, opening shared or untrusted repositories without **Workspace Trust*
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

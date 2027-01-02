@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here — phishing attachments remain one of the most common initial-access vectors in blue-team labs and enterprise SOC queues. The golden rule of document forensics is simple: **never open a suspicious `.doc`, `.docm`, `.xlsm`, or `.docx` inside Microsoft Office**—even in a VM if you only need fast static IOCs first. With `oletools` and basic OOXML inspection, we can extract VBA macros, auto-execution hooks, and remote template URLs safely in seconds.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -128,4 +128,4 @@ rule Office_Suspicious_AutoExec_Or_ExternalTemplate {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

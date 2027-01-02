@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Writing a detection rule directly inside a SIEM web UI without version control, peer review, or test fixtures is how teams end up drowning in silent regressions and alert fatigue. In this playbook, we build a resilient **Detection-as-Code** workflow combining **Sigma** for behavioral log analytics and **YARA** for binary/artifact triage, backed by automated CI validation.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -166,4 +166,4 @@ def summarize_rule_health(tickets: list[dict]) -> dict[str, dict]:
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/aboutme/imin.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ One of the most eye-opening beginner crypto challenges on CryptoHack is forging a valid SHA-256 MAC without ever knowing the secret key. When an application naively signs requests with `SHA256(secret || message)`, the internal structure of Merkle–Damgård hashes turns the MAC itself into a state snapshot an attacker can resume.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -141,4 +141,4 @@ def verify_request(key: bytes, presented_hex: str, method: str, path: str, times
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

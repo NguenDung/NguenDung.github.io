@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, Hoshiyomis — **SuiiKawaii** here! ☄️✨ Today we are diving into **DOM XSS Sources/Sinks & Trusted Types Enforcement**. Server-side template escaping will not save you when JavaScript reads untrusted client-side data—especially after the `#` fragment, which never even reaches the server—and writes it straight into an HTML-parsing DOM sink.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -139,4 +139,4 @@ Each report identifies the exact `sourceFile`, `lineNumber`, and sink (`Element 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

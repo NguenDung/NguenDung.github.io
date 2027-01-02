@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Most teams remember to lock down SOAP endpoints, yet forget that `.svg` avatars, `.docx` exports, and PDF converters are XML documents in disguise. In this walkthrough, we look at how blind XXE and `XInclude` surface inside image and document pipelines, and how to harden `libxml`, Python XML parsers, and ImageMagick so uploads cannot read local files or trigger SSRF.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -150,4 +150,4 @@ When serving sanitized SVGs back to users, deliver them from a separate origin d
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

@@ -254,5 +254,5 @@ On modern Linux systems, four independent layers shut down every step of this ex
 
 You’ve now cleared **all Narnia levels (0 → 9)** 🎉. Time to celebrate and move on to the next wargame!
 
-![Congrats](/assets/images/advice/cinema.gif)
+![Congrats](/assets/images/behemoth/sui.gif)
 

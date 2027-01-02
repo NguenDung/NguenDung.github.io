@@ -15,7 +15,7 @@ readingTime: 7
 
 Modern Linux binaries ship with layers of **mitigations**. Winning reliably means turning that stack into a **decision tree** and picking the **shortest stable chain** (leak → ret2libc/ROP/ret2dlresolve). This guide keeps it **procedural**: fast **survey**, **choose** a route, then **prove** with tiny PoCs. You’ll end with mini-labs and a non-spoiler tie-in to **OverTheWire Behemoth, Utumno, and Maze**.
 
-![Sui](/assets/images/protections/sui.gif)
+![Sui](/assets/images/aboutme/suisei.gif)
 
 If you’re following my CTF series, keep these handy: **[Binary Exploitation Deep Dive](/posts/otw-binary-exploitation-playbook-narnia-behemoth/)** and **[RE Playbook](/posts/otw-reverse-engineering-playbook-utumno-maze/)**.
 
@@ -434,6 +434,6 @@ Treat mitigations as **waypoints**, not walls: survey quickly, secure a **leak**
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)
 
 

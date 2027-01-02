@@ -12,7 +12,7 @@ readingTime: 4
 
 Halloo, **SuiiKawaii** here! 👋✨ Whether you lean offensive, defensive, or DevSecOps, Linux is your operating system home base. Most servers, containers, and security appliances run on it, and mastering its permission model, `/proc` filesystem, sockets, and shell scripting turns slow manual guesswork into crisp, repeatable engineering.
 
-![Linux Intro](/assets/images/advice/linux.gif)
+![Linux Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -115,4 +115,4 @@ shopt -s histappend
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wah.gif)

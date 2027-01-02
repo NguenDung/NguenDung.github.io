@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In the early CryptoHack ECC challenges, implementing point addition on a short Weierstrass curve feels purely algebraic, right up until you notice how easily scalar multiplication leaks secret bits through execution branches. Let's walk through both the group law and why a constant-time Montgomery ladder belongs in every production ECC implementation.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -131,4 +131,4 @@ def montgomery_ladder(k: int, P, a: int, p: int, nbits: int = 256):
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

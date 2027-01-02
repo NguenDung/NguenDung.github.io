@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In this **pwn.college** Assembly Crash Course walkthrough, we're zooming in on two foundational pieces of Linux x86-64 internals: how functions build and tear down stack frames, and how user space hands arguments to the kernel via the `syscall` ABI. Mastering both turns confusing disassembly into predictable, verifiable execution flow.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -143,4 +143,4 @@ Notice how `0x0000000000401031` sits immediately above the saved `RBP` slot at `
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

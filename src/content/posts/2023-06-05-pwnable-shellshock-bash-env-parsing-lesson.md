@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here — today we are diving into **pwnable.kr — shellshock**, a challenge built around one of the most infamous parsing bugs in Linux history: **CVE-2014-6271**. Beyond solving a single CTF binary, understanding Shellshock teaches an unforgettable lesson about why mixing data and executable code inside environment variables breaks privilege boundaries.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -100,4 +100,4 @@ On any patched system, `VULNERABLE` is never printed and only `Safe check comple
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

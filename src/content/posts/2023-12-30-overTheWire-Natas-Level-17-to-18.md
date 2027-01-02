@@ -184,4 +184,4 @@ On to **natas19** 🚀
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

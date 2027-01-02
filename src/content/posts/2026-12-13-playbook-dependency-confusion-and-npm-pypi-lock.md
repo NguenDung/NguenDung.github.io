@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Supply-chain compromises rarely start with a zero-day exploit; far more often, a CI runner or developer laptop silently pulls an attacker-controlled package from a public registry instead of an internal artifact store. In this playbook, we walk through how **dependency confusion** and **typosquatting** work across **npm, PyPI, and Go**, and how to eliminate both structurally.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -128,4 +128,4 @@ Notice two subtle details above: GitHub Actions themselves are pinned by **full 
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/wink.gif)

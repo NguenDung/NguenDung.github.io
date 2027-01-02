@@ -10,48 +10,45 @@ difficulty: "Beginner"
 tags: ["picoctf", "forensics", "bash-cli", "recon"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! Drawing a black rectangle over sensitive text in a PDF editor looks super convincing on screen — right up until someone hits `Ctrl+A` or runs `pdftotext`. In **picoCTF 2022 — Redaction Gone Wrong**, we will inspect `Financial_Report_for_ABC_Labs.pdf`, look inside the decompressed PDF drawing stream to see *why* visual blackouts fail, and review how real document sanitization works.
+Drawing a black rectangle over sensitive text in a PDF editor looks convincing on screen—right up until someone presses `Ctrl+A`, copies the selection, or runs `pdftotext`. Visually hiding glyphs is a UI illusion, not a data deletion, and that distinction has caused dozens of high-profile disclosures in court filings, FOIA releases, and vendor reports. **picoCTF 2022 — Redaction Gone Wrong** walks through `Financial_Report_for_ABC_Labs.pdf` down to the raw PDF drawing operators to see why overlays fail and how real document sanitization works.
 
-![Suisei](/assets/images/picoctf/suisei-8.gif)
-
----
-
-## Challenge Context
-
-You download `Financial_Report_for_ABC_Labs.pdf`, a one-page financial report where sensitive lines appear covered by thick black bars. Visually, the confidential values look completely censored — yet all the original text objects are still sitting intact inside the PDF structure.
+![Suisei](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
-## Root Cause: How PDF Content Streams Layer Text & Shapes
+## Why Visual Blackouts Don't Delete PDF Text
 
-A PDF is not a flattened raster image; it is a **structured vector object graph** composed of numbered objects (`obj ... endobj`) and compressed page content streams (`/FlateDecode`). When someone attempts to "redact" a PDF by drawing a black box or highlighter rectangle over text in a basic viewer or word processor, the exporter simply appends graphics operators *after* the text operators inside the same page stream:
+A PDF is not a flat grid of pixels like a PNG; it is a **stateful vector object graph** built from numbered indirect objects (`obj ... endobj`), font dictionaries, and zlib-compressed page content streams (`/FlateDecode`). Page rendering follows a PostScript-inspired **painter's algorithm**: graphics operators execute top to bottom, and later shapes simply paint over earlier strokes on the canvas without erasing objects from the underlying stream.
+
+When someone "redacts" a PDF by placing a black rectangle or dark highlight annotation over a line of text, the exporter leaves every original character instruction intact and merely appends a filled path *after* the text block:
 
 ```text
-BT
-  /F1 11 Tf
-  72 640 Td
-  (picoCTF{C4n_Y0u_S33_m3_fully}) Tj
-ET
-0 0 0 rg
-70 636 185 14 re f
+Visual Overlay (Unsafe)                  True Redaction (Object Purge)
++-------------------------------+        +-------------------------------+
+| BT /F1 11 Tf 72 640 Td        |        | [Intersecting glyphs excised] |
+|   (picoCTF{C4n_Y0u_S33_m3_... |        | 0 0 0 rg                      |
+| ET                            |        | 70 636 185 14 re f            |
+| 0 0 0 rg  70 636 185 14 re f  |        +-------------------------------+
++-------------------------------+        No glyph strings remain in stream
+Text still in stream -> extractable!
 ```
 
-Notice what happens when a PDF renderer executes those instructions sequentially:
-1. **`BT ... ET` (Begin/End Text):** Selects font `/F1`, moves the text cursor, and draws the literal glyph string `(picoCTF{...}) Tj`.
-2. **`0 0 0 rg` + `re f`:** Sets the RGB fill color to black (`0 0 0`) and paints a filled rectangle (`re f`) directly over the exact same `(x, y)` coordinates.
+Walking through the unsafe stream instruction by instruction makes the flaw unmistakable:
+1. **`BT ... ET` (Begin/End Text):** Selects font `/F1` at 11 pt (`Tf`), positions the text matrix at coordinates `(72, 640)` (`Td`), and emits the literal string `(picoCTF{C4n_Y0u_S33_m3_fully}) Tj`.
+2. **`0 0 0 rg` + `re f`:** Sets the non-stroking RGB fill color to black (`0 0 0`) and draws a filled rectangle (`re` defines `(x, y, width, height)`, `f` fills it) over the exact bounding box.
 
-On screen, the black box hides the characters visually — but the underlying character operators were never deleted from the stream, remaining completely searchable, copyable, and extractable.
+Because the character codes and font `/ToUnicode` mappings stay untouched in the stream, any text parser extracts the hidden string right through the black bar.
 
 ---
 
-## Step-by-Step Analysis & Verification
+## Extracting and Verifying the Hidden Strings
 
-### 1. Dump the Underlying Text Stream with `pdftotext`
+### 1. Dump Text Streams with `pdftotext`
 
-Using `poppler-utils` (`pdftotext`), we can dump every text stream inside the PDF straight to standard output by passing `-` as the output path:
+Start with `file` to verify the PDF version and page count, then pass `-` as the output path to `pdftotext` (from `poppler-utils`) so extracted text prints straight to stdout:
 
 ```bash
 $ file Financial_Report_for_ABC_Labs.pdf
@@ -64,22 +61,20 @@ picoCTF{C4n_Y0u_S33_m3_fully}
 ...
 ```
 
-Sure enough, `picoCTF{C4n_Y0u_S33_m3_fully}` prints right out in plain text without even opening a GUI viewer!
+### 2. Inspecting the Decompressed Operators (`qpdf`)
 
-### 2. Inspecting the Decompressed PDF Operators (`qpdf`)
-
-To verify the layered objects directly inside the file, decompress `/FlateDecode` streams into human-readable QDF syntax with `qpdf`:
+To inspect the raw vector instructions directly, decompress `/FlateDecode` streams and expand `/ObjStm` object streams into readable QDF syntax using `qpdf`:
 
 ```bash
 $ qpdf --qdf --object-streams=disable Financial_Report_for_ABC_Labs.pdf unpacked.pdf
 $ grep -n -C 4 "C4n_Y0u" unpacked.pdf
 ```
 
-Looking around the matched line in `unpacked.pdf`, you will see the `BT ... Tj ... ET` text block coexisting right alongside the black-rectangle path commands (`re f`), proving why visual coverage never equals deletion.
+Around the matched line in `unpacked.pdf`, you will see the `BT ... Tj ... ET` text block sitting directly above the black-rectangle `re f` path commands—confirming that both layers coexist in the same page stream. You can also run `pdfimages -list Financial_Report_for_ABC_Labs.pdf` to verify whether any raster images are embedded: when a document is truly rasterized and rebuilt, `pdftotext` returns empty output and `pdfimages` lists full-page bitmap XObjects, whereas vector-overlay redactions still expose searchable glyphs cleanly.
 
-### 3. Quick Cross-Platform Fallback (`pypdf`)
+### 3. Cross-Platform Extraction & Edge Cases
 
-If you are on Windows or inside a minimal Python environment without `poppler-utils`, a four-line `pypdf` script extracts the exact same text objects:
+On Windows or inside minimal containers without `poppler-utils`, `pypdf` extracts the exact same text objects in four lines:
 
 ```python
 from pypdf import PdfReader
@@ -90,15 +85,18 @@ for page_num, page in enumerate(reader.pages, start=1):
     print(page.extract_text())
 ```
 
+Real-world document audits come with three subtle edge cases where naive extraction can mislead you:
+- **`TJ` kerning arrays and `/ToUnicode` CMaps:** Many PDF writers emit `[(pico) -12 (CTF{...})] TJ` instead of `Tj`, inserting numeric kerning shifts between substrings so raw `grep` on a decompressed stream misses the full word. Worse, fonts that remap glyph indices without a clean `/ToUnicode` CMap table can render legibly on screen while extracting as garbled characters—requiring `pdftotext -raw`, `pdfplumber`, or manual glyph-table inspection.
+- **Form XObjects and annotations:** Text inside embedded `/Subtype /Form` XObjects or comment/markup annotations lives outside the main `/Contents` stream, so scripts that only decode page `/Contents` miss sidebar comments, headers, and embedded vector stamps.
+- **Incremental updates across `%%EOF` boundaries:** Saving an edited PDF with ordinary "Save" appends new objects and a fresh cross-reference (`xref`) section after `%%EOF` rather than rewriting the file. Checking `qpdf --show-xref` or scanning for multiple `%%EOF` markers often reveals deleted paragraphs sitting intact inside earlier object revisions.
+
 ---
 
-## Hardening: How to Actually Redact a PDF
+## Proper Document Sanitization & Verification Workflows
 
-Botched PDF redaction is behind some of the most famous real-world document leaks in legal filings, FOIA releases, and corporate disclosures. To sanitize sensitive documents reliably:
-
-- **Never use black highlighters, shape overlays, or annotations:** Visual overlays leave every character intact in the `BT ... ET` content stream.
-- **Use true redaction tools that purge glyphs:** Dedicated tools such as Adobe Acrobat's *Mark for Redaction → Apply* physically delete text objects intersecting the redaction box from the PDF stream; alternatively, containerized sanitizers like **Dangerzone** render every page to raw pixels inside an isolated sandbox and rebuild a brand-new PDF.
-- **Scrub metadata and incremental history:** PDFs often retain deleted text in trailing incremental-update sections or XMP metadata (`Author`, `Subject`, revision logs). Strip metadata (`exiftool -all=`), flatten/linearize (`qpdf --linearize`), and always verify the final artifact with `pdftotext final.pdf - | grep -i <secret>` before distribution.
+- **Purge glyphs instead of covering them:** Use genuine redaction engines (such as Adobe Acrobat's *Apply Redactions* or `PyMuPDF`/`fitz`'s `add_redact_annot()` + `apply_redactions()`) that compute bounding-box intersections, split text runs, and physically delete overlapping characters from the stream—never relying on annotation rectangles or CSS-like visual opacity. For untrusted or high-sensitivity files, **Dangerzone** sidesteps PDF parser quirks entirely by rasterizing every page to raw pixels inside a networkless container and rebuilding a clean PDF with zero original vector objects or font tables.
+- **Scrub metadata and revision history:** Strip XMP metadata (`Author`, `Title`, edit timestamps) with `exiftool -all= doc.pdf` and rewrite the cross-reference table cleanly via `qpdf --linearize doc.pdf sanitized.pdf` to drop orphaned incremental-update objects.
+- **Gate releases with automated verification:** Before publishing any redacted report, run `pdftotext sanitized.pdf - | grep -iE '<sensitive_pattern>'` alongside `strings` on the output file to verify zero residual matches survive anywhere in the byte stream. Also inspect `qpdf --show-xref sanitized.pdf` and `pdfinfo sanitized.pdf` in CI or release checklists so forgotten author fields, hidden form values, or unpurged incremental revisions never slip out in public PDFs.
 
 ---
 
@@ -106,4 +104,4 @@ Botched PDF redaction is behind some of the most famous real-world document leak
 
 Always test your redacted files with `pdftotext` before hitting send — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)

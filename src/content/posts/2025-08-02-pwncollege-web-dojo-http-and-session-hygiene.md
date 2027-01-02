@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Today we are diving into **pwn.college — Web Security Dojo: HTTP Framing, Cookies & Access Control**, stripping away browser abstractions to see what actually crosses the wire. When you inspect raw HTTP/1.1 messages with `curl` and `python-requests`, most beginner web vulnerabilities stop looking like magic and start looking like broken parsing assumptions.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -146,4 +146,4 @@ Notice why returning `403` (or `404` when avoiding existence leaks) after verify
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

@@ -18,7 +18,7 @@ readingTime: 3
 Halloo **SuiiKawaii** dessu!! Glad to see you again 💖  
 This page is the **master index** for my Leviathan walkthroughs — basically your fast-track guide for every level from **0 → 7**.  
 
-![Sui placeholder](/assets/images/leviathan/sui.gif)
+![Sui placeholder](/assets/images/maze/suipad.gif)
 
 If Bandit was a Linux bootcamp 🐧 and Krypton was cipherland 🔐, then **Leviathan** is your first step into the world of **binary exploitation lite**: poking weird executables, abusing **SUID bits**, and tricking sloppy programs until they spill their secrets.  
 
@@ -117,4 +117,4 @@ Keep tinkering, keep breaking (legally!), and most of all — keep notes. You go
 
 Until next time — **Otsumachi!!** 💖☄️✨  
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

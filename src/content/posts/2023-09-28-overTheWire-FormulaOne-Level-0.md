@@ -289,5 +289,5 @@ Fixing this vulnerability class requires eliminating both the partial-read state
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)
 

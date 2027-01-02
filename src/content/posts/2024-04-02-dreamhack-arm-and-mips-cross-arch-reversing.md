@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, stargazers — **SuiiKawaii** here! 👋✨ In this note we walk through **Dreamhack — Cross-Architecture RE: Reading ARM64 & MIPS in Ghidra**, comparing how **AArch64** and **MIPS32** differ from x86-64 so you never misread an argument register, link register, or branch delay slot during firmware or cross-platform CTF reversing.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -126,4 +126,4 @@ gdb-multiarch -q ./chal_mips \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

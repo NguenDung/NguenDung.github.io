@@ -15,7 +15,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! 💙✨ Today we're diving into **PortSwigger Academy — JWT Signature Verification & Key Management**. JSON Web Tokens look deceptively simple—three Base64URL segments separated by dots—yet trusting the unauthenticated header segment during verification is one of the most reliable ways authentication systems break in production. Let's trace the exact failure modes and build a strictly pinned verifier.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -144,4 +144,4 @@ Test Files  1 passed (1)
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

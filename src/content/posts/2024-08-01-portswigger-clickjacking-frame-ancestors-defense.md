@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa — **SuiiKawaii** here! 💙✨ Today we are looking at **Clickjacking (UI Redressing)** through the lens of the PortSwigger Web Security Academy labs: why an invisible `<iframe>` can hijack a user's authenticated clicks even when anti-CSRF tokens are present, and how `Content-Security-Policy: frame-ancestors` shuts the attack down at the browser compositor layer.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -125,4 +125,4 @@ Key design choices:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

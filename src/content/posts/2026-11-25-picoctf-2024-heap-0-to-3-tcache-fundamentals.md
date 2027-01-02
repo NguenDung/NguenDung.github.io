@@ -11,75 +11,75 @@ tags: ["picoctf","pwn","heap","memory-corruption","gdb"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 7
 ---
 
-Hello again — **SuiiKawaii** here! 👋✨ In this walkthrough we dissect **picoCTF 2024 — Heap 0 → 3**, tracing how glibc `ptmalloc2` lays out consecutive allocations in memory, why adjacent overflows corrupt neighboring state, and how dangling pointers trigger **Use-After-Free (UAF)** bugs.
+Calling `malloc(5)` in C feels like reserving a neat 5-byte box, yet on 64-bit Linux `glibc` (`ptmalloc2`) quietly hands back a 32-byte (`0x20`) aligned chunk whose trailing eight bytes even overlap the next chunk's metadata. Inspecting two consecutive allocations in memory explains every single bug across **picoCTF 2024 — Heap 0 through Heap 3**, from adjacent state overwrites to `tcache` Use-After-Free (UAF).
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
-## Challenge Series Overview: Heap 0 through Heap 3
+## Progression Across the Heap 0 → 3 Track
 
-The four challenges form a progressive curriculum on 64-bit glibc heap internals:
+Rather than jumping straight to complex unlink or house-of-force tricks, the four challenges isolate the two fundamental heap corruption primitives:
 
-| Challenge | Core Bug Class | Target State / Observation |
+| Challenge | Bug Class | What Gets Corrupted |
 |---|---|---|
-| **Heap 0** | Adjacent heap buffer overflow | Overwriting a neighbor string (`safe_var`) past a 5-byte `malloc(5)` buffer |
-| **Heap 1** | Controlled neighbor overwrite | Replacing `safe_var` with a specific expected string (`"pico"`) |
-| **Heap 2** | Heap overflow into function pointer | Corrupting a function pointer stored in the adjacent chunk |
-| **Heap 3** | Use-After-Free (UAF) + tcache reuse | Freeing a struct without nulling its pointer, then allocating a same-sized string over it |
-
-Notice how each stage builds directly on the allocator's physical layout rather than jumping straight to complex allocator metadata corruption.
+| **Heap 0** | Spatial heap buffer overflow | Unbounded `scanf("%s")` past `malloc(5)` mutates adjacent `safe_var` |
+| **Heap 1** | Controlled spatial overwrite | Overwrites `safe_var` at exact `+0x20` offset with `"pico"` |
+| **Heap 2** | Heap overflow into code pointer | Replaces an adjacent heap-stored function pointer with `win` |
+| **Heap 3** | Temporal Use-After-Free + tcache | Frees `object *x` without nulling `x`, then reallocates `0x30` bytes over it |
 
 ---
 
-## Glibc Heap Chunk Layout & Alignment
+## How Glibc Sizes & Packs Adjacent Chunks
 
-When a 64-bit program calls `malloc(5)`, glibc does not reserve just 5 bytes. Every chunk has a **16-byte metadata header** (`mchunk_prev_size` + `mchunk_size`), and total chunk sizes are aligned to **16 bytes** with a minimum chunk size of **32 bytes (`0x20`)**:
+On 64-bit `glibc`, every heap chunk carries a 16-byte header (`mchunk_prev_size` + `mchunk_size`), total chunk sizes are rounded up to a **16-byte boundary**, and the minimum chunk size is **32 bytes (`0x20`)**. Crucially, the `mchunk_prev_size` field of Chunk B is only valid when Chunk A is *free*; while Chunk A is allocated, Chunk A's user payload is allowed to spill into those 8 bytes:
 
 ```text
-Low Address (Chunk A: malloc(5))
-+------------------------------------+  <- Chunk A base
-| mchunk_prev_size (8 bytes)         |  (owned by previous chunk if in-use)
-+------------------------------------+
-| mchunk_size = 0x21 (8 bytes)       |  (0x20 bytes total; bit 0 = PREV_INUSE=1)
-+------------------------------------+  <- Pointer returned by malloc(5)
-| User data (16 bytes usable)        |  input_data[0..15]
-| ...                                |
-+------------------------------------+  <- Chunk B base (offset +0x20 from Chunk A user ptr? No, +0x10!)
-| mchunk_prev_size (8 bytes)         |  (Actually overlaps end of Chunk A user area)
-+------------------------------------+
-| mchunk_size = 0x21 (8 bytes)       |
-+------------------------------------+  <- Pointer returned for Chunk B (input_data + 0x20)
-| safe_var / func_ptr (24 bytes)     |
-+------------------------------------+
+Low Address
++----------------------------------------+ <- Chunk A base (user_ptr_A - 0x10)
+| mchunk_prev_size (8 bytes)             |
++----------------------------------------+
+| mchunk_size = 0x21 (8 bytes)           | (0x20 size; bit 0 = PREV_INUSE = 1)
++----------------------------------------+ <- user_ptr_A returned by malloc(5)
+| User payload bytes [0x00 .. 0x0f]      |
+| (16 bytes inside Chunk A)              |
++----------------------------------------+ <- Chunk B base (user_ptr_A + 0x10)
+| User bytes [0x10 .. 0x17] /            | (Shared! Belongs to Chunk A while A is in-use)
+| Chunk B's mchunk_prev_size (8 bytes)   |
++----------------------------------------+ <- user_ptr_A + 0x18
+| Chunk B's mchunk_size = 0x21 (8 bytes) |
++----------------------------------------+ <- user_ptr_B = user_ptr_A + 0x20
+| Chunk B user payload (safe_var / ptr)  |
++----------------------------------------+
 ```
 
-Because `mchunk_prev_size` of Chunk B can overlap the trailing 8 bytes of Chunk A's user space when Chunk A is allocated, a `malloc(5)` allocation provides **24 usable bytes** before hitting Chunk B's `mchunk_size` field—and **32 bytes (`0x20`)** separates the two user pointers returned by `malloc()`!
+That sharing explains the exact math: `malloc(5)` gives **24 usable bytes** (`+0x00` to `+0x17`) before hitting Chunk B's `mchunk_size` at `+0x18`, and **32 bytes (`0x20`)** separate `user_ptr_A` from `user_ptr_B`.
+
+One subtle runtime detail is worth highlighting: overwriting bytes `+0x18..+0x1f` with ASCII padding (`"AAAAAAAA"`) corrupts Chunk B's `mchunk_size` header! In **Heap 0–2**, the program never calls `free(safe_var)` before checking the win condition, so `glibc` never validates that clobbered size field. Had `free()` been called on Chunk B afterward, `ptmalloc2` would immediately abort with `free(): invalid size` or `corrupted size vs. prev_size`.
 
 ---
 
-## Heap 0 & 1: Adjacent Buffer Overflows
+## Heap 0, 1 & 2: Spatial Overflows Into State and Function Pointers
 
-In **Heap 0** and **Heap 1**, `main()` allocates two consecutive chunks on startup:
+In **Heap 0** and **Heap 1**, `main()` initializes two consecutive 5-byte allocations—`input_data` and `safe_var` (`"bico"`)—and prints their live heap addresses in the menu so you can confirm the `0x20` delta directly without guessing. Because the write option uses `scanf("%s", input_data)` with no width limit, 32 bytes of non-whitespace padding lands right at `safe_var`:
 
-1. `input_data = malloc(INPUT_DATA_SIZE)` (`5` bytes)
-2. `safe_var = malloc(SAFE_VAR_SIZE)` (`5` bytes, initialized to `"bico"`)
+- **Heap 0** checks `strcmp(safe_var, "bico") != 0`, so any extra byte at offset `+32` passes.
+- **Heap 1** checks `strcmp(safe_var, "pico") == 0`, requiring `"A" * 32 + "pico"`.
 
-The write routine reads user input with an unbounded `scanf("%s", input_data)`. Because `scanf("%s", ...)` ignores the 5-byte allocation size and reads until whitespace, writing **32 bytes** of padding crosses Chunk A's 24-byte user area plus Chunk B's 8-byte `mchunk_size` header, landing directly at `safe_var`:
+**Heap 2** keeps the same 32-byte gap, except the second chunk stores a pointer `x` dereferenced inside `check_win()` as `(*(void(*)())(*x))()`. Checking `nm -n ./chall` or `objdump -d ./chall` on this `No PIE` binary reveals the fixed address of `win()`.
 
-- In **Heap 0**, any non-`"bico"` bytes at offset `+32` satisfy `strcmp(safe_var, "bico") != 0`.
-- In **Heap 1**, placing `"pico"` at offset `+32` satisfies `strcmp(safe_var, "pico") == 0`.
+Two practical edge cases matter when sending raw addresses through `scanf("%s", ...)`:
+1. **Little-endian byte order:** A 64-bit address like `0x4011a0` must be packed with `p64(win_addr)` (`\xa0\x11\x40\x00...`), not written as ASCII hex.
+2. **Whitespace & NUL hazards:** `scanf("%s", ...)` stops reading at any whitespace byte (`0x09`–`0x0d`, `0x20`), and C strings stop at `0x00`—luckily `scanf` appends a trailing NUL byte for you, so as long as the lower non-zero bytes of `win()` contain no whitespace (`\x20`, `\x0a`, `\x0b`, `\x0c`, `\x0d`), the upper zero bytes are already zeroed in the chunk or supplied by the trailing NUL!
 
 ---
 
-## Heap 2 & 3: Function Pointers, Tcache & Use-After-Free
+## Heap 3: Tcache LIFO Reuse & Use-After-Free
 
-**Heap 2** keeps the exact same adjacent layout, except Chunk B stores a pointer `x` (or a function pointer) invoked by `check_win()` via `(*(void(*)())(*x))()`. Checking the binary symbols with `nm` or `objdump -t` reveals the target `win()` address, and observing the chunk delta (`x - input_data = 0x20`) in the menu's heap print view confirms the 32-byte offset.
-
-**Heap 3** shifts to a **temporal safety** bug rather than a spatial overflow:
+**Heap 3** swaps spatial overflow for a **temporal** bug—using memory after it has been returned to the allocator:
 
 ```c
 typedef struct {
@@ -89,37 +89,40 @@ typedef struct {
     char flag[5]; // offset +30 inside the 35-byte struct
 } object;
 
-// Vulnerable lifecycle in Heap 3:
-object *x = malloc(sizeof(object)); // 35 bytes -> 0x30 (48-byte) glibc chunk
-free(x);                            // Placed into the 0x30 tcache bin
-// BUG: x is NOT set to NULL here!
+object *x = malloc(sizeof(object)); // 35 bytes -> 0x30 (48-byte) chunk
+free(x);                            // Inserted at head of 0x30 tcache bin
+// BUG: x is never set to NULL!
 
-// Later, user chooses "Allocate Object" with size 35:
-char *alloc = malloc(size);         // LIFO tcache returns the exact same 0x30 chunk!
-scanf("%s", alloc);                 // Writes bytes over the memory x still points to
+// User selects "Allocate Object" (size 35 -> also maps to 0x30 chunk):
+char *alloc = malloc(35);           // LIFO tcache pops the exact same chunk as x!
+scanf("%s", alloc);                 // Writes directly over x->a .. x->flag
 ```
 
-When `check_win()` runs `strncmp(x->flag, "pico", 4)`, it dereferences the **dangling pointer `x`**, which now aliases the newly allocated `alloc` buffer. Writing 30 padding bytes followed by `"pico"` populates offset `+30` inside the reused chunk!
+Why does `malloc(35)` map to a `0x30` (48-byte) chunk? Add 8 bytes for the required size metadata (`35 + 8 = 43`, since the trailing 8 bytes can borrow the next chunk's `mchunk_prev_size`) and round up to a 16-byte multiple: `48 = 0x30`.
+
+When `free(x)` runs on modern `glibc` (>= 2.26), chunks up to `0x410` bytes do not go straight to unsorted/fastbins or coalesce with neighbors; instead they enter a per-thread singly-linked **tcache bin** (capacity 7 per size class, **LIFO** order). While sitting free in `tcache`, `ptmalloc2` repurposes the first 16 bytes of the user area for `tcache_entry` (`next` pointer—mangled by Safe-Linking `ptr ^ (pos >> 12)` since `glibc` 2.32—plus a `key` field used to catch double-frees). As soon as you request another 35-byte chunk, `tcache` pops that exact address back out, creating an alias between `alloc` and the dangling pointer `x`. Writing 30 padding bytes followed by `"pico"` sets `x->flag` at offset `+30`, and `check_win()` reads the reused memory through `x`.
 
 ---
 
-## Lab Inspection with GDB & AddressSanitizer
+## Verifying Chunk Headers & Catching UAFs with GDB and ASan
 
-Inspecting chunk headers and tcache reuse in GDB makes these mechanics unmistakable:
+In `gdb` (`pwndbg`), inspecting raw heap memory and `bins` makes both layouts unmistakable:
 
 ```text
 (gdb) p input_data
 $1 = 0x5555555592a0 "lab"
 (gdb) p safe_var
 $2 = 0x5555555592c0 "bico"
-(gdb) x/10gx 0x555555559290
+(gdb) x/8gx 0x555555559290
 0x555555559290: 0x0000000000000000  0x0000000000000021  <-- Chunk A size (0x20 | PREV_INUSE)
 0x5555555592a0: 0x000000000062616c  0x0000000000000000  <-- input_data
 0x5555555592b0: 0x0000000000000000  0x0000000000000021  <-- Chunk B size (0x20 | PREV_INUSE)
 0x5555555592c0: 0x000000006f636962  0x0000000000000000  <-- safe_var ("bico")
 ```
 
-During development and security testing, compiling C programs with **AddressSanitizer (ASan)** catches both bug classes immediately on the first invalid byte or dangling read:
+For Heap 3, `pwndbg`'s `bins` command displays the `tcachebins` entry `0x30 [ 1]: 0x555555559...` right after `free(x)` and confirms it empties immediately on the next `malloc(35)`.
+
+During real C/C++ development, compiling test suites with **AddressSanitizer (ASan)** catches both adjacent heap writes and dangling reads on the first execution:
 
 ```bash
 $ gcc -g -O1 -fsanitize=address,undefined heap_demo.c -o heap_demo_asan
@@ -134,14 +137,14 @@ freed by thread T0 here:
 
 ---
 
-## Safe Memory Lifecycle Patterns
+## Heap Hardening & Detection in Production
 
-- **Bound every heap write:** Replace `scanf("%s", buf)` with `fgets(buf, size, stdin)` or `scanf("%4s", buf)` matching the exact allocation capacity minus the NUL byte.
-- **Null pointers on `free()`:** Wrap deallocation in a helper macro or function (`free(ptr); ptr = NULL;`) and validate `ptr != NULL` before dereferencing.
-- **Enable sanitizers in CI:** Run unit and fuzz tests under `-fsanitize=address,undefined` so out-of-bounds heap writes and UAF reads fail builds before release.
+- **Eliminate unbounded heap reads:** Never pair `malloc(N)` with `scanf("%s", buf)` or `strcpy`; use `fgets(buf, N, stdin)` or `memcpy` with explicit bounds checks matching the allocated capacity.
+- **Poison & null pointers on `free()`:** Enforce a project wrapper (`#define SAFE_FREE(p) do { free(p); (p) = NULL; } while (0)`) and run `clang-tidy` (`clang-analyzer-unix.Malloc`) or Semgrep rules in CI to flag post-`free` dereferences.
+- **Harden production allocators:** While `glibc` Safe-Linking and `tcache` `key` checks deter metadata corruption and double-free, they do **not** stop same-size UAF or intra-slab overflows like Heap 0–3. High-risk native services (browsers, parsers, sandboxes) deploy hardened allocators (`Scudo`, `PartitionAlloc`, or `jemalloc` with quarantine/randomized slabs) and fuzz continuously under ASan/HWASan.
 
 ---
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

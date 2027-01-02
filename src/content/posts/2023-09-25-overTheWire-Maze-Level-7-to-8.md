@@ -183,4 +183,4 @@ Two classic defenses eliminate this entire attack chain on modern Linux servers:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

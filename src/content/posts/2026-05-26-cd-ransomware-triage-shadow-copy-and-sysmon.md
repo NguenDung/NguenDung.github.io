@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 🚨🔎 During a ransomware incident, minutes matter—and Volume Shadow Copy deletion combined with high-velocity file renames is one of the loudest early signals on Windows endpoints. In this CyberDefenders-style DFIR walkthrough, we triage Sysmon telemetry to reconstruct the attacker's recovery-inhibition sequence and translate our findings into durable Sigma detections.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -150,4 +150,4 @@ tags:
 
 Keep your endpoints monitored and **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

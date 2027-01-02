@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo! **SuiiKawaii** here — today we're looking at **CryptoHack — Flipping Cookie**, one of the cleanest demonstrations of why encryption without integrity checks breaks down on session tokens. Even when AES-CBC keeps every byte confidential from passive eavesdroppers, an attacker who controls the IV or a prior ciphertext block can deterministically rewrite decrypted plaintext.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ## The Illusion of Confidentiality Without Integrity
 
@@ -125,4 +125,4 @@ except InvalidTag:
 
 Thanks for reading — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/re/sui.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ TryHackMe's **Blue** room is a classic historical benchmark for good reason: it puts you face-to-face with **MS17-010 (EternalBlue)**, the SMBv1 kernel vulnerability that turned WannaCry and NotPetya into global worm outbreaks. Even years later, analyzing why `srv.sys` broke — and how defenders eradicate SMBv1 across mixed Windows/Linux networks — remains essential blue-team muscle memory.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ## Historical Context: Why MS17-010 Still Matters
 
@@ -105,4 +105,4 @@ Any non-zero volume of SMBv1 opcodes on an enterprise VLAN is an immediate signa
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Heap challenges in **pwn.college** feel mysterious until you see how `glibc`'s `ptmalloc2` actually lays out chunks and recycles freed pointers. Today we'll map the exact bytes inside a `malloc_chunk` header, trace how chunks flow from `tcache` into `fastbin`, inspect modern mitigations like Safe-Linking, and review defensive C patterns that prevent heap corruption.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -120,4 +120,4 @@ void *alloc_record_array(size_t count, size_t elem_size) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

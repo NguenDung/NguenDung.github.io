@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In **CryptoHack — ChaCha20-Poly1305**, we move beyond classic block ciphers to Daniel J. Bernstein's **ARX** stream-plus-MAC AEAD specified in **RFC 8439**. Understanding how ChaCha20 mixes state without lookup tables explains why mobile devices, embedded ARM chips, and TLS 1.3 stacks lean on it for constant-time safety.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ## Why S-Boxes Leak Timing & How ARX Eliminates Lookups
 
@@ -110,4 +110,4 @@ pub fn seal_message(key_bytes: &[u8; 32], aad: &[u8], plaintext: &[u8]) -> Vec<u
 
 Thanks for reading — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

@@ -12,7 +12,7 @@ readingTime: 6
 
 _Hello and welcome back — **SuiiKawaii** here. Today we are demystifying **Linux package managers** in a practical, do-first way. If you can install, update, roll back, and troubleshoot packages confidently, you can keep any Linux box healthy — whether it is a home lab or a production server._
 
-![Pkg](/assets/images/pkg/pkg.gif)
+![Pkg](/assets/images/advice/suihi.gif)
 
 **What you will learn in this guide**
 - Daily workflows for **apt**, **pacman**, and **dnf**
@@ -742,4 +742,4 @@ sudo dnf autoremove && sudo dnf clean packages
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/behemoth/sui.gif)

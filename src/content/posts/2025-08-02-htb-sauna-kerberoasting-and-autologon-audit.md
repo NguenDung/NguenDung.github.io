@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Active Directory labs are at their best when every single step mirrors a real enterprise misconfiguration. **Sauna** highlights three classic AD hygiene failures that still appear in production domains: unauthenticated Kerberos username confirmation, AS-REP Roasting combined with broad WinRM access, and cleartext `AutoLogon` secrets sitting inside the Windows Registry.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
@@ -113,4 +113,4 @@ Summary hardening checklist:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wah.gif)

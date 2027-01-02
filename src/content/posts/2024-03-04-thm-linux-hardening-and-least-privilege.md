@@ -15,7 +15,7 @@ readingTime: 5
 
 Hello, **SuiiKawaii** here! 💙☄️ When auditing Linux hosts in TryHackMe labs or real production servers, full root compromise rarely comes from a dramatic kernel zero-day—it usually comes from quiet permission drift left behind over months of administration. Today we'll walk through how SUID bits, POSIX file capabilities, sudoers rules, and cron paths actually interact with the Linux kernel's credential model, and how to audit them cleanly.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -123,4 +123,4 @@ Diffing today's snapshot against a known-good baseline turns privilege auditing 
 
 Keep your permissions tight and your baselines clean — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

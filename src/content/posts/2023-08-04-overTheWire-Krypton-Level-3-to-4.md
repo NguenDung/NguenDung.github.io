@@ -181,5 +181,5 @@ ssh krypton4@krypton.labs.overthewire.org -p 2231
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)
 

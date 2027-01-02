@@ -19,7 +19,7 @@ Markdown is a lightweight, plain-text markup that converts into HTML (and beyond
 This post is a single, practical reference: we’ll start with the **core syntax**, layer on **useful extensions** (GFM/kramdown), then cover **formatting/SEO patterns**, **editor + lint + conversion tools**, and a clean **publishing workflow** for **Jekyll/GitHub Pages**.  
 Oh, and I almost forgot to introduce myself—**Yahallo!** It’s me, **SuiiKawaii** ✨ Today we’ll see **what Markdown is, why it matters, and how to use it effectively** across this docs and blog.
 
-![Suii](/assets/images/markdown/suii.gif)
+![Suii](/assets/images/aboutme/suisei.gif)
 
 ---
 

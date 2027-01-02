@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo~ **SuiiKawaii** here! 💙☄️ Diffie-Hellman key exchange feels rock-solid when parameters are large—until a service reuses a **static** private exponent $a$ and skips validating the peer's public share $B$. In CryptoHack's **Additive** and **Static Client** challenges, we see how bad group structure or missing subgroup checks let an analyst confine shared secrets into tiny subgroups and recover $a$ piece by piece. Let's trace the math and show how ephemeral **X25519** eliminates the trap.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -127,4 +127,4 @@ session_key = HKDF(
 
 Keep your subgroups prime-order and your keys ephemeral — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

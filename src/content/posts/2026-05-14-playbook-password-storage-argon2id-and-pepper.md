@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Password authentication breaks in two distinct ways: **offline cracking** after a database leak, and **online credential stuffing** when attackers replay stolen username/password pairs from other breaches against your `/login` endpoint. A durable auth architecture has to defend both boundaries simultaneously without turning your own login service into a self-inflicted denial-of-service target.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -152,4 +152,4 @@ Emit structured, non-sensitive auth telemetry so detection teams can spot stuffi
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

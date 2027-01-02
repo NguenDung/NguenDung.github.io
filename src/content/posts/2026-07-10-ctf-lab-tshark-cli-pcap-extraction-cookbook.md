@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi! **SuiiKawaii** here! ☄️✨ When a CTF forensics challenge or incident response ticket drops a 600 MB `.pcapng` on your lap, opening Wireshark's GUI over an SSH tunnel or low-RAM VM is a fast track to freezing your desktop. Today's field cookbook covers how to slice packet captures straight from the terminal with `tshark`—moving from blind scrolling to surgical stream and object extraction in seconds.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -131,4 +131,4 @@ Keep one cryptographic limitation in mind: modern ECDHE cipher suites provide fo
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

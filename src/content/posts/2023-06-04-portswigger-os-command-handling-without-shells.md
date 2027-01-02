@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're covering **PortSwigger Academy — Avoiding OS Command Injection in Backend Services**. Anytime a web backend shells out to utilities like `ping`, `dig`, `curl`, or `convert`, a single careless string interpolation turns a normal form field into remote code execution. Let's look at why shells break trust boundaries and how to design process invocation safely.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 

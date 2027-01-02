@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ **RootMe** is one of the cleanest beginner boxes on TryHackMe because it pairs two foundational web-to-root failures without noisy rabbit holes: an extension-denylist upload bypass in PHP/Apache and a misconfigured SUID interpreter binary on Linux.
 
-![Suisei Focus](/assets/images/picoctf/suisei-7.gif)
+![Suisei Focus](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -120,4 +120,4 @@ Whenever a legitimate utility truly needs one narrow privileged operation (such 
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

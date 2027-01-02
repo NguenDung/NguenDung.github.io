@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Opening a raw `.pcapng` for the first time can feel like staring into static, with ARP broadcasts, SSDP chatter, and background browser telemetry burying the traffic you actually care about. In **TryHackMe — Wireshark 101**, the real superpower isn't scrolling faster—it's learning how display filters and protocol dissectors slice a capture cleanly in seconds.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -119,4 +119,4 @@ tshark -r "$PCAP" -Y "tls.handshake.type == 1 && !tls.handshake.extensions_serve
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/wink.gif)

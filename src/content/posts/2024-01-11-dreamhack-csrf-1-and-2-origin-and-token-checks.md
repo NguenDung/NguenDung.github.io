@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we are looking at **Dreamhack's `csrf-1` and `csrf-2`**, two foundational challenges that demonstrate why ambient browser cookies make state-changing requests dangerous whenever HTTP semantics or request origin checks are missing. Even when XSS filters strip `<script>` tags, the browser will happily send authenticated requests on your behalf unless the server proves intentionality.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -160,4 +160,4 @@ curl -i -s -X POST http://127.0.0.1:8000/change_password \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

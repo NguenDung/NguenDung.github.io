@@ -15,7 +15,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** here! 👋✨ Today we are diving into **Modern AEAD Design**, comparing **AES-GCM** and **ChaCha20-Poly1305** from the inside out so those "why did a single reused nonce shatter everything?" CryptoHack challenges make total sense. Grab a coffee and let's trace the algebra behind GHASH tags, 96-bit nonce limits, and XChaCha20!
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -150,4 +150,4 @@ class DeterministicGCMBox:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/ringo.gif)

@@ -172,4 +172,4 @@ To prevent cross-app session poisoning in real deployments:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)

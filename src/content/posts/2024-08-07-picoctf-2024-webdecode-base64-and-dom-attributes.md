@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 💙✨ In **picoCTF 2024 — WebDecode**, we step away from noisy exploitation payloads and focus on one of the highest-signal habits in web security: systematically auditing raw HTML responses, custom DOM attributes, and encoded client-side artifacts before touching any active scanner.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -113,4 +113,4 @@ Integrating a lightweight DOM attribute auditor into pre-release smoke tests hel
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

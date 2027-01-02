@@ -17,7 +17,7 @@ readingTime: 3
 
 Halloo **SuiiKawaii** dessu!! Glad to see you again. This page is the **master index** for my FormulaOne walkthroughs — actually i don’t have much to say because the title and description already help you figure out what is this post about so yeah today we gonna do some OverTheWire FormulaOne 🗣️🔥🔥🔥🔥!!
 
-![Suipad](/assets/images/formulaone/suipad.gif)
+![Suipad](/assets/images/picoctf/suisei-8.gif)
 
 ## Introduction
 
@@ -109,4 +109,4 @@ Finishing FormulaOne feels like unlocking **speed and precision** in pwn:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Yahallo! **SuiiKawaii** here! 🧪✨ Winning a web CTF challenge teaches you how an exploit works once, but in real engineering teams the bigger win is making sure that exact bug can *never* sneak back in after a refactor. In this beginner-friendly field lab, we turn classic web CTF bugs—broken authorization, missing security headers, cookie misconfigurations, and unsafe HTML rendering—into fast, automated CI regression tests.
 
-![Suisei Linux Intro](/assets/images/advice/linux.gif)
+![Suisei Linux Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -151,4 +151,4 @@ Ran 1 rule on 18 files: 0 findings.
 
 Happy building and **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

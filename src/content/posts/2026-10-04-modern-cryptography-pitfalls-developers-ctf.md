@@ -13,7 +13,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! ☄️✨ Whether you are auditing production backend services or tackling CTF crypto challenges, **nobody breaks AES-256 or RSA-4096 by brute force**. Real systems fail because developers misuse cipher modes, reuse nonces, omit authentication tags, or generate predictable randomness. Let's dissect why these pitfalls break mathematically and how to replace them with rock-solid defaults.
 
-![Suisei Sparkle](/assets/images/picoctf/suisei-6.gif)
+![Suisei Sparkle](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -151,4 +151,4 @@ Rule #1 of applied cryptography: **use boring, high-level, authenticated primiti
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

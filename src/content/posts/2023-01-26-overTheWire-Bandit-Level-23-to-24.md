@@ -221,4 +221,4 @@ In real infrastructure, periodic scripts that scan a directory and execute arbit
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

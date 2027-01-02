@@ -13,7 +13,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 👋✨ Admission controllers and image vulnerability scanners are great at stopping known bad containers before they start, but once a pod is running, static checks go blind. Today we are diving into **kernel-level Kubernetes runtime detection using modern eBPF and Falco**, tuning high-signal rules for shell spawns, container escapes, and credential theft without drowning your SOC in false positives.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -164,4 +164,4 @@ Expected structured JSON alert forwarded via Falcosidekick to your SIEM:
 
 Keep your kernel probes noisy only for attackers — **Otsumachi!!** 💙☄️✨
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/leviathan/sui.gif)

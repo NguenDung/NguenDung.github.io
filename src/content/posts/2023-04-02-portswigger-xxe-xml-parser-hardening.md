@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're diving into **PortSwigger Academy — Hardening XML Parsers Against XXE**, examining why XML 1.0 Document Type Definitions (DTDs) introduce filesystem and SSRF exposure—and how to lock down parsers across Java, Python, and .NET.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 

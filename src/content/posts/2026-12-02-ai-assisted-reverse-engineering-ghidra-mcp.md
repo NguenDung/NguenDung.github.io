@@ -15,7 +15,7 @@ Hello again — **SuiiKawaii** here! 👋✨ Remember the old workflow of copyin
 
 In **2026**, **Ghidra + MCP (`GhidraMCP`)** completely flipped the script. Instead of pasting dead text, an AI assistant can query Ghidra's live Program Database — listing imports, chasing `XREF`s, inspecting strings, proposing clean variable names, and summarizing crypto or protocol loops — while *you* stay in full control inside an isolated analysis VM.
 
-![Suisei Reverse Engineering](/assets/images/re/sui.gif)
+![Suisei Reverse Engineering](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -149,4 +149,4 @@ AI won't replace a sharp reverse engineer — but a reverse engineer who pairs *
 
 Until next time — **Otsumachi!! 💖☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)

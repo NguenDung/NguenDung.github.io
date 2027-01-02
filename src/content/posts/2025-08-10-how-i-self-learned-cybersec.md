@@ -12,7 +12,7 @@ readingTime: 4
 
 Halloo!! **SuiiKawaii** here—welcome back to the blog. Whether you are starting from zero or trying to break out of endless tutorial playlists, self-learning cybersecurity (especially on the offensive/Red Team side) comes down to deliberate daily reps in controlled labs rather than collecting tool names or expensive gadgets.
 
-![Book Intro](/assets/images/advice/book.gif)
+![Book Intro](/assets/images/formulaone/suipad.gif)
 
 ---
 
@@ -97,4 +97,4 @@ for route in ["/rest/admin/application-version", "/api/Users", "/ftp"]:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/aboutme/imin.gif)

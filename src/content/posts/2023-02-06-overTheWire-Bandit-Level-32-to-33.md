@@ -135,4 +135,4 @@ In real environments, safe command restriction means **never invoking a general-
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

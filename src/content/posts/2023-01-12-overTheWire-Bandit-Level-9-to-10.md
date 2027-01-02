@@ -145,4 +145,4 @@ In production builds:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/aboutme/imin.gif)

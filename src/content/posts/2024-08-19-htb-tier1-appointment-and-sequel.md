@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! ✨ Hack The Box Starting Point's **Appointment** and **Sequel** are great companion labs because they show database security from opposite ends of the stack: one breaks at the **application SQL parser**, and the other breaks at the **network socket and credential layer**. Even as a beginner box pair, the exact same two mistakes show up constantly in real production audits.
 
-![Suisei Pad](/assets/images/advice/book.gif)
+![Suisei Pad](/assets/images/bandit/suipad.gif)
 
 ## Lab Context: Two Sides of Database Exposure
 
@@ -116,4 +116,4 @@ After restarting MariaDB (`systemctl restart mariadb`), re-run `ss -tlnp | grep 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

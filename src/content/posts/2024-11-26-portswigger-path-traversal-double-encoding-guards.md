@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Directory traversal bugs persist because developers keep reaching for string-stripping filters—removing `../` once, checking `startsWith`, or decoding URL parameters twice in different layers. In this note, we look at why blocklist filters collapse against `....//` and double-encoding, and how a single decode followed by filesystem canonicalization solves path traversal cleanly across Python, Node.js, and Nginx.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -134,4 +134,4 @@ q4-summary.pdf                   -> HTTP 200
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

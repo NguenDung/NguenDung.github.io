@@ -9,18 +9,20 @@ seriesOrder: 30
 difficulty: "Intermediate"
 tags: ["picoctf", "crypto", "rsa", "modular-arithmetic"]
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Halloo — **SuiiKawaii** dessu!! 💙✨ In **picoCTF 2021 — Mini RSA**, we get a textbook RSA public key `(n, e)` and a ciphertext `c`, with one glaring clue: `e = 3` and the message wasn't padded before encryption. Let's walk through why tiny exponents leak plaintext when `m^3` barely wraps past `n`, why naive floating-point cube roots fail on big integers, and how an exact integer solver recovers the message in milliseconds.
+# picoCTF (2021) — Mini RSA
 
-![Suisei Focus](/assets/images/picoctf/suisei-3.gif)
+RSA security usually rests on the assumption that modular exponentiation `m^e mod n` wraps the plaintext around the modulus `n` so many times that reversing the operation without the private exponent `d` is intractable. When someone pairs an unpadded message with `e = 3`, however, that modular folding can collapse almost entirely—leaving `m^3` only a few thousand multiples past `n`, well within reach of a one-second integer root scan. That exact geometry is the core of **picoCTF 2021 — Mini RSA**.
+
+![Suisei Focus](/assets/images/homelab/Suiw.gif)
 
 ---
 
-## Challenge Setup & Parameter Inspection
+## Anatomy of a Weak Textbook RSA Ciphertext
 
-Inspecting the challenge's `ciphertext` file immediately reveals the geometry of the problem:
+Inspecting the challenge's `ciphertext` file lays out three parameters immediately:
 
 ```text
 N: 29563... (4096-bit RSA modulus)
@@ -28,40 +30,49 @@ e: 3
 ciphertext (c): 24319... (slightly smaller than N)
 ```
 
-In standard RSA, encryption computes `c = m^e mod n`. Normally `m^e` is astronomically larger than `n`, wrapping around `n` roughly `2^{e * |m| - |n|}` times so knowing `c` tells you nothing about `m` without factoring `n` to recover `d`.
+In textbook RSA, encryption computes $c \equiv m^e \pmod n$. Compare three bit-length regimes when $e = 3$ and $n$ is 4096 bits:
 
-Here, however, `e = 3` and the plaintext flag is short—perhaps 50–120 ASCII bytes, meaning `m` is around `400–960` bits long. When `n` is 4096 bits, `m^3` is only `1200–2880` bits—meaning `m^3 < n` (zero wraparounds, `c = m^3` directly), **or** `m^3` just barely crosses `n` (or `2n`, `3n`, ..., `kn` for a small integer `k`). In **Mini RSA**, `m` is padded with whitespace or slightly long enough that `m^3` wraps around `n` a modest number of times:
+1. **Zero wraparound ($|m| < |n|/3 \approx 1365$ bits):** $m^3 < n$ outright, so modular reduction does nothing ($c = m^3$ over $\mathbb{Z}$) and $m = c^{1/3}$ directly.
+2. **Shallow wraparound ($|m|$ just above $|n|/3$):** $m^3$ crosses $n$ only a modest number of times, meaning $m^3 = c + k \cdot n$ for a small integer $k \ge 1$.
+3. **Properly padded ($|m| \approx |n|$):** $m^3$ spans $\sim 3|n|$ bits ($\sim 12{,}288$ bits), so $k \approx 2^{2|n|}$—completely impossible to enumerate.
+
+```text
+  0          n          2n         3n               k*n     (k+1)n
+  |----c-----|----------+----------+--- ... --------|--c'----|---> Z
+                                                        ^
+                                                   m^3 = c + k*n
+```
+
+In **Mini RSA**, the plaintext is padded with leading whitespace just enough to push $m^3$ past $n$ into Regime 2, thwarting naive `k = 0` cube-root scripts while keeping $k$ small enough to brute-force cleanly:
 
 $$m^3 = c + k \cdot n \quad \text{for some small } k \ge 0$$
 
+Because we never need to factor `n` into `p * q` or compute `phi(n)` and `d`, recovering `m` reduces to scanning `k = 0, 1, 2, ...` and checking whether `c + k * n` is a perfect integer cube.
+
 ---
 
-## Why Small Public Exponents Break Textbook RSA
+## Why IEEE-754 Floating-Point Cube Roots Silently Fail
 
-If `m^3 < n`, then `c = m^3` over the integers $\mathbb{Z}$ with no modular reduction at all, so `m = c^{1/3}` immediately. When `m^3` is just slightly larger than `n`, `m^3 mod n` still equals `m^3 - k * n` for a tiny integer `k`.
-
-Because testing whether an integer `x = c + k * n` is a perfect cube takes microseconds, we don't need `p`, `q`, or `d` at all—we simply iterate `k = 0, 1, 2, ...` and check if `c + k * n` has an exact integer cube root!
-
-One classic pitfall in Python is reaching for `round((c + k * n) ** (1/3))`:
+A classic mistake when implementing this in Python is reaching for `round((c + k * n) ** (1/3))` or `math.pow(..., 1/3)`. Even before hitting a 4096-bit modulus, IEEE-754 double-precision `float` breaks in two distinct ways:
 
 ```python
-# BROKEN on 4096-bit RSA integers:
-# IEEE-754 float only has 53 bits of significand precision and overflows > 1024 bits!
+# BROKEN on RSA-sized integers:
+# 1. IEEE-754 float overflows above ~1024 bits (max exponent 1023)
+# 2. Even below 1024 bits, float only stores 53 bits of significand precision!
 val = 2**1500
 try:
     bad_root = val ** (1 / 3)
 except OverflowError as err:
     print(f"Float failed: {err}")
-# Even at 512 bits, float loses the bottom ~460 bits of the plaintext!
 ```
 
-For multi-thousand-bit RSA numbers, you **must** use arbitrary-precision integer root extraction (`gmpy2.iroot` or an integer binary search).
+Even at a tiny 512-bit RSA modulus, `float` rounds away the bottom ~460 bits of the plaintext, corrupting the entire flag. Python's `decimal` module can also trap you if you leave its default precision (`prec = 28` digits)—far too narrow for a 1,234-digit 4096-bit integer. You **must** use arbitrary-precision integer root extraction (`gmpy2.iroot` or an exact integer binary search / Newton-Raphson loop).
 
 ---
 
-## Exact Integer Cube-Root Recovery Over Small Wraparounds
+## Exact Integer Cube-Root Extraction & Residue Sieving
 
-Below is a clean, self-contained solver using `gmpy2.iroot` when available, with a pure-Python integer binary-search fallback so it runs on any system without native GMP headers:
+The solver below uses pure-Python arbitrary-precision integer binary search so it runs anywhere with zero native dependencies. Notice also a subtle arithmetic optimization: not every `c + k * n` can be a cube. Modulo `9`, every integer cube $x^3 \pmod 9$ belongs to `{0, 1, 8}`; modulo `7`, cubes only hit `{0, 1, 6}`. Pre-filtering with `candidate % 9 not in (0, 1, 8)` rejects two-thirds of non-cubes in a single fast modulo operation before running binary search:
 
 ```python
 def integer_cube_root(x: int) -> tuple[int, bool]:
@@ -84,6 +95,8 @@ def recover_small_e_rsa(n: int, e: int, c: int, max_k: int = 50000) -> tuple[int
     assert e == 3, "This solver targets e=3 wraparound"
     for k in range(max_k):
         candidate = c + k * n
+        if candidate % 9 not in (0, 1, 8):
+            continue
         root, exact = integer_cube_root(candidate)
         if exact:
             pt = root.to_bytes((root.bit_length() + 7) // 8, "big")
@@ -91,13 +104,13 @@ def recover_small_e_rsa(n: int, e: int, c: int, max_k: int = 50000) -> tuple[int
     return None
 ```
 
-If `gmpy2` is installed, replacing `integer_cube_root(candidate)` with `gmpy2.iroot(candidate, 3)` executes the GMP Karatsuba/Newton integer root in C, scanning `50,000` candidates in well under half a second.
+If `gmpy2` is installed, replacing `integer_cube_root(candidate)` with `gmpy2.iroot(candidate, 3)` runs GMP's Newton-Raphson integer root in C, scanning `50,000` candidates in fractions of a second.
 
 ---
 
-## Running the Lab Verification Script
+## Validating the Solver on a Synthetic 2048-Bit Vector
 
-Let's verify the exact math on a synthetic 2048-bit RSA test vector where `m^3` wraps past `n` (`k = 3533`-style behavior):
+Let's verify the wraparound math on a synthetic 2048-bit RSA test key where leading space padding (`b' ' * 80`) pushes `m^3` past `n` thousands of times:
 
 ```bash
 $ python3 -c "
@@ -120,18 +133,21 @@ n_bits=2048, m_bits=982, expected_k=1921, found_k=1921
 Recovered: picoCTF{lab_test_vector_e3_padding_missing}
 ```
 
-Notice how `m_bits = 982` meant `m^3` was `~2946` bits—large enough to wrap around a `2048`-bit modulus roughly `1,921` times, yet still easily recoverable in milliseconds because `k` is tiny relative to $2^{2048}$.
+With `m_bits = 982`, `m^3` reaches `~2946` bits—wrapping past the `2048`-bit modulus `1,921` times—yet `recover_small_e_rsa` finds the exact `k` and reconstructs the big-endian plaintext bytes immediately. In the actual challenge, `k` behaves identically (just slightly higher over the 4096-bit modulus), and `.strip()` removes the leading whitespace padding.
 
 ---
 
-## Cryptographic Engineering Takeaways
+## Beyond Single-Ciphertext `e = 3`: Broadcast & Production Hardening
 
-- **Never encrypt raw messages with textbook RSA:** Always wrap short plaintexts or symmetric session keys with **RSA-OAEP** (`PKCS#1 v2.2`) before exponentiation. OAEP expands the input to nearly the full bit-length of `n` with randomized hashing, ensuring `m^e` wraps astronomically far past `n` and destroying deterministic cube roots.
-- **Default to `e = 65537`:** While `e = 65537` is still fast (only 17 squarings/multiplications), it forces `m^e` to overflow `n` vastly further than `e = 3` even for short inputs, and avoids related-message broadcast attacks (Håstad's broadcast attack).
-- **Prefer modern authenticated encryption:** In new systems, pair **X25519 / ML-KEM** key agreement with **AES-GCM** or **ChaCha20-Poly1305** rather than rolling custom RSA primitives.
+Even if an application rejects short plaintexts and sends `e = 3` ciphertexts of the *same* message $m$ to three recipients $(n_1, c_1)$, $(n_2, c_2)$, and $(n_3, c_3)$, **Håstad's broadcast attack** combines the three congruences via the Chinese Remainder Theorem (CRT) to solve for $m^3 \pmod{n_1 n_2 n_3}$. Because $m < \min(n_i)$ implies $m^3 < n_1 n_2 n_3$, CRT eliminates the modulus entirely—allowing an exact cube root even when every individual ciphertext wrapped astronomically!
+
+To keep RSA deployments resilient in production:
+- **Enforce randomized OAEP padding:** Never encrypt raw messages or use legacy `PKCS#1 v1.5` encryption in new designs. **RSA-OAEP** (`PKCS#1 v2.2` with SHA-256 and MGF1) stretches every plaintext across nearly the full bit-width of `n` using a random seed, destroying small-cube structure and broadcast attacks.
+- **Standardize on `e = 65537` (`0x10001`):** It remains fast to verify (only 16 squarings and 1 multiplication) while avoiding `e = 3` pitfalls. Audit existing public keys and certificates with `openssl rsa -pubin -in pub.pem -text -noout` or `openssl x509 -in cert.pem -text -noout` to verify `Exponent: 65537 (0x10001)`, and flag `padding=PKCS1v15` or `public_exponent=3` in CI via `semgrep`.
+- **Prefer modern authenticated encryption:** For new key-exchange and data-protection pipelines, pair **X25519 / ML-KEM** with **AES-GCM** or **ChaCha20-Poly1305** instead of implementing raw RSA primitives.
 
 ---
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

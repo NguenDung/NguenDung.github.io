@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In this defensive infrastructure playbook we cover **Domain Email Security: SPF, DKIM, DMARC `p=reject` & MTA-STS**, detailing how to eliminate exact-domain spoofing and enforce encrypted transport **without dropping legitimate transactional mail**.
 
-![Suisei Intro](/assets/ringo.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -137,4 +137,4 @@ Even though SPF fails alignment (`forwarder.example.org` ≠ `example.com`) when
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/ringo.gif)

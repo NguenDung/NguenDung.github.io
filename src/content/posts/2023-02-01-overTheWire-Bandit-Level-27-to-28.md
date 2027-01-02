@@ -148,4 +148,4 @@ If a secret ever touches a Git commit:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

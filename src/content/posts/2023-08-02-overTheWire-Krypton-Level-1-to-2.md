@@ -168,5 +168,5 @@ Modern applications protect sensitive data using **authenticated encryption with
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)
 

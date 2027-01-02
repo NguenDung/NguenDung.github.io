@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're breaking down **PortSwigger Academy — CSRF Defense with Synchronizer Tokens & SameSite**, looking closely at why browsers send session cookies across origins and how layered server-side checks stop forged state changes.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -133,4 +133,4 @@ Content-Type: application/json
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

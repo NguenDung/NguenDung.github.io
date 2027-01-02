@@ -137,5 +137,5 @@ If you enjoyed FormulaOne, consider moving on to:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/aboutme/imin.gif)
 

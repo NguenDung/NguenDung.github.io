@@ -11,47 +11,52 @@ tags: ["picoctf","crypto","rsa","modular-arithmetic","automation"]
 officialUrl: "https://play.picoctf.org/"
 featured: false
 comments: true
-readingTime: 5
+readingTime: 6
 ---
 
-Konbanwa, stargazers — **SuiiKawaii** here! ✨ Textbook RSA looks deceivingly solid on paper, yet a single unauthenticated decryption oracle turns it inside out with elementary modular arithmetic. Today we're dissecting **picoCTF 2024 — RSA Oracle**, walking through how multiplicative homomorphism defeats ciphertext blocklists and why **RSA-OAEP** is non-negotiable in real cryptographic engineering.
+Blocking a single target ciphertext on a raw RSA decryption service creates a false sense of security. On paper, refusing to decrypt `password.enc` looks like an access control check; algebraically, unpadded RSA forms a multiplicative group modulo $n$, so an attacker never needs to submit the original ciphertext to learn its plaintext. **picoCTF 2024 — RSA Oracle** demonstrates this failure cleanly by pairing a naive blocklisted oracle with an OpenSSL-encrypted payload, showing why textbook RSA breaks under chosen-ciphertext queries and how **RSA-OAEP** eliminates ciphertext malleability.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
-
----
-
-## Challenge Context & Asset Layout
-
-In classic RSA oracle scenarios, you receive two artifacts alongside a live network service:
-
-1. `secret.enc` — a file encrypted symmetrically (commonly AES-256-CBC via OpenSSL) using a secret passphrase.
-2. `password.enc` — the decimal integer ciphertext $c = m^e \bmod n$ representing that passphrase encrypted under the service's RSA public key.
-
-When you connect to the oracle, it offers two operations: **encrypt** arbitrary short strings and **decrypt** user-supplied ciphertexts—except it refuses to decrypt `password.enc` directly. On the surface, blocking the target ciphertext $c$ feels like a reasonable guard. Mathematically, it solves nothing.
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ---
 
-## Why Textbook RSA Leaks Under Chosen-Ciphertext Queries
+## Service Layout & Artifact Structure
 
-Unpadded ("textbook") RSA encryption computes $E(m) = m^e \bmod n$, and decryption computes $D(c) = c^d \bmod n$. Because exponentiation distributes over multiplication modulo $n$, the scheme is **multiplicatively homomorphic**:
+The challenge hands you two local files alongside a remote interactive oracle:
+
+1. `secret.enc` — a binary file starting with OpenSSL's 8-byte `Salted__` header followed by an 8-byte salt and AES-256-CBC ciphertext.
+2. `password.enc` — a decimal integer representing the RSA ciphertext $c = m^e \bmod n$ of the symmetric passphrase used to encrypt `secret.enc`.
+
+Connecting to the oracle exposes two primitives: `(E)` encrypts an arbitrary short string under $(n, e)$, and `(D)` decrypts a caller-supplied integer using the private exponent $d$—unless the submitted integer equals `password.enc`. Because the server omits the public modulus $n$ from its banner, an initial glance makes blinding look awkward. It isn't.
+
+---
+
+## Multiplicative Homomorphism & Blinding Without Knowing $n$
+
+Textbook RSA defines encryption as $E(m) = m^e \bmod n$ and decryption as $D(c) = c^d \bmod n$. Because modular exponentiation distributes over multiplication, multiplying two ciphertexts multiplies their underlying plaintexts modulo $n$:
 
 $$
 E(m_1) \cdot E(m_2) \equiv m_1^e \cdot m_2^e \equiv (m_1 \cdot m_2)^e \equiv E(m_1 \cdot m_2 \bmod n) \pmod n
 $$
 
-Even if you do not know $(n, e)$ ahead of time—or only have access to the encryption oracle—you can pick any small blinding factor $r$ (such as $r = 2$, or `b"\x02"`), ask the oracle for $E(r)$, and submit a blinded ciphertext:
+Even without knowing $(n, e)$, you already possess an encryption oracle. Sending a single byte `\x02` (integer value $r = 2$) to the `(E)` endpoint returns $c_2 = 2^e \bmod n$. Forming a blinded ciphertext $c' = c \cdot c_2$ changes the submitted integer completely, bypassing the equality check against `password.enc`:
 
-$$
-c' = (c \cdot E(r)) \bmod n
-$$
+```text
+  password.enc (c = m^e mod n) ──┐
+                                 ├──► c' = c * c_2  ──► Oracle Decrypt (c' != c) ──► m' = 2m mod n
+  Oracle Encrypt(0x02) = c_2 ────┘                                                      │
+                                                                                        ▼
+                                                                             m = m' // 2 (when 2m < n)
+```
 
-Because $c' \neq c$, the naive blocklist lets it through. The decryption oracle computes:
+Notice why omitting $n$ does not stop the attack when $r = 2$. A standard 2048-bit modulus $n \approx 2^{2048}$ dwarfs an ASCII passphrase $m$ (typically 8–32 bytes, or at most $2^{256}$). Because $2m \ll n$, multiplying $m$ by $2$ never wraps around $n$, and multiplying $c \cdot c_2$ without reducing modulo $n$ still satisfies $(c \cdot c_2)^d \equiv c^d \cdot c_2^d \equiv 2m \pmod n$. Integer floor division `m' // 2` recovers the exact passphrase integer without ever extracting $n$.
 
-$$
-m' = D(c') = (c')^d \equiv (m^e \cdot r^e)^d \equiv m \cdot r \pmod n
-$$
+There are two subtle edge cases to watch for in real implementations:
 
-Notice a subtle implementation detail in many CTF oracles: if the oracle does not even print $n$ directly, choosing $r = 2$ (whose integer value is simply `2`) means $m' = 2m$ whenever $2m < n$. Since a 2048-bit modulus $n$ dwarfs a short ASCII passphrase $m$, $2m$ never wraps around $n$—so `m = m' // 2` recovers the integer plaintext even without knowing $n$. When $n$ *is* known, the exact modular inverse works for any blinding factor $\gcd(r, n) = 1$:
+- **UTF-8 decoding inside the oracle:** If the server tries to `.decode("utf-8")` the decrypted bytes instead of printing raw hex, doubling $m$ shifts every bit left by one—potentially turning valid 7-bit ASCII bytes (`< 0x80`) into invalid UTF-8 continuation bytes (`>= 0x80`) and raising `UnicodeDecodeError`. In that scenario, choose a blinding factor $r$ that keeps bytes valid, or recover $n$ first via $\gcd(E(2)^2 - E(4), E(3)^2 - E(9))$ if encryption output is deterministic.
+- **Public modulus size limits:** Sending `c * c_2` unreduced works only if the oracle's parser accepts integers larger than $n$ (Python's `pow(int(x), d, n)` does; fixed-width C/OpenSSL bignum buffers often reject inputs $\ge n$, forcing you to recover $n$ via the GCD trick above).
+
+Here is a self-contained demonstration contrasting the unreduced $r = 2$ shortcut with modular inversion when $n$ is known:
 
 ```python
 def textbook_rsa_blind_demo():
@@ -62,19 +67,22 @@ def textbook_rsa_blind_demo():
     secret = b"starry"
     c = pow(int.from_bytes(secret, "big"), e, n)
 
-    # Blinding with r = 2 produces c_blinded != c
-    r = 2
-    c_blinded = (c * pow(r, e, n)) % n
-    m_blinded = pow(c_blinded, d, n)
-    m = (m_blinded * pow(r, -1, n)) % n
-    print(m.to_bytes((m.bit_length() + 7) // 8, "big"))
+    # Blinding with r = 2 produces c_blinded != c; unreduced product still works in pow()
+    c_two = pow(2, e, n)
+    m_blinded = pow(c * c_two, d, n)
+
+    # When 2*m < n, integer division by 2 works without knowing n; otherwise use pow(2, -1, n)
+    m_no_mod = m_blinded // 2
+    m_with_mod = (m_blinded * pow(2, -1, n)) % n
+    assert m_no_mod == m_with_mod
+    print(m_no_mod.to_bytes((m_no_mod.bit_length() + 7) // 8, "big"))
 ```
 
 ---
 
-## Step-by-Step Verification & Passphrase Recovery
+## Automating Recovery & OpenSSL KDF Pitfalls
 
-Against a local or authorized lab instance of the oracle, you automate the two-step query: first encrypt a single-byte `\x02` (`ord('\x02') == 2`) to obtain $c_2 = 2^e \bmod n$, multiply it with `password.enc`, and query decrypt on the product. Because the server returns the decrypted integer in hex or decimal depending on the prompt, converting back to ASCII reveals the OpenSSL passphrase cleanly:
+In a lab session against a local or authorized service, you automate the two oracle queries, decode the returned hex integer, halve it, and write the recovered ASCII passphrase to disk:
 
 ```python
 from pathlib import Path
@@ -82,7 +90,7 @@ from pathlib import Path
 def recover_passphrase(io, password_enc_path: str, modulus_n: int | None = None) -> bytes:
     c = int(Path(password_enc_path).read_text().strip())
 
-    # Encrypt 0x02 to get c_two = 2^e mod n, then blind target ciphertext
+    # Encrypt 0x02 to obtain 2^e mod n, then blind the target ciphertext
     io.sendlineafter(b"Choice:", b"E")
     io.sendlineafter(b"message:", b"\x02")
     c_two = int(io.recvline_contains(b"Ciphertext").split()[-1])
@@ -96,26 +104,33 @@ def recover_passphrase(io, password_enc_path: str, modulus_n: int | None = None)
     return m.to_bytes((m.bit_length() + 7) // 8, "big")
 ```
 
-Once the ASCII passphrase is recovered, decrypting the companion AES file is a one-line verification check (matching the cipher mode and KDF specified by the artifact header):
+Once you have the passphrase, inspect `secret.enc` before running `openssl enc`. A frequent stumbling block is OpenSSL's key derivation change between versions: OpenSSL 1.1.0 switched the default digest from MD5 to SHA-256, and OpenSSL 1.1.1+ warns if `-pbkdf2` is omitted because legacy `EVP_BytesToKey` uses a single uniterated hash. If decryption throws `bad decrypt` even with the right passphrase, test the legacy KDF flags explicitly:
 
 ```bash
-# Verify OpenSSL salted header first, then decrypt with the recovered passphrase
+# Confirm the Salted__ magic header and 8-byte salt first
+xxd -l 16 secret.enc
 file secret.enc
-openssl enc -aes-256-cbc -d -in secret.enc -out secret.txt -pass file:passphrase.txt
-```
 
-If OpenSSL prints a PBKDF2 deprecation warning or decryption fails with `bad decrypt`, inspect whether the artifact was encrypted using legacy EVP_BytesToKey (`-md md5` / `-md sha256`) versus `-pbkdf2`, rather than assuming the recovered passphrase is wrong.
+# Standard decryption (try -md md5 or -pbkdf2 depending on how the artifact was created)
+openssl enc -aes-256-cbc -d -in secret.enc -out secret.txt -pass file:passphrase.txt
+openssl enc -aes-256-cbc -d -md md5 -in secret.enc -out secret.txt -pass file:passphrase.txt
+```
 
 ---
 
-## Stopping Malleability with RSA-OAEP
+## How RSA-OAEP Destroys Ciphertext Malleability
 
-Textbook RSA only achieves **one-wayness** under passive observation—it is neither semantically secure (**IND-CPA**) nor resistant to chosen-ciphertext tampering (**IND-CCA2**). Modern standards (RFC 8017 / PKCS#1 v2.2) wrap RSA encryption in **OAEP (Optimal Asymmetric Encryption Padding)**.
+Textbook RSA achieves only passive one-wayness—it fails both semantic security (**IND-CPA**) and chosen-ciphertext resistance (**IND-CCA2**). RFC 8017 (PKCS#1 v2.2) fixes this with **OAEP (Optimal Asymmetric Encryption Padding)**.
 
-OAEP mixes the plaintext with a fresh random seed using two hash-based mask generation functions (`MGF1`) in a two-round Feistel structure before modular exponentiation. That design gives two critical guarantees:
+Before modular exponentiation, OAEP pads the message $M$ into a structured data block `DB = lHash || PS || 0x01 || M` (where `lHash` is the hash of an optional label, usually empty, and `PS` is zero bytes), draws a fresh random `seed` of length `hLen`, and runs a two-round Feistel network using a mask generation function (`MGF1`):
 
-1. **Randomness:** Encrypting the same message twice yields completely unrelated ciphertexts, preventing equality tests and chosen-plaintext guessing.
-2. **Non-malleability:** Multiplying an OAEP ciphertext by $2^e \bmod n$ scrambles the internal label hash and zero-padding structure. Upon decryption, the OAEP unpadding check catches the corruption immediately and aborts without leaking any bytes of the plaintext.
+1. `maskedDB = DB ^ MGF1(seed, k - hLen - 1)`
+2. `maskedSeed = seed ^ MGF1(maskedDB, hLen)`
+3. Encode `EM = 0x00 || maskedSeed || maskedDB`, then compute $c = \text{EM}^e \bmod n$.
+
+If an attacker multiplies $c$ by $2^e \bmod n$, the decrypted integer `EM'` shifts or scrambles across both `maskedSeed` and `maskedDB`. During unpadding, recomputing `seed = maskedSeed ^ MGF1(maskedDB, hLen)` produces garbage, which then scrambles `MGF1(seed)` and destroys `lHash`, the zero padding `PS`, and the `0x01` delimiter. The verification step rejects the ciphertext immediately without returning a single plaintext byte.
+
+Note also why migrating to **OAEP** matters more than settling for legacy **PKCS#1 v1.5** encryption padding (`0x00 0x02 || non-zero random padding || 0x00 || M`): even though PKCS#1 v1.5 resists simple $2m$ recovery, any timing difference or error distinction on whether decrypted ciphertexts begin with `0x00 0x02` enables **Bleichenbacher's adaptive chosen-ciphertext attack**, recovering plaintexts or signing messages in thousands to millions of queries.
 
 ```python
 from cryptography.hazmat.primitives import hashes
@@ -137,11 +152,18 @@ except ValueError:
 
 ---
 
-## Key Takeaways for Cryptographic Systems
+## Production Hardening & Cryptographic Auditing
 
-- **Never deploy raw/textbook RSA:** Always use `RSA-OAEP` (SHA-256) for encryption and `RSA-PSS` for signatures, or migrate directly to hybrid **KEM + AEAD** constructions (such as X25519 + AES-256-GCM).
-- **Avoid decryption oracles entirely:** Never expose endpoints that decrypt caller-supplied ciphertexts and echo plaintext or detailed padding diagnostics. Even subtle timing or error-code differences between PKCS#1 v1.5 padding failures enable Bleichenbacher's adaptive CCA.
-- **Authenticate ciphertexts:** Symmetric follow-on encryption like `AES-CBC` without an HMAC or AEAD mode leaves payloads malleable too; prefer `AES-GCM` or `ChaCha20-Poly1305` everywhere.
+When reviewing real services or legacy key-wrapping code, check both the padding mode and the error surface:
+
+- **Mandate OAEP or modern KEMs:** Use `RSA-OAEP` with `SHA-256` exclusively for RSA encryption (`RSA-PSS` for signatures), or replace RSA key transport altogether with **HPKE** (`X25519` + `HKDF-SHA256` + `AES-256-GCM`).
+- **Eliminate decryption oracles and error differentials:** Never expose an endpoint that decrypts arbitrary caller-supplied blobs and returns plaintext or distinct padding/ASN.1/encoding errors. Return a single constant-time generic failure (`400 Bad Request`).
+- **Authenticate symmetric payloads:** `AES-CBC` without an HMAC (Encrypt-then-MAC) remains vulnerable to padding oracle attacks and bit-flipping; standardize on AEAD ciphers like `AES-256-GCM` or `ChaCha20-Poly1305`.
+- **Audit repositories for raw or v1.5 RSA:** Scan codebases in CI for `PKCS1v15`, PyCryptodome's unpadded `pow(..., d, n)`, or `RSA/ECB/NoPadding` and `RSA/ECB/PKCS1Padding` in JVM services:
+
+```bash
+rg -n "PKCS1v15|PKCS1Padding|NoPadding|pow\([^,]+,\s*d\s*," src/
+```
 
 ---
 
@@ -149,4 +171,4 @@ except ValueError:
 
 Keep your primes safe and your padding randomized — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

@@ -15,7 +15,7 @@ readingTime: 8
 
 **Reverse engineering (RE)** is the craft of recovering **intent** from compiled artifacts. This guide is **hands-on** and **workflow-first**: fast **triage**, **static** structure, **dynamic** behavior, then **tight loops** in GDB and a GUI decompiler (Ghidra/Cutter). We’ll also cover **anti-debug patterns**, mini **case studies**, and a **non-spoiler** mapping to **OverTheWire Utumno** and **Maze**.
 
-![Sui](/assets/images/re/sui.gif)
+![Sui](/assets/images/picoctf/suisei-3.gif)
 
 If you’re following my CTF series, the official hubs are: **[OverTheWire — Utumno](https://overthewire.org/wargames/utumno/)** and **[OverTheWire — Maze](https://overthewire.org/wargames/maze/)**.
 
@@ -451,5 +451,5 @@ Use this as a **playbook**: black-box first, then lock onto hot spots with xrefs
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/krypton/sui.gif)
 

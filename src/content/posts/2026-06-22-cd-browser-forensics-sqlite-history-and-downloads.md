@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Phishing links, malvertising redirects, and malicious browser extensions all leave dense forensic footprints inside Chromium-based browsers. In this beginner-friendly walkthrough of **CyberDefenders — Browser Forensics: Triaging Chrome/Edge SQLite Artifacts**, we'll extract full download redirect chains, decode WebKit timestamps, verify Mark-of-the-Web (MOTW) Alternate Data Streams, and audit extension manifests without missing uncommitted SQLite WAL data.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -118,4 +118,4 @@ for manifest_path in glob.glob(os.path.join(ext_root, "*", "*", "manifest.json")
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

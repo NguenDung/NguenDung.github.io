@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa — **SuiiKawaii** here! 💙✨ **picoCTF 2024 — SansAlpha** drops you into a restricted Bash prompt that blocks every alphabetic character (`A–Z` and `a–z`). On the surface that sounds paralyzing—how do you run `ls` or `cat` without letters? In practice, it is a textbook demonstration of why syntactic input filtering on a full shell can never substitute for kernel-level sandboxing.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -108,4 +108,4 @@ With this systemd unit configuration:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

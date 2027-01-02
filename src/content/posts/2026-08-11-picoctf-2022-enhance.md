@@ -15,15 +15,15 @@ readingTime: 4
 
 # picoCTF 2022 — Enhance!
 
-Halloo **SuiiKawaii** here! 👋✨ Sometimes a forensics challenge looks like a Hollywood "zoom and enhance 10,000x" joke—until you remember how vector graphics are actually stored on disk! In **picoCTF 2022 — Enhance!**, we inspect `drawing.flag.svg` as structured XML rather than fighting microscopic font sizes inside a graphical image viewer.
+Opening `drawing.flag.svg` in a browser renders colorful concentric target rings with a tiny speck dead center—a classic "zoom and enhance" setup where zooming to maximum browser magnification still refuses to turn that dot into readable text. The trick in **picoCTF 2022 — Enhance!** is remembering that vector graphics are not pixel grids at all: on disk, an `.svg` file is plain UTF-8 XML, and the flag is sitting verbatim inside the document tree.
 
-![Suisei Enhance](/assets/images/picoctf/suisei-7.gif)
+![Suisei Enhance](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
-## Challenge Context & Initial Recon
+## Raster Pixels vs. Vector XML Trees
 
-Downloading the challenge file gives us `drawing.flag.svg`. Opening it in a browser displays colorful concentric target rings with a tiny speck right in the center—rendered too small to read visually. Checking the file signature in the terminal immediately reveals why zooming is unnecessary:
+Before opening any GUI editor, run `file` and `ls -lh` on the artifact:
 
 ```bash
 $ file drawing.flag.svg
@@ -32,13 +32,13 @@ $ ls -lh drawing.flag.svg
 -rw-r--r-- 1 suii suii 2.3K Jan 13 09:05 drawing.flag.svg
 ```
 
-Unlike raster formats such as PNG or JPEG (which store compressed pixel grids), an **SVG (Scalable Vector Graphics)** file is plain-text **XML** describing geometric paths, stylesheets, and `<text>` / `<tspan>` elements. Even when CSS sets `font-size: 0.003px`, `opacity: 0`, or places text outside the visible `viewBox`, the raw UTF-8 characters remain readable right inside the document source.
+Unlike raster formats (PNG, JPEG, WebP) that store compressed pixel buffers, **SVG (Scalable Vector Graphics)** describes shapes, layers, and typography as declarative **XML nodes**. Vector authoring tools like Inkscape also add custom editor namespaces (`inkscape:`, `sodipodi:`) alongside inline CSS rules and geometric transforms (`transform="matrix(...)"`). Even if CSS sets `font-size: 0.003px`, `opacity: 0`, `display: none`, or positions a `<text>` block outside the visible `viewBox`, the underlying UTF-8 characters remain verbatim inside the XML source. Rendering engines discard sub-pixel glyphs during rasterization, while any text editor or XML parser reads every byte directly from disk.
 
 ---
 
-## Inspecting the Raw SVG XML
+## Inspecting the Inkscape Document Structure
 
-Let's search `drawing.flag.svg` for text nodes and XML comments before deciding how to parse it:
+Searching `drawing.flag.svg` with `grep` immediately reveals how Inkscape serialized the flag inside `<text>` and `<tspan>` child nodes:
 
 ```bash
 $ grep -nE "<tspan|<!--" drawing.flag.svg
@@ -52,15 +52,27 @@ $ grep -nE "<tspan|<!--" drawing.flag.svg
 51:      <tspan id="tspan3776">{ </tspan>
 ```
 
-Aha! Inkscape split the flag across sequential `<tspan>` elements, padding individual characters or short chunks with trailing spaces (`p `, `i `, `c `, `o `). Trying to read that with a quick `grep` regex easily breaks if attributes span multiple lines or nested `<tspan>` tags appear—so using a real XML parser is much cleaner.
+Structurally, the SVG DOM looks like this:
+
+```text
+<svg xmlns="http://www.w3.org/2000/svg" ...>
+  └── <g id="layer1">
+        ├── <circle ... />                  (concentric target rings)
+        └── <text style="font-size:...">
+              ├── <tspan id="tspan3748">p </tspan>
+              ├── <tspan id="tspan3752">i </tspan>
+              └── ... (character fragments with trailing space)
+```
+
+Notice why parsing this with a naive `grep` or regex breaks easily: XML attributes can wrap across multiple lines, `<tspan>` nodes can nest inside other `<tspan>` nodes, and characters like `<` or `&` would be entity-escaped (`&lt;`, `&amp;`). Equally important in real forensics work, watch out for **compressed `.svgz` files** (which are just gzip-compressed XML): running `grep` or `ElementTree.parse()` straight on an `.svgz` throws a binary/malformed token error until you decompress it first with `gzip -dc`. Using a proper XML parser handles multi-line attributes, nested text runs, and entity unescaping automatically.
 
 ---
 
-## Clean Extraction Methods
+## Namespace-Aware Extraction (Python & `xmllint`)
 
-### 1. Portable XML Parsing in Python
+### 1. Python `ElementTree`
 
-Python's standard `xml.etree.ElementTree` preserves document order and avoids fragile regex matching. Because SVG tags live under the `http://www.w3.org/2000/svg` XML namespace, ElementTree stores tag names as `{http://www.w3.org/2000/svg}tspan`. Matching the namespace explicitly (or checking `.endswith("}tspan")`) extracts every text run cleanly:
+Every standard SVG tag lives inside the `http://www.w3.org/2000/svg` XML namespace, so Python's `xml.etree.ElementTree` stores elements in Clark notation as `{http://www.w3.org/2000/svg}tspan`. Searching by tag name without that `{namespace}` prefix returns zero matches—a common gotcha when scripting XML extraction. Using `.itertext()` also collects text across any nested child nodes in document order, and avoids tripping over SVG `viewBox` coordinate clipping or CSS `transform="matrix(...)"` offsets that push elements outside the rendered viewport:
 
 ```python
 import xml.etree.ElementTree as ET
@@ -72,22 +84,20 @@ fragments = [
     "".join(el.itertext()).strip()
     for el in tree.getroot().iter(f"{SVG_NS}tspan")
 ]
-flag = "".join(fragments).replace(" ", "")
+flag = "".join(fragments)
 print(flag)
 ```
-
-Running it strips the padding whitespace and stitches every fragment in document order:
 
 ```bash
 $ python3 extract_svg.py
 picoCTF{3nh4nc3d_24374675}
 ```
 
-*(Note: when parsing untrusted XML/SVG files inside production services rather than a known CTF artifact, prefer `defusedxml.ElementTree` over the standard library `xml.etree.ElementTree` to block XML External Entity (XXE) and billion-laughs entity-expansion attacks.)*
+*(Edge case: here each `<tspan>` carries a single trailing space like `"p "` so `.strip()` cleanly removes it without collapsing intentional spaces inside multi-word strings. If a file embeds `xml:space="preserve"` or nested spans, inspecting `fragments` before joining prevents accidentally duplicating nested text—and on untrusted SVGs in production, swap `xml.etree.ElementTree` for `defusedxml.ElementTree` so DTD entity expansion cannot stall your parser.)*
 
-### 2. Pure CLI Alternative (`xmllint`)
+### 2. One-Line CLI Alternative (`xmllint`)
 
-If you are on a minimal Linux container without Python scripts handy, `xmllint` (from `libxml2-utils`) evaluates XPath directly using `local-name()` to bypass XML namespaces in one line:
+If you are working inside a minimal Linux container without writing a script, `xmllint` (from `libxml2-utils`) bypasses namespace prefixes cleanly with XPath's `local-name()` function:
 
 ```bash
 $ xmllint --xpath '//*[local-name()="tspan"]/text()' drawing.flag.svg | tr -d ' \n'
@@ -96,17 +106,18 @@ picoCTF{3nh4nc3d_24374675}
 
 ---
 
-## AppSec Takeaway: Why Untrusted SVGs Equal Stored XSS
+## Why SVG Uploads Are a Security Boundary (XSS & XXE)
 
-From a defensive engineering perspective, the exact property that made **Enhance!** easy to solve—SVG being active XML rather than inert pixel data—makes user-uploaded `.svg` files risky in web applications.
+From an AppSec standpoint, the exact property that makes **Enhance!** easy to solve—SVG being active XML rather than inert pixels—turns user-uploaded `.svg` files into a high-impact attack surface:
 
-Unlike PNG or JPEG, an SVG document can legally embed `<script>` blocks, `onload=` event handlers, `<foreignObject>` HTML payloads, and external resource fetches. If an app lets users upload `.svg` avatars and renders them inline or serves them from the main application origin with `Content-Type: image/svg+xml`, an attacker achieves **Stored XSS** the moment another user opens the image URL directly.
+- **Stored XSS in the Browser:** Unlike PNG or JPEG, an SVG document legally supports `<script>` tags, `onload=` handlers, `<animate onbegin=...>`, and `<foreignObject>` HTML blocks. Modern browsers block JavaScript inside `<img src="avatar.svg">` tags, which lulls developers into a false sense of security—**but** opening that exact same `.svg` URL directly in a top-level tab, an `<iframe>`, or a download preview served with `Content-Type: image/svg+xml` executes the embedded script with full access to the application's origin and cookies.
+- **XXE & SSRF on the Server:** Because SVG is XML, parsing untrusted uploads server-side (for thumbnailing via ImageMagick delegates, `librsvg`, or standard `xml.etree.ElementTree`) can expose **XML External Entity (XXE)** local file reads, Billion Laughs entity-expansion DoS, or SSRF against internal cloud metadata endpoints unless external DTDs and network fetches are explicitly disabled (for instance, using `defusedxml` in Python).
 
 To handle user-supplied SVGs safely in production:
-- **Prefer rasterization or strict rejection** for profile avatars/thumbnails so active markup never reaches the browser.
-- **Sanitize with an SVG-aware allowlist** (such as DOMPurify configured for SVG) if vector graphics are strictly required, stripping `<script>`, `<foreignObject>`, and `on*` attributes.
-- **Isolate the serving origin:** Host uploads on a separate cookieless domain with `Content-Security-Policy: default-src 'none'; sandbox;` and `Content-Disposition: attachment` so embedded scripts cannot touch authenticated sessions.
+1. **Prefer rasterization or strict rejection** for avatars and thumbnails so active XML markup never reaches end users.
+2. **Sanitize with an SVG-aware allowlist** (such as DOMPurify configured with `USE_PROFILES: { svg: true }`) if vector graphics are genuinely required, stripping `<script>`, `<foreignObject>`, external `href`/`xlink:href` URLs, and all `on*` event attributes.
+3. **Audit static assets & isolate the serving origin:** In CI pipelines or asset storage buckets, scan `.svg` files for active primitives before publishing (for example, `grep -rnE '<script|<foreignObject|javascript:|on[a-z]+\s*=' ./public/assets/` catches common inline payloads during a quick triage audit). Serve user uploads from a separate cookieless origin with `Content-Security-Policy: default-src 'none'; sandbox;`, `X-Content-Type-Options: nosniff`, and `Content-Disposition: attachment` so embedded scripts cannot touch authenticated sessions even if a sanitizer is bypassed.
 
 Thanks for reading! — **Otsumachi!!** 💙☄️✨
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/crypto/sui.gif)

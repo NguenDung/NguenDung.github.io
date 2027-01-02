@@ -112,4 +112,4 @@ If rich HTML formatting is genuinely required, run untrusted strings through a s
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

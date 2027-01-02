@@ -17,7 +17,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! Having a mathematically unbroken 128-bit or 256-bit block cipher like AES does not guarantee confidentiality if you wire the blocks together incorrectly. In CryptoHack's **Symmetric Ciphers** track, comparing **ECB** and **CBC** shows exactly how cipher *modes of operation* make or break real applications.
 
-![Suisei](/assets/images/advice/book.gif)
+![Suisei](/assets/images/picoctf/suisei-9.gif)
 
 ## Why Block Cipher Modes Matter
 
@@ -112,4 +112,4 @@ If you must interoperate with legacy AES-CBC systems, enforce **Encrypt-then-MAC
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

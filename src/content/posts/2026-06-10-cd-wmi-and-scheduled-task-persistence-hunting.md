@@ -130,4 +130,4 @@ When triaging a suspect disk image offline (without live event logs), compare th
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

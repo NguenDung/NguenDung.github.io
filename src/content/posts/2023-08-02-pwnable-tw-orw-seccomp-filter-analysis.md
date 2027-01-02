@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello everyone — **SuiiKawaii** here! 👋✨ Today we are auditing **pwnable.tw — orw**, a classic sandboxing challenge whose name literally stands for *Open-Read-Write*. Instead of guessing which Linux syscalls a binary allows, we will inspect its kernel BPF filter directly using `seccomp-tools` and examine the subtle pitfalls that break hand-rolled seccomp policies in real production sandboxes!
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 

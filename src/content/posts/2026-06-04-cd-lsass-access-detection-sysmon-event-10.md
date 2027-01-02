@@ -16,7 +16,7 @@ readingTime: 5
 
 Yahallo — **SuiiKawaii** here! 👋✨ Credential dumping against `lsass.exe` is one of the fastest ways an intruder pivots from a single compromised workstation to domain-wide access, and it leaves crystal-clear telemetry when Sysmon is tuned properly. In this walkthrough of **CyberDefenders — Detecting Credential Access: Sysmon Event ID 10 & PPL**, we'll dissect `GrantedAccess` bitmasks, `CallTrace` anomalies, and how `RunAsPPL` cuts off user-mode memory reads at the kernel boundary.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -156,4 +156,4 @@ Pair `RunAsPPL` with **Windows Defender Credential Guard** (`LsaCfgFlags = 1`) s
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

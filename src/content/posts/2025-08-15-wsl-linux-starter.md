@@ -12,7 +12,7 @@ readingTime: 6
 
 _Halloo, it’s me **SuiiKawaii** again - nice to meet ya in another post of the Linux series with pure pain suffer and also joy!!. Today we’re going to make Linux feel at home on Windows by setting up WSL2, then build a practical day-to-day workflow with VS Code, Git, Docker, and a few security-minded tips. If you’re a Windows user learning Linux, this is the fastest safe path._
 
-![Hi](/assets/images/wsl/hi.gif)
+![Hi](/assets/images/picoctf/suisei-3.gif)
 
 Before we start you might want to watch this video from the GOAT **NetworkChuck**:
 
@@ -652,4 +652,4 @@ WSLg handles many GUI/OpenGL apps on Windows 11.
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

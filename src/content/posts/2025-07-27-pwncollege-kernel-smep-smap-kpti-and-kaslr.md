@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ User-space mitigations like ASLR and stack canaries are only half the story when you step into ring-0 exploitation. In **pwn.college** kernel modules, you quickly see how hardware CPU flags (`SMEP`, `SMAP`), page-table isolation (`KPTI`), address randomization (`KASLR`), and Control Flow Integrity (`CFI`) reshape what a kernel vulnerability can and cannot reach.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -94,4 +94,4 @@ Setting `kptr_restrict=2` hides kernel pointers even from privileged readers in 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/wink.gif)

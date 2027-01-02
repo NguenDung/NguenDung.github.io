@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi — **SuiiKawaii** here! 👋✨ Opening Ghidra's CodeBrowser works nicely for a single crackme, yet once you face a corpus of 50 binaries—or an incident-response triage directory full of stripped ELF and PE artifacts—manual clicking collapses immediately. Ghidra's `analyzeHeadless` runner solves this by turning project import, selective auto-analysis, and structured feature extraction into a repeatable command-line pipeline.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -179,4 +179,4 @@ Headless automation eliminates repetitive GUI setup, provided you keep safety an
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

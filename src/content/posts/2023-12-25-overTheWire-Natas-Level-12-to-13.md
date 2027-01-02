@@ -156,4 +156,4 @@ In real applications, user-uploaded images should be **decoded and re-encoded** 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

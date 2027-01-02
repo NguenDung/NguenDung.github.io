@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, **SuiiKawaii** here! ✨ **HTB — Craft** is one of my favorite boxes for illustrating how two everyday engineering shortcuts—committing secrets into a repository before "deleting" them and evaluating user-supplied JSON expressions with Python's `eval()`—compound into a full infrastructure compromise alongside overly permissive HashiCorp Vault SSH OTP roles. Let's walk through the inspection and remediation from a defensive engineering lens.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
 
 ## Challenge Context & Service Topology
 
@@ -145,4 +145,4 @@ gitleaks detect --source . --verbose --redact
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

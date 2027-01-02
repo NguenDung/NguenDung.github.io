@@ -127,5 +127,5 @@ In real production environments, interactive password authentication like `utumn
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/suisei/chibi.gif)
 

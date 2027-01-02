@@ -12,7 +12,7 @@ readingTime: 11
 
 Hello again — **SuiiKawaii** here. This long-form guide takes an **evidence-based** look at AI for cybersecurity: where it accelerates learners and defenders, where it fails, and how to deploy it with **technical controls, evaluation, and governance**. It’s both a rigorous reference and a hands-on handbook.
 
-![ai](/assets/images/ai/ai.gif)
+![ai](/assets/images/markdown/suii.gif)
 
 **Reference video:**
 <!-- Main video embed (high-level overview) -->

@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we are auditing **PHP `cURL` SSRF defenses** inspired by Dreamhack's server-side request forgery labs. PHP's `curl_exec()` wrapper is deceptively permissive out of the box, and combining it with `parse_url()` validation or redirect following creates subtle bypasses that let an attacker pivot from external HTTPS into local files or internal TCP services.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 

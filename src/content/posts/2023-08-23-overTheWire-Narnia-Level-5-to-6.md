@@ -210,5 +210,5 @@ Treating `argv[1]` strictly as data rather than a format specification eliminate
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)
 

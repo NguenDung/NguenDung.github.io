@@ -10,20 +10,29 @@ difficulty: "Beginner"
 tags: ["picoctf", "reverse-engineering", "recon", "automation"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 6
 ---
 
 # picoCTF — Vault-Door Training & Vault-Door 1
 
-Halloo **SuiiKawaii** here! 💙✨ Today we are opening the Vault-Door sequence in Java, starting with **Vault-Door Training** and **Vault-Door 1**. Both challenges hand us uncompiled `.java` source files, making them ideal practice for reading validation routines and turning tedious manual string reassembly into fast, repeatable automation.
+Whenever you inherit a source-level reversing challenge, resist the urge to jump straight into `checkPassword()` before reading `main()`. In both **Vault-Door Training** and **Vault-Door 1**, `main()` slices user input blindly using `"picoCTF{".length()` and `userInput.length() - 1` without validating the prefix or suffix first. Anyone feeding the inner secret directly into the binary without its wrapper loses the first eight characters—or triggers a `StringIndexOutOfBoundsException` if the input is shorter than nine characters.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
-## Challenge Overview
+## Tracing Input Slicing Before Validation
 
-Unlike compiled native binaries, source-level reversing challenges let us inspect control flow directly before running anything. In both challenges, the program prompts on `System.in` for a flag string formatted as `picoCTF{...}`, strips the wrapper, and passes the inner secret to `checkPassword(String password)`:
+Both challenges distribute uncompiled `.java` source files that read a single token via `java.util.Scanner` and hand a substring to `checkPassword(String password)`:
+
+```text
+userInput:  "picoCTF{................................}"
+             |<- 8 ->|<- 32-char inner secret ->|<- 1 ->|
+                     ^                          ^
+            index 8 (inclusive)        length() - 1 (exclusive)
+                     \                          /
+                      +--> checkPassword(input)
+```
 
 ```java
 String userInput = scanner.next();
@@ -35,13 +44,15 @@ if (vaultDoor.checkPassword(input)) {
 }
 ```
 
-Notice the subtle assumption in `substring`: the code slices from index `8` up to `length() - 1` without first checking `startsWith("picoCTF{")` or `endsWith("}")`. That means `checkPassword()` only validates the 32-character inner payload, and we must re-wrap the recovered string in `picoCTF{...}` before submitting.
+Two practical details stand out immediately in `main()`:
+- `scanner.next()` splits on whitespace, not newlines, so any password containing a space would truncate early.
+- `substring(8, len - 1)` never asserts `userInput.startsWith("picoCTF{")` or `userInput.endsWith("}")`. Locally, passing `xxxxxxxx<secret>x` would actually pass `checkPassword()`, whereas passing `<secret>` bare slices off characters `0..7` and fails mysteriously.
 
 ---
 
-## Inspecting VaultDoorTraining.java
+## Baseline Control Flow in VaultDoorTraining.java
 
-`VaultDoorTraining.java` serves as a baseline sanity check for reading Java control flow. Inside `checkPassword()`, the method evaluates a single direct comparison against an inline `String` literal:
+`VaultDoorTraining.java` acts as a warm-up for Java control-flow inspection. Inside `checkPassword()`, the method performs a single `String.equals()` comparison against a literal embedded directly in source:
 
 ```java
 public boolean checkPassword(String password) {
@@ -49,15 +60,19 @@ public boolean checkPassword(String password) {
 }
 ```
 
-Running `grep` or simply opening the file immediately exposes the expected payload (`w4rm1ng_Up_w1th_jAv4_...`). Compiling and testing it locally with `javac VaultDoorTraining.java && java VaultDoorTraining` confirms `"Access granted."` when wrapped inside `picoCTF{...}`. There is no hashing, encoding, or runtime transformation—just a literal embedded directly in the source.
+Note what `String.equals()` checks under the hood in Java: it tests reference identity (`this == anObject`) first, compares string lengths, and then walks the backing `byte[]` (Java 9+ Compact Strings) or `char[]` left-to-right, returning `false` on the very first mismatched code unit. Even if you decompile `VaultDoorTraining.class` back into bytecode with `javap -c`, the string literal sits intact inside the classfile constant pool (`ldc`), meaning there is no hashing, encoding, or runtime key derivation anywhere in the binary. Compiling and running it locally verifies the wrapper assumption cleanly:
 
-Even on a warm-up challenge, verify the exact wrapper rule: because `main()` strips `8` leading characters (`"picoCTF{".length()`) and `1` trailing character (`length() - 1`) without checking what those characters actually are, submitting the inner string *without* `picoCTF{...}` locally would silently chop off the first eight characters of your secret and fail `checkPassword()`. Reading `main()` before testing input avoids confusing false negatives.
+```bash
+$ javac VaultDoorTraining.java
+$ printf 'picoCTF{w4rm1ng_Up_w1th_jAv4_ec8723e9235}\n' | java VaultDoorTraining
+Enter vault password: Access granted.
+```
 
 ---
 
-## Deconstructing the Scrambled Index Logic in VaultDoor1
+## Deconstructing Scrambled `charAt()` Clauses in VaultDoor1
 
-`VaultDoor1.java` keeps the exact same wrapper logic in `main()`, but breaks the secret apart inside `checkPassword()`:
+`VaultDoor1.java` keeps the exact same `main()` wrapper but scatters the 32-character check inside a single short-circuiting boolean expression:
 
 ```java
 public boolean checkPassword(String password) {
@@ -74,24 +89,32 @@ public boolean checkPassword(String password) {
 }
 ```
 
-By permuting the order of `charAt(i)` comparisons across 32 boolean clauses joined by `&&`, the author breaks simple `strings` or visual left-to-right reading. Manually copying 32 lines into order is error-prone—especially when adjacent indices like `17` and `18` or `28` and `29` sit far apart in the file. Whenever you see repetitive structural checks like this, write a parser rather than trusting your eyes.
+At the JVM level, `javac` compiles those 33 `&&` clauses into sequential `if_icmpne` branch instructions with the length guard (`password.length() == 32`) placed upfront. Because Java's `&&` operator short-circuits left-to-right, any input shorter than 32 characters fails at clause one and returns `false` before `password.charAt(29)` can throw `StringIndexOutOfBoundsException`.
+
+Visually transcribing 32 out-of-order clauses almost guarantees a swap—especially when symmetric indices like `12`/`21` or adjacent lines `17`/`18` sit dozens of lines apart. Even worse, Java's `char` type is an unsigned 16-bit UTF-16 code unit (`0..65535`), and the Java compiler resolves `\uXXXX` Unicode escapes during lexical translation *before* tokenizing strings, comments, or character literals. Treating the `.java` file as structured text with strict validation beats manual copying every time.
 
 ---
 
-## Automated Extraction and Integrity Verification
+## Strict Extraction & Verification in Python
 
-A short Python script using `re.findall` extracts every `(index, char)` pair, validates that all indices `0..31` are accounted for without gaps or collisions, and prints the reconstructed flag:
+When writing quick source parsers in reversing, silent partial matches are worse than crashes. A robust extraction script should enforce three invariants: every index `0..31` is matched, no index appears twice with conflicting values, and escaped Java char literals (such as `'\''` or `'\\'`) are decoded cleanly rather than skipped by an overly narrow regex:
 
 ```python
 import re
 from pathlib import Path
 
 source = Path("VaultDoor1.java").read_text(encoding="utf-8")
-matches = re.findall(r"password\.charAt\((\d+)\)\s*==\s*'(.)'", source)
+matches = re.findall(r"password\.charAt\((\d+)\)\s*==\s*'([^'\\]|\\.)'", source)
 
-chars_by_index = {int(idx): ch for idx, ch in matches}
+chars_by_index = {}
+for idx_str, raw_ch in matches:
+    idx = int(idx_str)
+    ch = raw_ch.encode("utf-8").decode("unicode_escape") if raw_ch.startswith("\\") else raw_ch
+    if idx in chars_by_index and chars_by_index[idx] != ch:
+        raise ValueError(f"Conflicting constraints at index {idx}")
+    chars_by_index[idx] = ch
+
 expected_indices = set(range(32))
-
 if set(chars_by_index.keys()) != expected_indices:
     missing = sorted(expected_indices - set(chars_by_index.keys()))
     raise ValueError(f"Incomplete index coverage; missing: {missing}")
@@ -100,7 +123,7 @@ secret = "".join(chars_by_index[i] for i in range(32))
 print(f"picoCTF{{{secret}}}")
 ```
 
-Running this in a local lab directory against `VaultDoor1.java` verifies full index coverage and outputs the candidate flag in one step, which we can immediately verify against the local Java class:
+Running the solver and piping its output directly back into the compiled class closes the verification loop in two seconds:
 
 ```bash
 $ python3 solve_vault1.py
@@ -110,16 +133,24 @@ $ printf 'picoCTF{d35cr4mbl3_tH3_cH4r4cT3r5_ff63b0}\n' | java VaultDoor1
 Enter vault password: Access granted.
 ```
 
-Checking `set(chars_by_index.keys()) == set(range(32))` is a great habit to build early: in harder challenges, a regex might accidentally skip escaped characters such as `'\''` or `'\\'`, and failing fast tells you immediately if your pattern missed a line. Keeping the parser strict rather than silently dropping non-matching lines saves debugging time when a flag fails validation by a single character.
+That explicit conflict check (`if idx in chars_by_index and chars_by_index[idx] != ch`) and missing-index assertion (`set(chars_by_index.keys()) != expected_indices`) pay off quickly as Vault-Door challenges grow trickier. Whenever an extractor silently skips a line—say, an escaped quote or a shifted index—failing loudly with the exact missing offset tells you immediately which regex assumption broke instead of feeding a 31-character string into `java VaultDoor1`.
 
 ---
 
-## Why Client-Side String Checks Fail in Production
+## Hardening Client-Side Validation & Catching Hardcoded Secrets
 
-Beyond solving two beginner reversing puzzles, both files illustrate a real-world antipattern: **client-side authorization**. Shipping validation logic and expected secrets inside distributed Java source, `.jar` archives, mobile apps, or browser bundles gives any user full read access to every comparison constant. Shuffling indices, splitting literals across variables, or renaming methods only adds trivial friction (security through obscurity), not confidentiality.
+Both Vault-Door exercises demonstrate why **client-side authorization** is fundamentally broken. Whether a developer writes a single `equals()` literal, shuffles `charAt()` comparisons, or runs an identifier minifier, any user holding the `.java` source, `.jar`, APK, or web bundle controls the execution environment and can inspect every constant.
 
-In production software, secrets and access decisions belong behind an authenticated server boundary—comparing password hashes (Argon2id or bcrypt) or verifying signed tokens (HMAC/Ed25519) on infrastructure the caller cannot inspect or patch.
+In real engineering pipelines, fix this at two points:
+1. **Move trust decisions server-side with constant-time checks:** Never compare secrets, license keys, or API tokens in client code. On the backend, verify user passwords against Argon2id/bcrypt digests, or compare HMAC/API tokens with `MessageDigest.isEqual()` in Java (`hmac.compare_digest()` in Python) rather than `String.equals()`. Standard `String.equals()` exits immediately on the first mismatched character, creating a measurable timing side channel that leaks prefix guesses over low-jitter networks; constant-time comparison runs over the full byte length regardless of where a mismatch occurs.
+2. **Automate secret & pattern detection in CI:** Pair pre-commit or CI scanners (`semgrep`, `gitleaks`) with lightweight AST rules flagging hardcoded credential literals or suspicious `charAt()` / `equals()` password checks inside client modules (`src/client/`, Android `app/`, or frontend bundles). Catching hardcoded validator logic in pull requests prevents secrets from ever landing in release JARs or git history.
+
+```bash
+$ rg -n 'password\.(equals|charAt)\(' src/
+```
+
+Even a one-line audit check in CI surfaces client-side comparison antipatterns before they ship.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

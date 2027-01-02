@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! ✨ When you first step into **pwn.college**'s assembly crash course and binary reverse engineering modules, knowing individual x86-64 instructions isn't enough — you need to understand the **contract** between caller, callee, and the Linux kernel. Once the System V AMD64 ABI and syscall register layout click, disassembly stops looking like noise and starts reading like structured C.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ## Why ABI Literacy Matters in Reverse Engineering
 
@@ -124,4 +124,4 @@ Notice `rsp` ends in `0x...0` right before `call`, confirming `rsp % 16 == 0`. B
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

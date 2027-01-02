@@ -17,7 +17,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Diffie–Hellman key exchange hides a secret exponent $x$ inside $h \equiv g^x \pmod p$. If $p$ is a small 32-to-48-bit prime—or if a subgroup order $q$ inside $p - 1$ is small—exhaustive search takes $O(q)$ time, whereas **Shanks' Baby-Step Giant-Step (BSGS)** slashes that to $O(\sqrt{q})$ with a classic space-time tradeoff!
 
-![Suisei](/assets/images/advice/linux.gif)
+![Suisei](/assets/images/picoctf/suisei-4.gif)
 
 ## The Discrete Logarithm Bottleneck
 
@@ -116,4 +116,4 @@ To defeat BSGS, Pollard's Rho, Pohlig–Hellman, and Number Field Sieve attacks 
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/narnia/sui.gif)

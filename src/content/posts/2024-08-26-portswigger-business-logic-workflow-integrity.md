@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa — **SuiiKawaii** here! 💙✨ Automated scanners are great at catching syntax errors like SQL injection or reflected XSS, yet they almost always miss **Business Logic Flaws**. In this playbook—grounded in PortSwigger's Business Logic Vulnerabilities labs—we examine how attackers abuse valid requests to manipulate prices, quantities, integer bounds, and checkout state transitions, and how to enforce invariants cleanly on the server.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -134,4 +134,4 @@ In production telemetry, emit structured audit logs whenever a client submits ne
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

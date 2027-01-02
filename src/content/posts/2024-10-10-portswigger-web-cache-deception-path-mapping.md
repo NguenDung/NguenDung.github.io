@@ -16,7 +16,7 @@ readingTime: 5
 
 Yahallo — **SuiiKawaii** here! 💙✨ Ever seen a CDN happily serve someone's private account dashboard just because a URL ended in `.css`? That's **Web Cache Deception**, and unlike cache poisoning (which injects bad content for others), cache deception tricks a shared cache into storing *an authenticated victim's sensitive response* under a public key. Let's dissect the path-mapping mismatch behind it and align your origin and CDN cleanly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -165,4 +165,4 @@ x-cache-status: BYPASS
 
 Keep your cache keys honest and your dynamic routes private — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

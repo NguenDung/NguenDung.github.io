@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Whether you are auditing a multi-tenant SaaS API before launch or mapping a complex web target in a lab, spraying random payloads from a word list wastes hours and misses the bugs that actually matter. A disciplined **Web AppSec auditing checklist** walks the architecture from ingress to data store, verifying trust boundaries systematically.
 
-![Suisei Book](/assets/images/advice/book.gif)
+![Suisei Book](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -113,4 +113,4 @@ Returning `404` rather than `403` for cross-tenant lookups also prevents UUID/ID
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

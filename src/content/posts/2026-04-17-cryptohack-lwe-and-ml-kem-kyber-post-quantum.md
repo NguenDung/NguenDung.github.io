@@ -16,7 +16,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** here! 👋✨ Classical public-key cryptography (RSA, Diffie-Hellman, ECDH) relies on factoring or discrete logarithms, both of which collapse under Shor's algorithm on a large fault-tolerant quantum computer. Today we bridge CryptoHack lattice intuition to **NIST FIPS 203 (ML-KEM / Kyber)**—the post-quantum key encapsulation mechanism now rolling out inside TLS 1.3!
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -132,4 +132,4 @@ Server Temp Key: X25519MLKEM768
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

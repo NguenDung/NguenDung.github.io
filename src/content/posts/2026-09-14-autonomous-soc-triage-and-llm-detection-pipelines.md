@@ -13,7 +13,7 @@ readingTime: 4
 
 Yahallo! **SuiiKawaii** here! 👋🤖 Security operations teams love the promise of LLM-driven alert triage—turning a noisy pile of endpoint and cloud logs into crisp analyst briefs in seconds. The trap? Feeding raw, attacker-controlled strings (`User-Agent`, DNS queries, process command lines, S3 object keys) straight into an autonomous agent that also holds EDR isolation or ticket-closing permissions. Here is how to build an **AI-assisted SOC pipeline** that accelerates analysts without handing adversaries a control plane!
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -128,4 +128,4 @@ Log every enrichment invocation with the exact `rule_id`, input hash, tool calls
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/wink.gif)

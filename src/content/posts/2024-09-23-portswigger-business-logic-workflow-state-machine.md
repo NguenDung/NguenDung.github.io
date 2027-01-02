@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! ✨ Today we are covering **PortSwigger — Multi-Step Workflows: Enforcing Server-Side State Machines**. Business logic flaws rarely trigger a scanner alert because every single HTTP request looks syntactically valid—the bug lives in what happens when a client jumps straight to step 4 without completing step 3.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -151,4 +151,4 @@ Log every `InvalidTransitionError` with `user_id`, `order_id`, `current_state`, 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

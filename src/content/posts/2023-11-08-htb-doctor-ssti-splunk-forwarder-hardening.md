@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi~! **SuiiKawaii** here! 💙✨ Today we are looking at **HTB — Doctor**, a great beginner machine that pairs a classic Flask Server-Side Template Injection (SSTI) flaw with over-privileged Splunk Universal Forwarder telemetry on the underlying host. Let's trace how both weaknesses happen in real deployments and how to lock them down cleanly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -146,4 +146,4 @@ namei -l /opt/splunkforwarder/etc/system/local/outputs.conf
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

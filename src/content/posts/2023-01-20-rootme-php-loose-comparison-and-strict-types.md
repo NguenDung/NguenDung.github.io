@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Today we're examining **Root-Me — PHP Loose Comparison & Strict Identity Enforcement**. Type juggling is one of PHP's most notorious footguns: a single missing `=` character in an authentication check can silently coerce strings, arrays, and scientific notation hashes into matching values.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -128,4 +128,4 @@ function verifyUserPassword(mixed $rawPassword, string $storedHash): bool
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

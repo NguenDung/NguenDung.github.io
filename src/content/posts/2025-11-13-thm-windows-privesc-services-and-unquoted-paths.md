@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ TryHackMe's Windows privilege escalation rooms are a goldmine for understanding why small deployment oversights turn standard service accounts into full `NT AUTHORITY\SYSTEM` access. Today we'll walk through auditing service binary ACLs, unquoted paths, MSI policy flags, and Windows token privileges from an engineering and defender perspective.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -115,4 +115,4 @@ if ($current -notmatch '^"') {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

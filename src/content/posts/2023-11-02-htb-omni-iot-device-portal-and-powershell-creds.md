@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo, **SuiiKawaii** here! ✨ **HTB — Omni** is a beginner-friendly IoT security lab running **Windows 10 IoT Core**, and it shines a bright spotlight on two recurring embedded-device mistakes: leaving developer/test protocols exposed on production network interfaces, and storing PowerShell `Export-Clixml` credential files on disk thinking DPAPI encryption keeps them safe from compromised service accounts.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ## Embedded Device Surface: Windows IoT Core & WDP
 
@@ -124,4 +124,4 @@ To eliminate `CredXML` files on disk, replace static `PSCredential` XML automati
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

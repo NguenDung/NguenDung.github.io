@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Most people worry about what appears *inside* a photo, forgetting that every modern JPEG quietly carries dozens of structured metadata headers right beneath the surface. **TryHackMe — OhSINT** demonstrates how one seemingly harmless image file is enough to pivot across social handles, public Wi-Fi geolocation databases, and personal repositories—all completely passively.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -108,4 +108,4 @@ exiftool -r -if '$GPSLatitude or $Copyright or $Artist' -p '$Directory/$FileName
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

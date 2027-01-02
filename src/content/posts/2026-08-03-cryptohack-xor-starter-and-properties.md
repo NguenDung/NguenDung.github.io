@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** dessu!! ✨ Bitwise **XOR (`⊕`)** sits at the heart of stream ciphers, AES-CTR, CBC chaining, and half of CryptoHack's introductory track. Once you internalize its four algebraic laws, seemingly tangled multi-key XOR puzzles collapse in seconds!
 
-![Suisei](/assets/images/picoctf/suisei-1.gif)
+![Suisei](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -123,4 +123,4 @@ $$C_1 \oplus C_2 = (P_1 \oplus KS) \oplus (P_2 \oplus KS) = P_1 \oplus P_2$$
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

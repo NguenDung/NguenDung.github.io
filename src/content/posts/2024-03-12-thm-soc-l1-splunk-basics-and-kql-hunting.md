@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello everyone — **SuiiKawaii** here! 💙✨ When you first open a SIEM during a TryHackMe SOC L1 room, staring at millions of Windows Event Logs can feel overwhelming. Typing `index=* "powershell"` is the fastest way to hang your browser tab and drown in legitimate admin noise. Today let's look at how to structure crisp, high-signal Splunk SPL (and equivalent KQL) hunting queries that surface attacker behavior in seconds.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -126,4 +126,4 @@ Compile that Sigma rule to SPL or KQL via `sigma convert`, attach a triage runbo
 
 Happy hunting, stay sharp on your baselines — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wah.gif)

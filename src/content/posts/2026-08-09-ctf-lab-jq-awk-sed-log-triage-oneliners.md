@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here! ☄️✨ Nothing kills momentum in a log forensics challenge faster than running `json.load()` in Python on a 4 GB CloudTrail dump and watching your laptop swap itself into a coma. Unix stream filters—`jq`, `awk`, `rg` (`ripgrep`), `sed`, and `xxd`—process records line-by-line in constant memory. Here is my field kit of fast, composable terminal one-liners for log triage and binary carving.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -118,4 +118,4 @@ Using `LC_ALL=C` here is essential whenever `http_trace.log` might contain stray
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

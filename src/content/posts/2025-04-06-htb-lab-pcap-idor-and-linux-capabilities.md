@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 💙✨ Today we're reviewing **Hack The Box — Fixing PCAP IDOR Exposure & Auditing Linux Capabilities**, connecting two seemingly unrelated flaws—predictable packet-capture URLs in a web dashboard and over-privileged POSIX capabilities on Python—into a clean end-to-end hardening guide.
 
-![Suisei Book](/assets/images/advice/book.gif)
+![Suisei Book](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -119,4 +119,4 @@ NoNewPrivileges=yes
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

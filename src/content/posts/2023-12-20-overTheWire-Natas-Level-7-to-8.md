@@ -163,4 +163,4 @@ For real secret or password verification, store a one-way salted cryptographic h
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

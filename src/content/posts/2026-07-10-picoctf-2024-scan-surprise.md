@@ -10,24 +10,24 @@ difficulty: "Beginner"
 tags: ["picoctf", "forensics", "bash-cli", "encoding", "ctf", "phishing", "ssh"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
 # picoCTF 2024 — Scan Surprise
 
-Halloo **SuiiKawaii** here! 👋✨ Today's walkthrough covers **picoCTF 2024 — Scan Surprise**, a crisp forensics challenge where the flag is tucked inside a QR image buried in a nested archive. Instead of pulling out a phone camera—which is awkward over SSH and risky on untrusted images—we will inspect the archive safely and decode the matrix straight from the Linux terminal.
+Imagine pulling a suspect `.zip` archive off a headless Linux server over SSH and finding a QR code inside. Reaching for your personal phone camera is not just awkward when you are working inside a terminal—it is actively dangerous if the matrix encodes an untrusted URI scheme or phishing redirect that your mobile OS tries to preview automatically. **picoCTF 2024 — Scan Surprise** uses a simple nested-archive QR image to reinforce a core analyst habit: inspect the archive safely, then decode the raster matrix deterministically offline.
 
-![Suisei](/assets/images/picoctf/suisei-3.gif)
+![Suisei](/assets/images/formulaone/suipad.gif)
 
 ---
 
-## Challenge Context & Safe Archive Triage
+## Safe Archive Inspection Before Extraction
 
-The challenge prompt gives us `challenge.zip`:
+The challenge gives us `challenge.zip` with a playful prompt:
 
 > *"I've gotten bored of handing out flags as text. Wouldn't it be cool if they were an image instead?"*
 
-Whenever you receive an unknown `.zip` file during forensics or incident response, list its contents *before* extracting so you immediately spot nested directory trees, unexpected symlinks, decompression bombs, or Zip Slip path-traversal entries (`../../`).
+Before extracting any unfamiliar `.zip` file in an investigation or CTF, list its directory table first. That single command catches decompression bombs, symlinks pointing outside the working directory, and **Zip Slip** path-traversal entries (`../../`):
 
 ```bash
 $ unzip -l challenge.zip
@@ -46,23 +46,37 @@ $ file home/ctf-player/drop-in/flag.png
 home/ctf-player/drop-in/flag.png: PNG image data, 290 x 290, 1-bit colormap, non-interlaced
 ```
 
-A `1042`-byte, `290 x 290`, 1-bit PNG tells us right away that this is a clean black-and-white graphic with no heavy EXIF metadata or hidden trailing archive appended after the `IEND` chunk.
+A `1042`-byte, `290 x 290`, 1-bit PNG tells us immediately what we are looking at: a pure two-color lossless bitmap with no room for multi-megabyte appended archives or hidden photographic EXIF blobs. Checking `pngcheck` or `exiftool` isn't even strictly necessary before running a barcode decoder, though `file` confirms the container header first.
 
 ---
 
-## How QR Decoding Works Without a Camera
+## Anatomy of a QR Matrix (And Why Decoders Fail)
 
-A **QR (Quick Response) code** packs numeric, alphanumeric, or 8-bit UTF-8 byte streams into a 2D square module grid anchored by three corner finder patterns, timing tracks, format information (mask pattern + error-correction level), and Reed–Solomon error-correction codewords (levels L, M, Q, and H recovering roughly 7% to 30% damaged modules).
+A **QR (Quick Response) code** is a structured 2D binary grid encoding numeric, alphanumeric, or 8-bit UTF-8 byte streams alongside Reed–Solomon error correction:
 
-Because `flag.png` is already a lossless raster image, optical scanning via a phone camera adds nothing except perspective skew and glare—and worse, modern mobile camera apps automatically prompt to open embedded URLs. Terminal decoders parse the raw pixel matrix deterministically and print the underlying byte string without ever triggering a browser or network lookup.
+```text
++-----------------------------------+
+|  [###] . . . | . | . . . . [###]  |  <- 4-module Quiet Zone (white border)
+|  [###] Timing Track        [###]  |  <- Finder Patterns (3 corners)
+|  -----------------------------    |
+|  Format Info: ECC (L/M/Q/H) + Mask|  <- Bitmask prevents large uniform blocks
+|  Data + Reed-Solomon ECC Codewords|  <- Recovers ~7% to ~30% damaged modules
+|  [###] . . .       [o]            |  <- Alignment Pattern (version >= 2)
++-----------------------------------+
+```
+
+Three structural requirements matter in practice when terminal decoders succeed or fail:
+- **Symbol version & encoding modes:** QR codes scale from Version 1 (`21 x 21` modules) up to Version 40 (`177 x 177` modules), choosing among Numeric, Alphanumeric, Byte (8-bit UTF-8), and Kanji modes. Mixed-case strings with braces like `picoCTF{...}` always require Byte mode, and this `290 x 290` PNG gives roughly 9–10 pixels per module—plenty of crisp edges for any decoder.
+- **Mandatory 4-module quiet zone & masking:** Every QR reader requires a blank border of at least four module widths on all four sides, and applies one of 8 XOR bitmasks to prevent large solid blocks from confusing alignment tracking. Cropped screenshots that slice off the white border often fail to decode until you pad the margin back in.
+- **Polarity, alpha channels, and zero auto-execution:** Standard QR readers expect dark modules on a light background. Dark-mode screenshots (white modules on black) or PNGs with transparent backgrounds rendered over a dark viewer frequently return zero symbols unless flattened onto white or inverted. Unlike smartphone cameras that aggressively offer to open `https://`, `upi://`, or custom app links, CLI decoders treat the decoded bitstream strictly as passive bytes.
 
 ---
 
-## Terminal & Python Decoding
+## Deterministic Decoding with `zbarimg` & Python
 
 ### Method 1: `zbarimg` (`zbar-tools`)
 
-On Debian, Ubuntu, or Kali, install `zbar-tools` (`sudo apt update && sudo apt install -y zbar-tools`) and inspect both the detected symbology and raw payload:
+On Debian, Ubuntu, or Kali, install `zbar-tools` (`sudo apt update && sudo apt install -y zbar-tools`) and parse the PNG straight to stdout:
 
 ```bash
 $ zbarimg home/ctf-player/drop-in/flag.png
@@ -73,47 +87,44 @@ $ zbarimg --raw -q home/ctf-player/drop-in/flag.png
 picoCTF{p33k_@_b00_d4f92a1e}
 ```
 
-Passing `--raw -q` strips the `QR-Code:` prefix and timing summary, which makes `zbarimg` easy to chain inside automated triage scripts or batch folder scans (`find . -name '*.png' -exec zbarimg --raw -q {} +`).
+Using `--raw -q` suppresses the `QR-Code:` symbology prefix and scan summary, making it clean to pipe into `grep`, `xclip`, or batch triage loops (`find . -name '*.png' -exec zbarimg --raw -q {} +`).
 
-### Method 2: Python (`pyzbar` with Inversion & OpenCV Fallback)
+### Method 2: Python (`pyzbar` with Inversion & Quiet-Zone Recovery)
 
-When working inside an isolated Python virtualenv without `zbar-tools` on `PATH`—or when a QR code uses inverted white-on-black modules from a dark-mode screenshot—`Pillow` + `pyzbar` handles grayscale normalization and polarity inversion cleanly:
+When `zbar-tools` isn't on `PATH`—or when a real-world screenshot has inverted colors, transparency, or a missing quiet zone—a small `Pillow` + `pyzbar` helper handles normalization reliably:
 
 ```python
 from PIL import Image, ImageOps
 from pyzbar.pyzbar import decode
 
-img = Image.open("home/ctf-player/drop-in/flag.png").convert("L")
-results = decode(img) or decode(ImageOps.invert(img))
+raw_img = Image.open("home/ctf-player/drop-in/flag.png")
+# Flatten any alpha transparency onto white, convert to 8-bit grayscale, and pad quiet zone
+bg = Image.new("RGBA", raw_img.size, (255, 255, 255, 255))
+bg.paste(raw_img.convert("RGBA"), mask=raw_img.convert("RGBA").split()[3])
+gray = ImageOps.expand(bg.convert("L"), border=32, fill=255)
 
+results = decode(gray) or decode(ImageOps.invert(gray))
 if not results:
-    raise SystemExit("[-] No QR symbol detected (check quiet zone padding or blur)")
+    raise SystemExit("[-] No QR symbol detected after quiet-zone padding and inversion")
 
 for symbol in results:
     payload = symbol.data.decode("utf-8", errors="replace")
     print(f"[{symbol.type}] polygon={len(symbol.polygon)}pts -> {payload}")
 ```
 
-Running the script verifies both the decoded payload and the 4-corner bounding polygon:
-
-```bash
-$ python3 decode_qr.py
-[QRCODE] polygon=4pts -> picoCTF{p33k_@_b00_d4f92a1e}
-```
-
-Notice the error message about **quiet zone padding**: the QR specification requires a blank margin of at least 4 modules around all four sides of the matrix. If a cropped screenshot ever fails to decode in `zbarimg` or `pyzbar`, adding a white border with `ImageOps.expand(img, border=32, fill=255)` almost always fixes detection immediately.
+Running `decode_qr.py` prints `[QRCODE] polygon=4pts -> picoCTF{p33k_@_b00_d4f92a1e}`. If `libzbar0` isn't available on a host where `opencv-python` is already installed, `cv2.QRCodeDetector().detectAndDecode(img)` gives you a pure OpenCV fallback without extra OS packages. One subtle safety detail when triaging unknown QR payloads in a terminal: always inspect raw bytes safely (or escape control characters like `\x1b`) instead of blindly printing untrusted decoded strings to your TTY, since crafted barcodes can embed ANSI terminal escape sequences.
 
 ---
 
-## Defensive Note: Quishing (QR Phishing) Triage
+## Quishing Defense & SOC Triage Workflow
 
-In real-world SOC investigations, QR codes are heavily abused for **Quishing**—embedding credential-harvesting URLs, malicious `.apk` downloaders, or OAuth device-code links inside PDFs and PNG email attachments so text-based Secure Email Gateways cannot inspect the URL string.
+In enterprise incident response, attackers increasingly rely on **Quishing (QR phishing)**—embedding QR codes inside HTML emails, SVG blocks, or PDF attachments so text-based Secure Email Gateways (SEGs) find zero suspicious strings in the message body. Scanning a work email's QR code with a personal phone also pushes the victim outside corporate endpoint protection and proxy logging, often straight into an **OAuth device-code phishing** or adversary-in-the-middle (AitM) login prompt.
 
-When triaging a suspicious QR attachment:
-1. Extract the image inside an isolated container or analysis VM—never scan it on a corporate or personal smartphone.
-2. Decode it strictly to text with `zbarimg --raw -q` so no link preview or redirect fires automatically.
-3. Defang and inspect the full destination URL (scheme, punycode/homoglyph domains, and open-redirect query parameters) before blocking IOCs or submitting to a sandbox.
+A practical defensive workflow mirrors the exact steps we used above:
+1. **Gateway extraction & hunting:** Flag emails that contain a single embedded PNG/JPEG/PDF with minimal body text, rasterize suspicious attachments inside an isolated worker, and run `zbarimg --raw -q` to extract embedded URLs for domain-age and reputation checks.
+2. **Safe analyst triage:** Never point a mobile device at an unverified QR code. Decode to raw bytes offline, defang the scheme (`hxxps://`), and inspect punycode domains, URL shorteners, or open-redirect query parameters before detonating in a sandbox.
+3. **Authentication hardening:** Enforce phishing-resistant MFA (FIDO2/WebAuthn passkeys bound to the relying-party origin) and restrict unmanaged mobile OAuth device-code flows so a scanned link cannot silently mint corporate tokens.
 
 Thanks for reading! — **Otsumachi!!** 💙☄️✨
 
-![Suisei Wave](/assets/images/advice/suihi.gif)
+![Suisei Wave](/assets/wah.gif)

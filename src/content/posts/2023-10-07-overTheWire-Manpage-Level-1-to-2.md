@@ -206,4 +206,4 @@ Eliminating leaked privileged descriptors relies on three defensive practices:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

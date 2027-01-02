@@ -10,26 +10,32 @@ difficulty: "Beginner"
 tags: ["picoctf", "linux", "bash-cli", "networking", "encoding"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
 # picoCTF 2021 — Nice Netcat & Wave a Flag
 
-Halloo **SuiiKawaii** here! 👋✨ If you are just getting comfortable inside a Linux terminal, two classic **picoCTF 2021** warm-ups—**Nice Netcat** and **Wave a Flag**—teach the exact muscle memory you will reuse on every future box: inspecting raw TCP socket output cleanly and triaging unfamiliar ELF binaries before running them. Let's walk through both challenges properly, including the small edge cases beginners usually trip over!
+Two things trip people up during their first week on a Linux box: a remote socket that dumps raw numbers and hangs up without a prompt, and a freshly downloaded binary that refuses to run with `Permission denied`. Neither is a quirk of CTF tooling—they are POSIX defaults in action. **picoCTF 2021 — Nice Netcat** and **Wave a Flag** pair those two behaviors into fast, practical drills on TCP byte streams, filesystem mode bits, and ELF binary triage.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
-## Part 1 — Nice Netcat: Decoding Raw TCP Byte Streams
+## Part 1 — Nice Netcat: Raw TCP Streams Without Framing
 
-### Challenge Context
+Connecting to the remote service with `nc` (`netcat`) prints a vertical column of decimal integers and exits. Because `nc` opens a plain TCP socket via `connect(2)` and copies bytes straight to `stdout`, there is no HTTP status line, no framing header, and no guarantee that the server sends a clean `FIN` promptly.
 
-Connecting to the remote endpoint with `nc` (`netcat`) returns no banner, no interactive prompt, and no instructions—just a vertical column of decimal numbers before the socket closes. Rather than copying numbers into an online converter by hand, the clean approach is to capture the stream once and transform it locally in the shell.
+Capturing the socket output once—wrapped in `timeout` so a stalled remote endpoint never locks your shell—lets you inspect and decode offline without hammering the challenge host:
 
-### Step-by-Step Stream Inspection
+```text
+  [nc mercury.picoctf.net 43239] ---> stream.txt ("112 \n105 \n...")
+                                           |
+                                    split whitespace
+                                           |
+                              int(tok) -> byte -> ASCII
+```
 
-Anytime a remote service emits raw data, redirect it to a temporary file or pipe it through `timeout` so a hung socket does not stall your terminal. Inspect the line count and leading lines before decoding:
+Start by checking line count, leading values, and raw byte endings with `wc`, `head`, and `od`:
 
 ```bash
 $ timeout 5 nc mercury.picoctf.net 43239 > stream.txt
@@ -46,20 +52,16 @@ $ head -n 8 stream.txt
 123 
 ```
 
-Notice two subtle details right away:
-1. Each line ends with a trailing space before the newline (`112 `), and some netcat services also send `\r\n` CRLF line endings.
-2. The leading four integers—`112 105 99 111`—correspond directly to ASCII `p i c o`, followed by `67 84 70 123` (`C T F {`). Every byte sits inside the standard printable ASCII range (`32`–`126`) or `10` (`\n`).
+Running `head -n 4 stream.txt | od -c` reveals a subtle detail: every line has a trailing space (`0x20`) before `\n` (and some remote services emit `\r\n` CRLF endings). Meanwhile, recognizing common decimal ASCII anchors—`48` for `'0'`, `65` for `'A'`, `97` for `'a'`, and `112 105 99 111` for `pico`—immediately confirms the encoding before you write a line of code.
 
 ### Decoding Cleanly in `awk` and Python
 
-Because `stream.txt` contains trailing whitespace, `awk` handles field splitting cleanly and emits the entire string in one pass, while Python's `bytes(...).decode("ascii")` gives you strict bounds checking if an unexpected integer exceeds `255`:
+Because `awk` splits lines on arbitrary runs of spaces, tabs, and `\r`, a one-liner converts every decimal field to its byte representation in a single pass. When you want strict bounds checking (catching integers outside `0..255` or non-ASCII bytes cleanly), Python's `bytes(...).decode("ascii")` is safer:
 
 ```bash
 $ awk '{ for (i = 1; i <= NF; i++) printf "%c", $i }' stream.txt
 picoCTF{g00d_k1tty!_n1c3_k1tty!_5fb5e51d}
 ```
-
-For reusable scripts—especially when a stream mixes spaces, tabs, or `\r\n` endings—save a minimal Python decoder and run it against your captured file:
 
 ```python
 import sys
@@ -69,19 +71,15 @@ raw = bytes(int(tok) for tok in tokens)
 print(raw.decode("ascii", errors="replace"), end="")
 ```
 
-Running `python3 decode_ascii.py < stream.txt` prints `picoCTF{g00d_k1tty!_n1c3_k1tty!_5fb5e51d}` without dropping punctuation or adding spurious newlines.
+Running `python3 decode_ascii.py < stream.txt` strips trailing spaces and CRLF artifacts automatically via `.split()`, then reconstructs the exact byte stream without inserting extra newlines. Watch out for one edge case on larger netcat tasks: if `timeout` kills `nc` early while the socket is still streaming, `stream.txt` can end mid-token, so verify the closing `}` or inspect `tail -n 5 stream.txt` before assuming the transfer completed.
 
 ---
 
-## Part 2 — Wave a Flag: Binary Triage, Permissions & `-h`
+## Part 2 — Wave a Flag: Permissions, ELF Triage & `-h`
 
-### Challenge Context
+In **Wave a Flag**, downloading `warm` via `curl` or `wget` creates a regular file with permissions governed by your shell's `umask` (typically `0022`, yielding `0644` `-rw-r--r--`). Files created over HTTP never arrive with execute bits set—so `./warm` immediately triggers `EACCES` (`Permission denied`).
 
-Downloading the `warm` binary with `wget` or `curl` lands it on disk without execute permissions. Trying to run `./warm` immediately produces `Permission denied`, which is Linux doing its job—newly created files inherit the user's `umask` (typically `0644`, i.e., read/write for the owner, read-only for everyone else, and no execute bits).
-
-### Safe Pre-Execution Triage
-
-Even in a beginner CTF, make it a habit to inspect an unknown file *before* setting the execute bit. Check its permissions, ELF header, architecture, and embedded strings first:
+Before changing permissions or executing an unfamiliar binary, inspect its metadata and readable strings passively:
 
 ```bash
 $ ls -la warm
@@ -93,7 +91,7 @@ Hello user! Pass me a -h to learn what I can do!
 Oh, help? I actually don't do much, but I do have this flag here: %s
 ```
 
-From `file` we see it is a standard dynamically linked 64-bit x86-64 ELF executable, and `strings` already reveals its argument expectation (`-h`)! Now grant execute permission strictly to the file owner (`chmod u+x`, never `chmod 777`) and test both the default invocation and the help flag:
+From `file` (or `readelf -l warm | grep interpreter`), we know it is a 64-bit x86-64 PIE ELF binary dynamically linked against `ld-linux-x86-64.so.2`, and `strings` already exposes its expected CLI flag (`-h`). Grant execute permission strictly to the owner (`chmod u+x`, never `chmod 777` which makes files world-writable and executable), then invoke it explicitly with `./`:
 
 ```bash
 $ chmod u+x warm
@@ -103,23 +101,21 @@ $ ./warm -h
 Oh, help? I actually don't do much, but I do have this flag here: picoCTF{b1scu1ts_4nd_gr4vy_18788aaa}
 ```
 
-### How CLI Flag Parsing Works Under the Hood
+### Why `./` Is Required and How `argv` Arrives
 
-Inside C programs like `warm`, command-line flags arrive via `main(int argc, char *argv[])`. When you invoke `./warm -h`:
-- `argc` is `2`
-- `argv[0]` is `"./warm"`
-- `argv[1]` is `"-h"`
+Two POSIX mechanics sit right beneath those four commands:
 
-Standard binaries either compare `strcmp(argv[1], "-h") == 0` directly or pass `argv` to POSIX `getopt(argc, argv, "h")`, branching to a help/usage routine when `-h` is matched. Notice also why `./` is required: the current working directory `.` is intentionally omitted from `$PATH` on Linux to prevent privilege-escalation and binary-hijacking bugs if an attacker drops a malicious `ls` inside a shared directory like `/tmp`.
+- **`$PATH` omits `.` by design:** Typing `warm` without `./` searches only directories in `$PATH` (`/usr/local/bin`, `/usr/bin`, etc.). Excluding the current directory prevents a classic privilege-escalation trap where an attacker drops a malicious `ls` binary inside `/tmp` waiting for an administrator to run `ls` there.
+- **Kernel `execve()` builds `argc` and `argv`:** When you run `./warm -h`, the Linux kernel loads the ELF segments, maps the dynamic linker (`PT_INTERP`), and places `argc = 2`, `argv[0] = "./warm"`, and `argv[1] = "-h"` on the initial user stack before transferring control to `_start` and `main(int argc, char *argv[])`. Inside `main`, either `strcmp(argv[1], "-h") == 0` or POSIX `getopt(argc, argv, "h")` branches to the help message.
 
 ---
 
-## Key Habits to Carry Forward
+## Practical Hygiene & Linux Server Hardening
 
-- **Capture remote output once (`nc ... > file`):** It keeps noisy loops from spamming target services and lets you test decoders offline.
-- **Avoid `chmod +x` on everything blindly, and never run `chmod 777`:** Prefer `chmod u+x` after checking `file` and `strings`, and keep untrusted binaries inside an isolated lab VM or container.
-- **Know your core ASCII anchors:** `48` = `'0'`, `65` = `'A'`, `97` = `'a'`, and `112 105 99 111` = `pico`. Spotting those in raw decimals, hex, or packet captures saves minutes during live triage.
+- **Isolate unknown binaries:** Run `file`, `strings`, and `readelf -d` (shared library dependencies) before setting `+x`, verify checksums with `sha256sum` when provided, and execute untrusted binaries inside a disposable container or VM rather than your primary workstation.
+- **Harden writable mounts in production:** Mount `/tmp`, `/var/tmp`, and `/dev/shm` with `noexec,nosuid,nodev` in `/etc/fstab` so dropped payloads cannot be invoked even if an attacker runs `chmod +x`.
+- **Detect suspicious executions:** On Linux endpoints, `auditd` rules monitoring `execve` syscalls originating from `/tmp` or `/dev/shm` catch post-exploitation binary drops and interpreter abuse (`ld-linux` direct invocation bypasses `noexec` if not monitored).
 
 Thanks for reading! — **Otsumachi!!** 💙☄️✨
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/krypton/sui.gif)

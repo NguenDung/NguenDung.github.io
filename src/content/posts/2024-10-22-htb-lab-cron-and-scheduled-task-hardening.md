@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! ✨ On Hack The Box Linux machines, misconfigured scheduled jobs are one of the cleanest lessons in why **least privilege** matters for background automation. A tiny maintenance one-liner that runs as `root` every minute can accidentally hand an unprivileged user full system control through file permissions, `PATH` ordering, or shell wildcard expansion. Let's inspect how these flaws occur and how to replace fragile crontabs with hardened `systemd` timers.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ## Scheduled Automation & Privilege Boundaries
 
@@ -125,4 +125,4 @@ Running `systemd-analyze security` gives you an immediate numerical exposure aud
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

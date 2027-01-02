@@ -16,7 +16,7 @@ readingTime: 5
 
 Yahallo, crewmates! **SuiiKawaii** back on deck! 💙☄️ Whenever you drop a Windows crackme or unfamiliar `.exe` into Ghidra, the disassembler relies entirely on the Portable Executable (PE) headers to map bytes into sections, resolve API names, and find the entry point. Understanding how RVAs, Import Tables, and Rich Headers actually line up on disk versus in memory makes triage dramatically faster—and immediately exposes packed or tampered binaries.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/maze/suipad.gif)
 
 ---
 
@@ -157,4 +157,4 @@ Checking `pe.is_pe`, section permissions (`W+X`), and `raw_data_size == 0` targe
 
 May your RVAs always land inside valid sections — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

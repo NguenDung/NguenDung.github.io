@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, web explorers! **SuiiKawaii** here! 💙☄️ More and more browser crackmes and client-side protection widgets are moving away from readable JavaScript into compiled **WebAssembly (`.wasm`)** blobs. At first glance a `.wasm` binary looks intimidating, but WASM is actually one of the cleanest targets to reverse: structured types, no arbitrary self-modifying code, and deterministic linear memory. Let's walk through dissecting `.wasm` modules with `wabt` (`wasm-objdump`, `wasm2wat`, `wasm2c`) and live JS instrumentation.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -142,4 +142,4 @@ In Chromium DevTools, you can also open the **Sources** panel, expand the `wasm:
 
 May your stack heights stay balanced and your memory offsets crystal clear — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/re/sui.gif)

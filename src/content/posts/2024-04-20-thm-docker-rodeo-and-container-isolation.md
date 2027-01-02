@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 💙☄️ Containers feel like lightweight virtual machines until you check `ps` on the host and realize every containerized process is just a regular Linux process sharing the same host kernel. In TryHackMe's container-security labs, misconfigured flags like `--privileged` or exposed `/var/run/docker.sock` sockets collapse that isolation completely. Let's break down *why* those boundaries fail and how to harden Docker workloads properly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -113,4 +113,4 @@ docker ps -q | xargs -r docker inspect \
 
 Keep your sockets off the bind mounts and your capabilities at zero — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/ringo.gif)

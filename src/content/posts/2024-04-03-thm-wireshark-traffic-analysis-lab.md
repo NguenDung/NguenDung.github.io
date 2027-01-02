@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! ☄️✨ Opening a 50,000-frame PCAP in Wireshark and scrolling from packet #1 is a guaranteed way to burn through your lab timer. In TryHackMe's Wireshark rooms—and during real network incident triage—the trick is establishing a macro overview first, writing surgical display filters, and reconstructing streams without getting fooled by filter syntax quirks.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -115,4 +115,4 @@ By pairing Wireshark's Protocol Hierarchy and Export Objects UI with scripted `t
 
 May every packet trace tell its story cleanly — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

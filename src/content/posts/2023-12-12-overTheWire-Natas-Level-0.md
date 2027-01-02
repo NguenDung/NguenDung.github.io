@@ -100,4 +100,4 @@ Developers regularly drop temporary notes, internal hostnames, TODOs, debug flag
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/crypto/sui.gif)

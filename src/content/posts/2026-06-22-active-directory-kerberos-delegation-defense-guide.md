@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 💙✨ In this defensive playbook we examine **Kerberos Delegation Security** across Active Directory environments: how Unconstrained Delegation, Constrained Delegation (KCD), and Resource-Based Constrained Delegation (RBCD) behave under the hood, how attackers pivot through them, and how to audit, monitor, and lock down every delegation path.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -114,4 +114,4 @@ OR
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

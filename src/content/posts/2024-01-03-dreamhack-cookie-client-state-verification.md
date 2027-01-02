@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi — **SuiiKawaii** here! 👋✨ Today we are looking at **Dreamhack — Cookie**, a beginner-friendly web challenge that demonstrates one of the most frequent authentication mistakes in real web backends: treating an unsigned HTTP `Cookie` header as authoritative identity state instead of an untrusted client input. Let's trace the request flow and build a clean server-side session fix!
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -149,4 +149,4 @@ set-cookie: sid=<32-byte-csprng-token>; Secure; HttpOnly; Path=/; SameSite=Lax
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/re/sui.gif)

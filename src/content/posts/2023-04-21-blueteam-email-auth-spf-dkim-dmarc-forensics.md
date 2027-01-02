@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi!! **SuiiKawaii** here! 👋✨ When a suspicious `.eml` hits your SOC queue claiming to be an urgent wire request from the CFO, the email body is rarely where the truth lives. Mail servers prepend delivery receipts from top to bottom, leaving a cryptographic and network trail across `Received:`, `Return-Path:`, `DKIM-Signature:`, and `Authentication-Results:`. Let's walk through how to audit these headers systematically during CyberDefenders and real-world phishing triage.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -146,4 +146,4 @@ if __name__ == "__main__":
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

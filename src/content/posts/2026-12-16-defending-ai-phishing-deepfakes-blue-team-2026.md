@@ -15,7 +15,7 @@ Hello again — **SuiiKawaii** here! 👋✨ Corporate security awareness used t
 
 As defenders, we cannot out-eyeball synthetic media. We need **origin-bound cryptography, out-of-band verification workflows, and behavioral telemetry** that hold firm even when every lure looks 100% authentic.
 
-![Suisei AI](/assets/images/ai/ai.gif)
+![Suisei AI](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -136,4 +136,4 @@ When using internal or local LLMs in your SOC, keep them strictly **human-in-the
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

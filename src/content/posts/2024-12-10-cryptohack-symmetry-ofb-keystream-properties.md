@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In **CryptoHack — Symmetry**, we examine **Output Feedback (OFB)** mode and why a classic structural property of stream-cipher constructions turns an apparently harmless encryption oracle into a full plaintext recovery leak whenever an IV is reused.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ## Why Output Feedback Turns a Block Cipher Into a Stream
 
@@ -119,4 +119,4 @@ Key takeaways when auditing stream-mode cipher codebases:
 
 Thanks for reading — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

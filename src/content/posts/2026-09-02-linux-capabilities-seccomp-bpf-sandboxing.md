@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋🐧 Whether you are hardening a network-facing parser daemon in production or locking down a Pwn challenge runner so a heap exploit cannot pop `/bin/sh`, Linux gives you a stacked set of kernel primitives. Today we are walking through **Capabilities**, **Namespaces**, **Landlock LSM**, and **Seccomp-BPF**—and the subtle traps that break naive sandboxes.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -154,4 +154,4 @@ seccomp-tools dump ./sandbox
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

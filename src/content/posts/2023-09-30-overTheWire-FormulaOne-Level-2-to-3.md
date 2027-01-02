@@ -161,5 +161,5 @@ On modern Linux builds, compiler and OS hardening—stack canaries (`-fstack-pro
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)
 

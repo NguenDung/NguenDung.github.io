@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here! ☄️✨ Have you ever opened a reverse-engineering binary in Ghidra only to be greeted by 40 nested `if` statements mixing bit-rotations, affine transforms, and opaque predicates? Hand-inverting spaghetti math wastes hours, whereas **symbolic execution** with `angr` lets Z3 solve the input constraints for you—provided you keep state explosion under control.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -143,4 +143,4 @@ Always validate any candidate input recovered by `angr` directly against the rea
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

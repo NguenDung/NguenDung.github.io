@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 💙✨ **picoCTF 2024 — Binhexa** is a fast-paced interactive drill on 8-bit binary arithmetic, bitwise masks, bit shifts, and hexadecimal conversion. These primitives underpin everything from stream ciphers and S-boxes to Unix permission masks and network protocol flags.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -121,4 +121,4 @@ Shifting a negative signed integer or shifting by `>= bit_width` invokes **undef
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/re/sui.gif)

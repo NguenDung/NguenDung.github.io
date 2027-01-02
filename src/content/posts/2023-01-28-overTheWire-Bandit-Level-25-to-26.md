@@ -191,4 +191,4 @@ If an account truly should only display text or run one command over SSH:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)

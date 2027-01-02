@@ -133,4 +133,4 @@ Turning each finding into an idempotent rule, an `auditd` or Sysmon for Linux ev
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wah.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** dessu!! ✨ Welcome to the very first note in our **CryptoHack General** series! Before touching RSA moduli or elliptic curves, every cryptographer has to build rock-solid instincts for **ASCII**, **Hexadecimal**, **Base64**, and **Big Integers**—because mixing up `str` and `bytes` is the #1 bug in beginner solve scripts.
 
-![Suisei Book](/assets/images/advice/book.gif)
+![Suisei Book](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -131,4 +131,4 @@ printf 'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9' | tr '_-' '/+' | base64 -d
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wink.gif)

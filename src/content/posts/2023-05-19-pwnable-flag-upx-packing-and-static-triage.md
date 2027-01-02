@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi!! **SuiiKawaii** here! 👋✨ Every reverse engineer eventually runs into that confusing moment: you drop a binary into Ghidra or run `strings`, and instead of `main()`, you see mangled symbols, strange section names, and compressed noise. That is the hallmark of a **packer**, and **pwnable.kr — `flag`** is the cleanest possible introduction to spotting **UPX**, unpacking it statically without executing untrusted code, and inspecting the recovered ELF.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -142,4 +142,4 @@ rule ELF_UPX_Packed_Artifact {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

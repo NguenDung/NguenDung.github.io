@@ -16,7 +16,7 @@ readingTime: 7
 
 Halloo SuiiKawaii dessu! Cryptography topic today so the main reason Cryptography invented is for protects **confidentiality**, **integrity**, and **authenticity**. This post is **hands-on** yet **academically grounded**: you’ll build the right mental models, learn modern primitives, understand formal properties (IND-CPA/CCA, UF-CMA), avoid the classic foot-guns, and practice through **Krypton-style mini labs**.
 
-![Sui](/assets/images/crypto/sui.gif)
+![Sui](/assets/images/picoctf/suisei-4.gif)
 
 If you plan to tackle Krypton, see my series hub: **[OverTheWire Krypton Overview](/posts/overthewire/krypton-overview/)**.
 
@@ -613,4 +613,4 @@ if __name__ == "__main__":
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

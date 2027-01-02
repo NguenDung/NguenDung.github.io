@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa — **SuiiKawaii** here! 💙✨ Before you ever build a ROP chain or parse an ELF header in binary exploitation, you have to think in raw bytes. **picoCTF 2024 — Endianness** is a crisp warm-up on how multi-byte values look in memory on x86-64 versus network byte order—and why mixing them up breaks parsers, shellcode, and exploit payloads alike.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -106,4 +106,4 @@ At address `0x7fffffffe1a0`, byte `0` holds `0x44` (`'D'`), yet inspecting the 3
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wah.gif)

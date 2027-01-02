@@ -172,4 +172,4 @@ Even without `/usr/bin/cronjob_bandit23.sh` using a random salt, this level clea
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)

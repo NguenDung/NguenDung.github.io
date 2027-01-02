@@ -152,4 +152,4 @@ Unrestricted file upload is an instant path to Remote Code Execution whenever us
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/krypton/sui.gif)

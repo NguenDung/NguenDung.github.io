@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo, **SuiiKawaii** dessu!! ✨ **Meow** and **Fawn** are the very first boxes in Hack The Box Starting Point Tier 0. Even though they take minutes to solve, they establish the exact lab workflow you will reuse on every Linux target—from verifying your OpenVPN tunnel (`tun0`) to recognizing why legacy unauthenticated protocols remain instant security incidents.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/natas/suipad.gif)
 
 ## Lab Setup & Tunnel Diagnostics
 
@@ -116,4 +116,4 @@ In production environments, purge `telnetd` completely (`systemctl disable --now
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/utumno/sui.gif)

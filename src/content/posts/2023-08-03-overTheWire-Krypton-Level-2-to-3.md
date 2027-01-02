@@ -202,5 +202,5 @@ Three separate design flaws combine in this level, and modern Linux engineering 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)
 

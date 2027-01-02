@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo~ **SuiiKawaii** here! 💙☄️ When you open Burp Suite for the first time against a TryHackMe web target, the firehose of telemetry, fonts, and browser background pings can drown out the single API call that actually matters. In this walkthrough, we structure a clean, repeatable audit workflow across **Target Scope**, **Proxy**, **Repeater**, and **Comparer**—and show how to turn manual findings into deterministic regression tests.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
@@ -126,4 +126,4 @@ done
 
 Happy hunting and clean scopes — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

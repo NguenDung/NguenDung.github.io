@@ -15,7 +15,7 @@ readingTime: 5
 
 Yahallo — **SuiiKawaii** here! 👋✨ Phishing triage is one of the fastest ways to stop an intrusion before an endpoint ever runs a payload, yet raw `.eml` headers still trip up analysts who trust what Outlook displays in the preview pane. Today we'll walk through how I dissect raw SMTP envelopes, trace `Received:` chains, check SPF/DKIM/DMARC alignment, and extract IOCs safely.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -145,4 +145,4 @@ Remember to also check for wrapped redirectors like Microsoft Safe Links (`safel
 
 Stay sharp with those mail queues — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/re/sui.gif)

@@ -17,7 +17,7 @@ readingTime: 5
 
 Halloo **SuiiKawaii** dessu!! Glad to see you again. This page is the **master index** for my Natas walkthroughs — actually i don’t have much to say because the title and desciption already help you figure out what is this post about so yeah today we gonna do some OverTheWire Natas 🗣️🔥🔥🔥🔥!!
 
-![Suipad](/assets/images/natas/suipad.gif)
+![Suipad](/assets/images/picoctf/suisei-7.gif)
 
 ## Introduction
 
@@ -197,4 +197,4 @@ Keep playing, keep breaking (legally!), keep notes — **you got this** 💪
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)

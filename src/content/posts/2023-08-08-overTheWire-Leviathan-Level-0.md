@@ -119,6 +119,6 @@ Level 0 is strictly the connectivity baseline; the actual file-permission recon 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)
 
 

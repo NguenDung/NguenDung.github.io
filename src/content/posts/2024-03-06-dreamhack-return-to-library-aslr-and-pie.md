@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, stargazers — **SuiiKawaii** here! 👋✨ Today we are looking at **Dreamhack — Return to Library: ASLR, PIE & Information Leak Prevention**, unpacking why memory randomization collapses the moment a single pointer leaks to stdout. When NX stops us from running shellcode on the stack, knowing where `libc` and the binary live in virtual memory becomes the entire game.
 
-![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -146,4 +146,4 @@ gcc -O2 -Wall -Wextra -Werror=format-security \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

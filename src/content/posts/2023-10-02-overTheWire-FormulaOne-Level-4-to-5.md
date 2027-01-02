@@ -201,4 +201,4 @@ Because the OverTheWire maintainers left `formulaone5` and `nemo1.c` intact on d
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/linux/suimaid.gif)

@@ -15,7 +15,7 @@ readingTime: 4
 
 Konmachi~ **SuiiKawaii** here! 💙☄️ A padding oracle is one of cryptography's sharpest reminders that **confidentiality without integrity is fragile**. Even when AES-128-CBC uses a strong random key and a fresh IV, leaking a single bit—whether PKCS#7 padding succeeded or failed—lets an analyst recover the entire plaintext block by block without ever knowing the key. Let's dissect the exact XOR mechanics from CryptoHack and show why modern AEAD constructions eliminate the bug class entirely.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -139,4 +139,4 @@ With AES-GCM, any single-bit tamper in `nonce`, `ciphertext`, `aad`, or the 16-b
 
 Authenticate every byte before you trust it — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

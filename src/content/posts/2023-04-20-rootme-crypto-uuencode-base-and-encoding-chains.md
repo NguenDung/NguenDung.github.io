@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi!! **SuiiKawaii** here! ✨ Multi-layer encoding challenges on Root-Me look intimidating when you first open a wall of punctuation and alphanumeric noise, yet they are one of the fastest categories to crack once you train your eye to fingerprint alphabets and framing markers. In this walkthrough, we will break down how Base32, Base64, Base85/Ascii85, Hex, and UUencode stack together—and build a deterministic decoder to peel them cleanly.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -177,4 +177,4 @@ Even in introductory challenges, encoding chains expose real parser and detectio
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

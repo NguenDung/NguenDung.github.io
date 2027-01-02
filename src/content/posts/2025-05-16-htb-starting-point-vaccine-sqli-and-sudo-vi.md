@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! 💙✨ Today we're walking through **Hack The Box — Vaccine**, a beginner-friendly box with two rock-solid engineering lessons: why connecting a web app to **PostgreSQL as superuser** turns SQL injection directly into OS command execution, and why granting **`sudo /bin/vi`** on a single config file effectively hands out full `root` access.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -110,4 +110,4 @@ With `sudoedit`, the editor itself never runs with root privileges, so any `:!sh
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

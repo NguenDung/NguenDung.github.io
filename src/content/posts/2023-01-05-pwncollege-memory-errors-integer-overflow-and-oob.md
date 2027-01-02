@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ The `Memory Errors` module on **pwn.college** does a fantastic job of showing that memory corruption rarely starts with an obvious `gets()` call. More often, it begins with a subtle integer type mismatch where a boundary check looks completely reasonable on paper yet collapses as soon as the compiler promotes a signed variable to `size_t`.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -165,4 +165,4 @@ int safe_parse_packet(int fd, size_t count, size_t payload_len) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo, star-catchers! **SuiiKawaii** here! 💙☄️ Unlike native x86-64 ELF or PE binaries that strip symbols down to raw register math, .NET assemblies compile to **Common Intermediate Language (CIL)** accompanied by rich metadata tables. Even without source code, class names, method signatures, embedded resources, and native interop bridges remain structured inside the PE file—making .NET crackmes and triage audits a completely different ballgame.
 
-![Suisei Intro](/assets/images/suisei/chibi.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
 
 ---
 
@@ -155,4 +155,4 @@ osslsigncode verify -in CrackMeNet.exe
 
 Keep your metadata clean and your `.cctor` unexecuted — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/advice/cinema.gif)

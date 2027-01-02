@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo — **SuiiKawaii** here! ✨ Today we are dissecting a classic browser trust trap from the PortSwigger Web Security Academy: **CORS policies that whitelist `Origin: null`**. Many teams add `null` during local file testing and forget that attackers can force a browser to emit `Origin: null` from any arbitrary site on the internet.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
 
 ---
 
@@ -161,4 +161,4 @@ vary: Origin
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/crypto/sui.gif)

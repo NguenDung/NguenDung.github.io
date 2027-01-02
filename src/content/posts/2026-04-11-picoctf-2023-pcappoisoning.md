@@ -10,29 +10,18 @@ difficulty: "Beginner"
 tags: ["picoctf", "forensics", "wireshark", "networking"]
 officialUrl: "https://play.picoctf.org/"
 comments: true
-readingTime: 4
+readingTime: 5
 ---
 
-Halloo **SuiiKawaii** dessu!! Network packet captures love hiding one tiny needle inside a mountain of retransmissions, keepalives, and decoy traffic. In **picoCTF 2023 — PcapPoisoning**, we slice straight through `trace.pcap` using `tshark` protocol statistics, byte-level display filters, and stream reassembly.
+Running `strings trace.pcap | grep picoCTF` is every analyst's fastest reflex—and also the easiest way to get burned when a packet capture deliberately plants decoy strings or splits a payload across TCP segments. **picoCTF 2023 — PcapPoisoning** takes its name from that exact trap: `trace.pcap` is noisy enough that naive grepping wastes time on red herrings unless you filter through a real protocol dissector, validate session state, and reassemble the underlying streams.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
-
----
-
-## Challenge Context
-
-The challenge gives us a single packet capture (`trace.pcap`) packed with simulated background noise—DNS lookups, TCP handshakes, HTTP chatter, and decoy payloads designed to waste time if you scroll frame by frame in Wireshark.
-
-Instead of reading packets sequentially, a disciplined forensics workflow answers three questions first:
-1. What protocols and conversation counts dominate the capture?
-2. Which frames carry printable ASCII or the expected `picoCTF{` marker?
-3. Does the matching payload sit inside one self-contained packet or span a fragmented TCP stream?
+![Suisei Intro](/assets/images/picoctf/suisei-2.gif)
 
 ---
 
-## Initial Recon & Capture Triage
+## Profiling the Capture Surface
 
-Before running any keyword search, inspect the capture metadata and protocol hierarchy with `capinfos` and `tshark`. This establishes packet count, encapsulation type, capture duration, and protocol mix in under a second.
+Before searching for keywords, establish the packet count, duration, and protocol breakdown using `capinfos` and `tshark`. Knowing which protocols exist tells you immediately where cleartext application data can live—and lets you filter out background UDP chatter before inspecting payloads:
 
 ```bash
 $ capinfos -c -s -u trace.pcap
@@ -53,24 +42,33 @@ eth                                      frames:1462 bytes:184320
       dns                                frames:220  bytes:19800
 ```
 
-Seeing `ftp`, `http`, and plain `tcp` streams immediately tells us cleartext application data is present. Even better, `tshark -q -z conv,tcp` lets us spot outlier conversations by byte volume or unusual destination ports before touching the GUI.
+At 1,462 packets, `trace.pcap` is compact—yet still contains DNS, HTTP, FTP (`tcp/21`), and raw TCP traffic. Pairing `-z io,phs` with `tshark -r trace.pcap -q -z conv,tcp` ranks every TCP 4-tuple by frame and byte count, making short authentication exchanges or anomalous port pairs stand out before you ever open the Wireshark GUI.
 
 ---
 
-## Why Noise Defeats Naive Inspection
+## Why Flat String Greps Break on Real Captures
 
-Many beginners run `strings trace.pcap | grep picoCTF` and stop there. While `strings` sometimes gets lucky on single-packet ASCII captures, relying on it blindly breaks in three common scenarios:
-- **TCP segmentation or IP fragmentation:** A flag split across two TCP segments will not appear contiguously in raw `strings` output because packet headers sit between payload slices.
-- **Decoy "poison" packets:** Challenges named *PcapPoisoning* often inject fake strings, partial headers, or misleading HTTP User-Agents to trap regex one-liners.
-- **Encoded or compressed transfers:** Base64, gzip-compressed HTTP responses, or UTF-16 payloads never match literal ASCII `grep` without protocol decoding first.
+Raw `strings` treats a `.pcap` as an undifferentiated byte array, ignoring Ethernet, IP, and TCP headers completely. That shortcut fails in three common forensic scenarios:
 
-Using Wireshark/tshark **display filters** preserves packet context—source IP, destination port, stream index, and protocol dissection—so you can validate whether a match belongs to a real conversation or a crafted decoy.
+```text
+1. TCP Segmentation (splits contiguous strings across packet headers)
+   Frame 913: [Eth][IP][TCP seq=100] "PASS pico"
+   Frame 914: [Eth][IP][TCP seq=109] "CTF{...}"   <-- headers break raw `strings`
+
+2. Decoy / Poison Frames (traps flat regex)
+   Frame 412: [HTTP User-Agent: picoCTF{not_the_real_one}]
+
+3. Transport Encoding
+   gzip HTTP bodies, Base64 tokens, or UTF-16 payloads never match ASCII grep
+```
+
+By querying through Wireshark or `tshark` dissectors instead of raw file offsets, every match stays anchored to its IP endpoints, port number, TCP sequence state, and `tcp.stream` index. Even better, you can separate real sessions from injected "poison" packets by checking whether the stream actually completed a valid `SYN` / `SYN-ACK` / `ACK` handshake and received a genuine server response rather than sitting in an isolated, one-way spoofed frame with mismatched TTLs or invalid sequence numbers.
 
 ---
 
-## Surgical Extraction with tshark and Python
+## Dissector-Backed Filtering & Stream Reassembly
 
-First, query `tshark` with `frame contains "picoCTF"` to list every candidate frame alongside its 5-tuple and summary info, then reconstruct the matching TCP stream cleanly:
+Start by asking `tshark` which frames contain `picoCTF` while printing the frame number, `tcp.stream` ID, endpoints, and dissector summary:
 
 ```bash
 $ tshark -r trace.pcap -Y 'frame contains "picoCTF"' \
@@ -92,7 +90,11 @@ PASS picoCTF{<reconstructed_stream_flag>}
 ===================================================================
 ```
 
-When a capture splits markers or uses simple encoding across multiple frames, a small Python script using `scapy` inspects raw TCP/UDP payloads directly without relying on flat file offsets:
+Inspecting **TCP stream 42** confirms an authentic FTP control session (`vsFTPd 3.0.5`) rather than a fabricated decoy: the server prompts with `331 Please specify the password.`, the client sends `PASS ...`, and the server authenticates it with `230 Login successful.` Reconstructing the stream via `follow,tcp,ascii,42` also protects against out-of-order delivery and duplicate retransmissions because `tshark` reorders segments by TCP sequence number before printing the ASCII stream.
+
+Notice two helpful `tshark` tricks when triaging poisoned captures at scale. First, `frame contains "picoCTF"` is case-sensitive and searches raw link-layer bytes; switching to `frame matches "(?i)picoctf"` runs a case-insensitive PCRE pattern, and filtering directly by protocol semantics—such as `ftp.request.command == "PASS"` or `http.authorization`—extracts plaintext credentials even when you do not know a prefix string ahead of time. Second, running `-Y 'tcp.stream eq 42 and (tcp.flags.syn == 1 or tcp.analysis.flags)'` checks whether a suspicious stream completed a legitimate three-way handshake with consistent `ip.ttl` values rather than consisting of injected spoofed frames, while `-T json` or `-T ek` output feeds cleanly into `jq` or Elasticsearch pipelines across large capture sets.
+
+When scripting multi-PCAP triage in Python, `scapy` inspects raw `TCP` and `UDP` payloads directly:
 
 ```python
 from scapy.all import rdpcap, TCP, UDP, Raw
@@ -102,19 +104,24 @@ for idx, pkt in enumerate(packets, start=1):
     if Raw not in pkt:
         continue
     payload = pkt[Raw].load
-    if b"picoCTF" in payload or b"cGljb0NURg" in payload:  # ASCII or Base64 prefix
+    # Match ASCII "picoCTF" or Base64 prefix "cGljb0NURnt" ("picoCTF{")
+    if b"picoCTF" in payload or b"cGljb0NURnt" in payload:
         proto = "TCP" if TCP in pkt else "UDP" if UDP in pkt else "OTHER"
         print(f"[frame {idx:04d} | {proto}] len={len(payload)} preview={payload[:96]!r}")
 ```
 
-In the Wireshark GUI, the equivalent workflow is pressing `Ctrl + F`, switching the search mode from **Display filter** to **String**, selecting **Packet bytes** (not just Packet list), and searching for `picoCTF`—then right-clicking the hit and choosing **Follow -> TCP Stream**. If your target sits inside an HTTP response body, add `-Y 'http.file_data contains "picoCTF"'` or export objects via **File -> Export Objects -> HTTP**.
+Keep one critical caveat of `scapy`'s `rdpcap` loop in mind: iterating packet by packet inspects each frame's `Raw` layer in isolation, so if a secret straddles two TCP segments, per-packet matching misses it unless you stitch payloads by `(src, sport, dst, dport)` and `seq`. By contrast, `tshark -Y 'tcp contains "..."'` (with `tcp.desegment_tcp_streams` enabled, the default) and `follow,tcp` evaluate the reassembled stream automatically.
+
+In the Wireshark GUI, press `Ctrl + F`, switch the search mode from **Display filter** to **String**, set the target scope to **Packet bytes** (not Packet list), and search `picoCTF`. Right-click the matched FTP frame and choose **Follow -> TCP Stream**. If an artifact sits inside a compressed or chunked HTTP response instead of FTP, filter with `http.file_data contains "picoCTF"` or export transferred payloads via **File -> Export Objects -> HTTP**.
 
 ---
 
-## Forensics Lessons & Capture Hygiene
+## Capture Hygiene & Cleartext Protocol Hardening
 
-PcapPoisoning reinforces a timeless defensive lesson: **unencrypted protocols leak credentials and artifacts wholesale**—whether FTP `PASS` commands, HTTP Basic auth headers, or internal API tokens. Whenever you share PCAPs for incident response or bug reports, strip sensitive payloads with `editcap` or truncated snaplengths rather than distributing raw captures, and enforce TLS 1.3 or SSH everywhere cleartext services still linger.
+PcapPoisoning reinforces a practical defensive lesson: legacy cleartext protocols—FTP `USER`/`PASS` control sessions (`tcp/21`), Telnet, SNMPv1/v2 community strings, and HTTP Basic auth—expose credentials to any passive tap on the wire. Note also that FTP separates its control channel (`tcp/21`) from ephemeral `PASV`/`PORT` data transfers, so capturing either leaves full plaintext visibility across both authentication and downloaded files. Migrate file transfers to **SFTP** or **FTPS** with strict TLS 1.3, alert on internal `tcp/21` `PASS` commands via Zeek (`ftp.log`) or Suricata rules, and sanitize captures before sharing them externally—stripping sensitive payloads with `editcap` snaplength truncation (`-s 96`) or running TraceWrangler anonymization rather than posting raw credential-bearing PCAPs to public issue trackers.
+
+In addition, when building automated triage pipelines for SOC investigations, avoid brittle single-packet regexes on raw `.pcap` files. Run `tshark` with TCP stream reassembly enabled (`-o tcp.desegment_tcp_streams:TRUE`) or use Zeek to extract structured protocol logs (`http.log`, `ftp.log`, `files.log`) so fragmented payloads, retransmissions, and spoofed decoy frames are normalized before detection logic runs—keeping alert triage deterministic even when captures grow to hundreds of megabytes.
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

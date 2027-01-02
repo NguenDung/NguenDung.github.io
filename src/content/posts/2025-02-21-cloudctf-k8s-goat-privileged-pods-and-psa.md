@@ -11,55 +11,76 @@ tags: ["cloudctf", "kubernetes", "docker", "priv-esc"]
 officialUrl: "https://flaws.cloud/"
 featured: false
 comments: true
-readingTime: 4
+readingTime: 7
 ---
 
-Hello again — **SuiiKawaii** here! 💙☄️ Container isolation in Kubernetes is only as strong as the `securityContext` your admission controller permits. In Kubernetes Goat, one of the fastest ways a web RCE escalates to full node compromise is landing inside an overly permissive pod. Let's trace why those pods break out and how **Pod Security Admission (PSA)** stops them at the API server gate.
+Run `grep CapEff /proc/self/status` inside a seemingly ordinary monitoring pod in Kubernetes Goat and you might see `000001ffffffffff` staring back at you, alongside `/dev/sda1` sitting directly under `/dev`. That single hex mask means the container boundary is already gone: any application-layer RCE inside that pod turns straight into root on the worker node.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
-## Lab Setup: Privileged Pods in Kubernetes Goat
+## What `privileged: true` Actually Unlocks in the Kernel
 
-A Linux container is not a hardware VM; it is a set of kernel namespaces (`pid`, `mnt`, `net`, `ipc`, `uts`, `user`), cgroups, capabilities, and a seccomp filter. When a Kubernetes manifest disables those boundaries — for instance via `privileged: true`, `hostPID: true`, `hostNetwork: true`, or a sensitive `hostPath` mount — a process inside the container shares kernel privileges directly with the underlying worker node.
+A Linux container is not a hypervisor boundary. Isolation rests on four kernel primitives working together: namespaces (`pid`, `mnt`, `net`, `ipc`, `uts`, `user`, `cgroup`), cgroup resource and device controls, the Linux capability bitmask, and a seccomp-BPF syscall filter (often paired with AppArmor or SELinux).
 
-In a Kubernetes Goat lab cluster, you can immediately audit running pods for these high-risk attributes using `kubectl` and `jq`:
+When a manifest sets `privileged: true`, the container runtime disables almost all of those guardrails at once:
+
+```text
+  Default / Restricted Pod                     Privileged / Host-Mounted Pod
++---------------------------+                +----------------------------------+
+| UID 10001 (non-root)      |                | UID 0 (root)                     |
+| CapEff: 0000000000000000  |                | CapEff: 000001ffffffffff         |
+| NoNewPrivs: 1             |                | Device cgroup: allow all (rwm)   |
+| Seccomp: 2 (filter mode)  |                | Seccomp/AppArmor: disabled       |
+| Private PID + Mount NS    |                | hostPID / hostPath: / or sock    |
++-------------+-------------+                +----------------+-----------------+
+              |                                               |
+              v (syscalls filtered)                           v (direct host access)
+        [ Linux Kernel ]                                [ Linux Kernel + Node FS ]
+```
+
+Because `CapEff` holds every capability—including `CAP_SYS_ADMIN`, `CAP_SYS_MODULE`, and `CAP_DAC_OVERRIDE`—and the device cgroup allows raw block access, a shell inside the pod can mount the host root filesystem, load kernel modules, or abuse cgroup `release_agent` hooks. Even without `privileged: true`, a pod with `hostPID: true` and `CAP_SYS_PTRACE` can inspect host processes, while mounting `/var/run/containerd/containerd.sock` or `/` via `hostPath` lets an attacker read node kubelet credentials and every `Secret` scheduled onto that node.
+
+---
+
+## Hunting Escape Surfaces in Kubernetes Goat
+
+Before enforcing admission rules, you need an accurate inventory of what is already running. In a Kubernetes Goat lab cluster, `kubectl` piped into `jq` quickly surfaces pods that share host namespaces, enable privilege escalation, mount host paths, or retain dangerous capabilities:
 
 ```bash
-# Enumerate pods with privileged containers, host namespaces, or hostPath mounts
+# Enumerate pods with privileged containers, host namespaces, hostPath mounts, or dangerous caps
 kubectl get pods -A -o json | jq -r '
   .items[] | {
     ns: .metadata.namespace,
     pod: .metadata.name,
     hostPID: (.spec.hostPID // false),
     hostNetwork: (.spec.hostNetwork // false),
+    hostIPC: (.spec.hostIPC // false),
+    saToken: (.spec.automountServiceAccountToken // true),
     privileged: ([.spec.containers[].securityContext.privileged // false] | any),
+    allowPrivEsc: ([.spec.containers[].securityContext.allowPrivilegeEscalation // true] | any),
+    addedCaps: ([.spec.containers[].securityContext.capabilities.add[]?] | unique),
     hostPaths: ([.spec.volumes[]?.hostPath?.path // empty])
-  } | select(.hostPID or .hostNetwork or .privileged or (.hostPaths | length > 0))'
+  } | select(
+    .hostPID or .hostNetwork or .hostIPC or .privileged or
+    (.addedCaps | length > 0) or (.hostPaths | length > 0)
+  )'
 ```
 
-In vulnerable lab deployments like `system-monitor` or `health-check`, this query flags pods running with `privileged: true` or mounting `/var/run/docker.sock` / `/host` directly into the container filesystem.
+In vulnerable lab deployments such as `system-monitor` or `health-check`, this query immediately flags pods running with `privileged: true` or mounting `/var/run/docker.sock` and `/host` straight into the container filesystem. Also pay attention to `allowPrivEsc`: if `allowPrivilegeEscalation` is omitted in a manifest, Kubernetes defaults it to `true`—meaning a setuid binary inside the image (like `sudo` or a misconfigured helper) can still elevate privileges unless `NoNewPrivs` is locked down.
 
 ---
 
-## Inspecting Host Escape Surfaces
+## How Pod Security Admission Gates the API Server
 
-Why is `privileged: true` (or retaining `CAP_SYS_ADMIN` with `hostPID: true`) so fatal? Inside a privileged container, `CapEff` equals `000001ffffffffff` (every Linux capability enabled), device cgroup restrictions are lifted, and seccomp/AppArmor profiles are bypassed. Even without `privileged: true`, mounting `/var/run/containerd/containerd.sock` or `/` via `hostPath` allows reading node-level kubelet credentials and every Secret mounted on that node.
+Kubernetes removed the deprecated `PodSecurityPolicy` (PSP) resource in v1.25 and replaced it with **Pod Security Admission (PSA)**, a built-in admission controller compiled directly into `kube-apiserver`. Instead of juggling custom CRD bindings, PSA evaluates every incoming Pod specification against three standardized profiles defined in the Kubernetes Pod Security Standards:
 
-Rather than chasing individual bad flags with brittle admission scripts, Kubernetes v1.25+ replaced the deprecated `PodSecurityPolicy` (PSP) with the built-in **Pod Security Admission (PSA)** controller, which enforces three standardized profiles: `privileged`, `baseline`, and `restricted`.
+- **`privileged`:** Unrestricted; intended only for core node daemons like CNI plugins or CSI storage drivers.
+- **`baseline`:** Blocks known host-escape vectors (`privileged: true`, `hostPID`, `hostNetwork`, `hostPath` volumes, dangerous `capabilities.add`, and hostPorts) while still allowing containers to run as UID 0 if the image requires it.
+- **`restricted`:** Builds on `baseline` by requiring non-root execution (`runAsNonRoot: true`), `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and an explicit `seccompProfile` (`RuntimeDefault` or `Localhost`).
 
----
-
-## Enforcing Pod Security Admission at the Namespace Boundary
-
-PSA is configured via labels directly on each Namespace, supporting three independent modes:
-
-- **`enforce`:** Rejects non-compliant pods at admission time.
-- **`audit`:** Admits the pod but records a policy violation annotation in the Kubernetes audit log.
-- **`warn`:** Returns a user-facing warning on `kubectl apply` without blocking deployment.
-
-Using `warn` and `audit` before flipping `enforce: restricted` prevents unexpected downtime during rollout:
+PSA applies per Namespace through labels across three independent modes: `enforce` (rejects violating Pods), `audit` (permits creation but writes a `pod-security.kubernetes.io/audit-violations` annotation into the API audit event), and `warn` (prints a warning back to `kubectl` callers). Rolling out `warn` and `audit` before flipping `enforce: restricted` avoids a nasty operational surprise: if a `Deployment` fails `enforce`, the `Deployment` object itself still succeeds (`201 Created`), while the underlying `ReplicaSet` controller silently fails to create Pods until you inspect `kubectl describe rs`.
 
 ```yaml
 apiVersion: v1
@@ -75,7 +96,7 @@ metadata:
     pod-security.kubernetes.io/warn-version: v1.30
 ```
 
-Testing a non-compliant manifest against this namespace via server-side dry-run immediately demonstrates the API server rejection:
+Testing an unhardened manifest with `--dry-run=server` proves the API server runs PSA prior to persistence:
 
 ```bash
 kubectl apply -n production-apps --dry-run=server -f legacy-pod.yaml
@@ -89,9 +110,9 @@ kubectl apply -n production-apps --dry-run=server -f legacy-pod.yaml
 
 ---
 
-## Refactoring a Workload to Pass the Restricted Profile
+## Hardening a Real Deployment Under `restricted:v1.30`
 
-To satisfy `restricted:v1.30` while also locking down the container filesystem against post-exploitation persistence, combine PSA-mandated fields with `readOnlyRootFilesystem: true` and an ephemeral `emptyDir` for scratch writes:
+Satisfying the `restricted` profile is the baseline; pairing it with `readOnlyRootFilesystem: true` and disabling unnecessary Kubernetes API tokens prevents post-exploitation tool drops and lateral movement if the application itself has an RCE bug:
 
 ```yaml
 apiVersion: apps/v1
@@ -120,6 +141,8 @@ spec:
       containers:
         - name: api
           image: ghcr.io/example/hardened-api:1.4.2
+          ports:
+            - containerPort: 8080
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -134,28 +157,46 @@ spec:
             sizeLimit: 64Mi
 ```
 
-Notice `automountServiceAccountToken: false` as well: if the pod does not call the Kubernetes API, removing the projected token eliminates lateral movement via `kubectl` / API requests if the app itself has an RCE bug.
+A few details matter in practice here. First, setting `fsGroup: 10001` ensures kubelet sets group ownership on mounted volumes (`emptyDir`, PVCs) so the non-root process can write to `/tmp` without falling back to world-writable permissions. Second, `containerPort: 8080` avoids binding privileged ports (`< 1024`), because `capabilities.drop: ["ALL"]` strips `CAP_NET_BIND_SERVICE`—if an image truly needs port `80` or `443`, `restricted` only permits adding `NET_BIND_SERVICE` back explicitly rather than keeping default capabilities. Third, `sizeLimit: 64Mi` on `emptyDir` prevents an attacker (or runaway logger) from filling the node's ephemeral disk and triggering pod eviction across neighbors.
 
 ---
 
-## Runtime Verification & Operational Gotchas
+## Kernel Verification & Subtle Rollout Gotchas
 
-Once the pod is running, verify the kernel enforcement state inside the container:
+Once the deployment rolls out, verify that the Linux kernel actually applied the requested flags inside the live process rather than trusting the YAML alone:
 
 ```bash
 kubectl exec -n production-apps deploy/hardened-api -- sh -c '
   id
-  grep -E "^(CapEff|Seccomp|NoNewPrivs):" /proc/self/status
+  grep -E "^(Uid|Gid|NoNewPrivs|CapPrm|CapEff|CapBnd|Seccomp):" /proc/self/status
   touch /etc/probe 2>&1 || true
 '
 # uid=10001 gid=10001 groups=10001
 # NoNewPrivs:     1
+# CapPrm: 0000000000000000
 # CapEff: 0000000000000000
 # Seccomp:        2
 # touch: /etc/probe: Read-only file system
 ```
 
-`NoNewPrivs: 1` confirms `setuid` binaries cannot elevate privileges, `CapEff: 0000000000000000` proves all capabilities are dropped, `Seccomp: 2` verifies filter mode (`RuntimeDefault`) is active, and `/etc` is immutable. Keep in mind that `Deployment` updates only enforce PSA on **newly created Pods** — always trigger a `kubectl rollout restart` after labeling an existing namespace, and ensure your `emptyDir` mounts cover any paths (like `/var/cache/nginx` or `/tmp`) your runtime writes to at startup.
+`NoNewPrivs: 1` confirms `execve` cannot honor setuid/setgid bits on binaries inside the container, `CapEff: 0000000000000000` proves all capabilities are dropped, and `Seccomp: 2` verifies BPF filter mode (`SECCOMP_MODE_FILTER`) is active rather than disabled (`0`).
+
+Watch out for four common edge cases when rolling this into live clusters:
+
+1. **Existing Pods are untouched:** Adding `enforce: restricted` to a Namespace only evaluates *new* Pod admission requests. Already-running privileged pods stay alive until you run `kubectl rollout restart` or drain the node.
+2. **Init and ephemeral containers count:** PSA checks `initContainers` and `ephemeralContainers` (`kubectl debug`) too. An init container running as root to `chown` a volume will fail `restricted` admission unless converted or moved out.
+3. **Runtime scratch directories:** Applications like NGINX, Gunicorn, or JVM services routinely write PID files, caches, or JIT artifacts to `/var/cache/nginx`, `/var/run`, or `/tmp`. Test with `readOnlyRootFilesystem: true` in staging with `emptyDir` mounts covering every writable path.
+4. **Control-plane `audit` vs `enforce` parity:** Note that `readOnlyRootFilesystem` and `automountServiceAccountToken: false` are *not* enforced by Kubernetes' built-in `restricted` PSA profile—they require your own admission policy.
+
+---
+
+## Detection & Cluster-Wide Guardrails
+
+PSA stops basic container breakouts at admission time, but defense in depth still needs policy enforcement and audit alerts for the gaps PSA does not cover:
+
+- **Pair PSA with Kyverno or OPA Gatekeeper:** Enforce `readOnlyRootFilesystem: true`, deny `automountServiceAccountToken: true` by default, and block `CAP_NET_RAW` (which `restricted` forbids anyway, though `baseline` allows it for packet crafting/ARP spoofing).
+- **Alert on PSA audit violations and exemptions:** Stream `kube-apiserver` audit logs to your SIEM and alert whenever `annotations["pod-security.kubernetes.io/audit-violations"]` appears, or whenever a Namespace's `pod-security.kubernetes.io/enforce` label is downgraded to `baseline` or `privileged`.
+- **Monitor `pods/ephemeralcontainers` subresource calls:** Attackers with RBAC `update` on `pods/ephemeralcontainers` can attach debug containers into running namespaces; restrict that subresource strictly to break-glass SRE roles.
 
 ---
 
@@ -163,4 +204,4 @@ kubectl exec -n production-apps deploy/hardened-api -- sh -c '
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/narnia/sui.gif)

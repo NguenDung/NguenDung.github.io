@@ -15,7 +15,7 @@ readingTime: 9
 
 **Privilege Escalation (PrivEsc)** turns a low-priv foothold into higher privileges (often `root`). This long-form tutorial is **hands-on** and **pattern-driven**: it teaches how to **enumerate, hypothesize, verify, exploit, document, and defend**. We’ll cover **SUID/SGID**, **sudo misconfigs**, **PATH/LD tricks**, **cron/timers**, **Linux capabilities**, **NFS `no_root_squash`**, **containers/Docker**, and a **Kubernetes/RBAC** sidebar. You’ll also get **mini-labs** to internalize each idea and a **non-spoiler** mapping to **OverTheWire Leviathan**.
 
-![Sui](/assets/images/privilege-escalation/sui.gif)
+![Sui](/assets/images/picoctf/suisei-8.gif)
 
 If you’re following my CTF series, start here: **[OverTheWire — Leviathan Overview](/posts/overthewire/leviathan-overview/)**.
 
@@ -870,4 +870,4 @@ Use this as a **playbook**: enumerate broadly, pick the **cleanest misconfig**, 
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)  
+![Cinema](/assets/images/linux/suimaid.gif)  

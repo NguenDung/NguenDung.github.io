@@ -13,7 +13,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! ☄️📚 Accepting user uploads—avatars, invoices, diagnostic archives—looks routine until an attacker uploads an HTML-disguised PNG, an SVG carrying inline JavaScript, or a polyglot archive that hijacks your main origin. Let's design a zero-trust file upload pipeline that neutralizes payloads structurally before any user or internal service ever touches them.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -158,4 +158,4 @@ curl -sI https://usercontent.example-sandbox.net/artifacts/invoice-1042.pdf | gr
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

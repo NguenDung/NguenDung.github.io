@@ -176,4 +176,4 @@ cat /etc/leviathan_pass/leviathan4
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wink.gif)

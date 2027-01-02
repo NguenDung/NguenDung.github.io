@@ -15,7 +15,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! ✨ Once `NX` (Non-Executable Stack/Heap) closed the era of jumping directly into injected shellcode, exploitation pivoted to **code reuse**: chaining existing instruction sequences (`ret` or indirect `jmp`/`call` gadgets) already mapped inside `.text` and `libc`. In this advanced **pwn.college** deep dive, we break down how **PIE + ASLR**, **Full RELRO**, and modern **Control-Flow Integrity (CFI)** defend each layer of the control-flow surface.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ## Why NX Alone Does Not Stop Control-Flow Hijacking
 
@@ -105,4 +105,4 @@ Pairing memory-safe design with **PIE + ASLR**, **Full RELRO**, **Intel CET Shad
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/ai/ai.gif)

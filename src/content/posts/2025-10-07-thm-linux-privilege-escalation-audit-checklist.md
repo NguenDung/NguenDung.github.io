@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi~ **SuiiKawaii** here! 💙☄️ Even after hardening external ports, a single over-privileged local script or forgotten `NOPASSWD` rule can turn a low-privilege service compromise into full root control. In this field playbook, we walk through the exact local privilege escalation surfaces covered in TryHackMe's Linux Privilege Escalation path—from `sudoers` and SUID bits to capabilities, cron tasks, and systemd sandboxing.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
 
 ---
 
@@ -113,4 +113,4 @@ Setting `NoNewPrivileges=yes` sets the kernel `PR_SET_NO_NEW_PRIVS` flag on the 
 
 Keep your privilege boundaries crisp and your hosts audited — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

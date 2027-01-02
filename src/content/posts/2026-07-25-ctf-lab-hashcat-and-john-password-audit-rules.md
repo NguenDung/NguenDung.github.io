@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here! ☄️✨ Whether you are cracking a leaked `/etc/shadow` fragment in a CTF lab or auditing legacy password hashes during an authorized internal assessment, password auditing comes down to two things: **identifying the exact digest construction** and understanding **why modern memory-hard KDFs break attacker economics**. Let's walk through both sides—clean lab auditing with `hashcat`/`john`, and migrating vulnerable services to `Argon2id`.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -135,4 +135,4 @@ If an existing database still holds legacy SHA-256 or bcrypt hashes, wrap legacy
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

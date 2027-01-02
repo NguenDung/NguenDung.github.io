@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ In the **pwn.college** sandboxing module, one of the very first illusions shattered is the idea that `chroot()` equals a container. Today we will examine why `chroot` was never built as a security boundary on Linux, and how modern sandboxes pair `pivot_root()`, namespaces, capability dropping, and `seccomp-bpf` to contain untrusted code properly.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -144,4 +144,4 @@ Notice what healthy isolation looks like:
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/krypton/sui.gif)

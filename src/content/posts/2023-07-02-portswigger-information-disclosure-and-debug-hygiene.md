@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're examining **PortSwigger Academy — Eliminating Information Disclosure & Debug Leaks**. Information disclosure rarely crashes an application on its own, yet it hands attackers the exact blueprint—framework versions, database schemas, hardcoded API keys, and hidden admin paths—needed to chain higher-impact exploits.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -149,4 +149,4 @@ Remember that deleting `.git` in a later `Dockerfile` `RUN rm -rf .git` instruct
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

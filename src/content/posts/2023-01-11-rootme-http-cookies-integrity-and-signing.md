@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ In this second Root-Me Web note we're dissecting **Root-Me — HTTP Cookies Integrity, HttpOnly & HMAC Signing**. Cookies look deceptively private inside a browser address bar, yet anything stored unauthenticated on the client side belongs entirely to the user—and can be edited at will.
 
-![Suisei Intro](/assets/wink.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -134,4 +134,4 @@ res.cookie("__Host-sid", opaqueSessionId, {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

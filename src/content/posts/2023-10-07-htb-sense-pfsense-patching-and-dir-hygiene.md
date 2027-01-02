@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello everyone — **SuiiKawaii** here! 💙✨ Today we're reviewing **HTB — Sense**, one of Hack The Box's clearest beginner lessons on why a perimeter firewall's web admin interface must *never* sit exposed alongside stray backup files on untrusted network segments.
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -122,4 +122,4 @@ url.access-deny = ( "~", ".inc", ".bak", ".old", ".txt", ".log", ".git" )
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wah.gif)

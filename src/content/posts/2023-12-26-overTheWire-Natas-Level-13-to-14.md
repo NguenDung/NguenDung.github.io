@@ -141,4 +141,4 @@ With prepared statements, the SQL template is sent, parsed, and compiled into an
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

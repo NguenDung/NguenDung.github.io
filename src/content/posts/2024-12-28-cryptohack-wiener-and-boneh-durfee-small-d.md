@@ -16,7 +16,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ In **CryptoHack — Wiener & Boneh-Durfee**, we examine a tempting RSA micro-optimization that breaks textbook security completely: shrinking the private decryption exponent $d$ (and consequently making $e$ huge) to accelerate RSA signing or decryption on constrained hardware.
 
-![Suisei Intro](/assets/images/ai/ai.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ## The Speed Trap: Shortening d for Faster Decryption
 
@@ -142,4 +142,4 @@ Key defensive takeaways:
 
 Thanks for reading — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/leviathan/sui.gif)

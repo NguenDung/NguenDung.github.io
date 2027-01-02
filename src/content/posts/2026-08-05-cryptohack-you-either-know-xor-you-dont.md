@@ -17,7 +17,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! Single-byte XOR is easy to brute-force across 256 candidates, so beginners often assume stretching a password into a repeating multi-byte key makes XOR safe. Today we tear apart CryptoHack's **You Either Know, XOR You Don't** using a classic known-plaintext crib attack.
 
-![Suisei](/assets/images/picoctf/suisei-3.gif)
+![Suisei](/assets/images/picoctf/suisei-5.gif)
 
 ## Challenge Overview & Ciphertext Inspection
 
@@ -121,4 +121,4 @@ In real engineering, never build custom XOR obfuscation with static keys or recy
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)

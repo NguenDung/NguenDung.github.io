@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, stargazers — **SuiiKawaii** here! 👋✨ Today we are dissecting **Dreamhack — Seccomp Auditing: Always Validating `AUDIT_ARCH_X86_64`**, one of the most classic Linux sandbox pitfalls: writing a `seccomp-bpf` syscall filter that checks `seccomp_data.nr` without first checking which CPU ABI the kernel is executing.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 
@@ -147,4 +147,4 @@ void install_sandbox(void) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/protections/sui.gif)

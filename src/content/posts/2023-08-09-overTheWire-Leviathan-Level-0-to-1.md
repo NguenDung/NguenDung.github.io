@@ -203,5 +203,5 @@ The main lesson here is straightforward: "hidden" dotfiles offer zero access con
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/narnia/sui.gif)
 

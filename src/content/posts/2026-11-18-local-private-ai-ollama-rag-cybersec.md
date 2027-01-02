@@ -15,7 +15,7 @@ Hello again — **SuiiKawaii** here! 👋✨ One of the fastest ways to make a r
 
 The good news in **2026**? Open-weight models have become ridiculously capable on consumer hardware. With **Ollama** + a lightweight **local RAG index**, you can run a 100% private coding, reverse-engineering, and study assistant right on your own laptop or home lab — completely offline if you want!
 
-![AI Local Workbench](/assets/images/ai/ai.gif)
+![AI Local Workbench](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -181,4 +181,4 @@ Your notes, your GPU, your rules — zero leaks, zero monthly token anxiety, and
 
 Until next time — **Otsumachi!! 💖☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

@@ -15,7 +15,7 @@ readingTime: 5
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're digging into **HTTP Request Smuggling & End-to-End HTTP/2 Framing**, one of those subtle transport-layer bugs that stays invisible in single-service unit tests and only surfaces when a reverse proxy sits in front of an origin server. Even as teams migrate edge traffic to HTTP/2, downgrading requests to HTTP/1.1 behind the load balancer quietly reopens the exact same framing boundaries.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -149,4 +149,4 @@ A hardened edge proxy returns `HTTP/1.1 400 Bad Request` immediately and closes 
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/wink.gif)

@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, Hoshiyomis — **SuiiKawaii** here! ☄️✨ Today we are looking at **Root-Me — App-Script: Python input/eval & Safe Literal Parsing**. In Linux privilege-escalation and automation challenges, a seemingly tiny helper script running under `sudo` or a privileged wrapper often becomes the weakest link simply because it evaluates user input as Python code or deserializes untrusted bytes with `pickle`.
 
-![Suisei Intro](/assets/images/advice/linux.gif)
+![Suisei Intro](/assets/images/advice/suihi.gif)
 
 ---
 
@@ -124,4 +124,4 @@ Running with `python3 -I` (or setting `env_reset` and `secure_path` in `/etc/sud
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

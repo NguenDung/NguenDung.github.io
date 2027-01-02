@@ -205,5 +205,5 @@ In C, the secure pattern is to **never check a pathname and then reopen that pat
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/leviathan/sui.gif)
 

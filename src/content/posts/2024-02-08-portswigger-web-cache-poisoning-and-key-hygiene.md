@@ -15,7 +15,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're examining **Web Cache Poisoning & Unkeyed Header Hygiene**—a failure mode where a perfectly normal shared cache becomes an amplifier for a single crafted request. The root issue rarely lives in the cache daemon itself; it happens when the origin application reads HTTP inputs that the cache key ignores.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -122,4 +122,4 @@ print(f"Verified clean for cb={cb} (X-Cache: {r2.headers.get('X-Cache', 'n/a')})
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/ai/ai.gif)

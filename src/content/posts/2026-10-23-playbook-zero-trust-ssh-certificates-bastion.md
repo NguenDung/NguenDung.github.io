@@ -13,7 +13,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Managing fleets with static `~/.ssh/authorized_keys` files is one of those legacy habits that silently accumulates risk: keys never expire, offboarding misses forgotten hosts, and `TOFU` ("Trust On First Use") prompts train engineers to blindly type `yes` on host key warnings. Switching to an **OpenSSH Certificate Authority (CA)** with short-lived 8-hour user certificates and structured session recording eliminates key sprawl in one architectural leap.
 
-![Suisei Linux SSH](/assets/images/advice/linux.gif)
+![Suisei Linux SSH](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -132,4 +132,4 @@ For full interactive terminal replay on bastion hosts, wrap user shells with **`
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Wah](/assets/wah.gif)
+![Wah](/assets/images/binary/sui.gif)

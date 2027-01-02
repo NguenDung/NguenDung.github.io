@@ -17,7 +17,7 @@ readingTime: 3
 
 Halloo **SuiiKawaii** dessu!! Glad to see you again. This page is the **master index** for my Utumno walkthroughs — actually i don’t have much to say because the title and desciption already help you figure out what is this post about so yeah today we gonna do some OverTheWire Utumno 🗣️🔥🔥🔥🔥!!
 
-![Sui](/assets/images/utumno/sui.gif)
+![Sui](/assets/images/picoctf/suisei-3.gif)
 
 ## Introduction
 
@@ -121,5 +121,5 @@ Keep pwning, keep debugging, keep notes — **you got this** 💪
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/ai/ai.gif)
 

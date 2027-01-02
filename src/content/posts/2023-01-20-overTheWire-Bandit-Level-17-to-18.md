@@ -162,4 +162,4 @@ Diffing two snapshots to isolate a single added or modified entry is a bread-and
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)

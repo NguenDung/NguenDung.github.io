@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, stargazers — **SuiiKawaii** here! 👋✨ Welcome to the first entry in our **Crackmes RE** series: **Reading ELF Program Headers, Sections & Entry Points**. Before opening a disassembler, knowing how Linux maps an ELF file into memory and which functions execute *before* `main()` saves hours of guessing on stripped binaries.
 
-![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
+![Suisei Intro](/assets/images/wsl/hi.gif)
 
 ---
 
@@ -137,4 +137,4 @@ $ objdump -d -M intel --start-address=0x10a0 --stop-address=0x10ca ./crackme01
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/aboutme/imin.gif)

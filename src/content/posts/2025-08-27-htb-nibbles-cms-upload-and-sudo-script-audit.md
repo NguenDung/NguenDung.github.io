@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ **Hack The Box — Nibbles** is one of the cleanest beginner labs for understanding how minor oversights stack into a full compromise. An HTML comment leaks a hidden blog path, a legacy PHP CMS trusts an uploaded file's extension without server-side validation, and a `sudoers` entry executes a user-owned shell script as `root`.
 
-![Suisei Intro](/assets/images/picoctf/suisei-8.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -118,4 +118,4 @@ In `/etc/sudoers.d/monitoring`, reference the immutable path with `NOEXEC` if th
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/behemoth/sui.gif)

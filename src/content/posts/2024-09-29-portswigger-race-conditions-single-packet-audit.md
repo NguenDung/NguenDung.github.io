@@ -16,7 +16,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** dessu! ✨ Today we are examining **Single-Packet Race Conditions & Idempotency Key Architecture**. Traditional multi-threaded race tests over HTTP/1.1 often fail in real networks because TCP jitter spreads arrivals across milliseconds; PortSwigger's single-packet HTTP/2 technique collapses that arrival window down to microseconds.
 
-![Suisei AI](/assets/images/ai/ai.gif)
+![Suisei AI](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -172,4 +172,4 @@ Notice what happens if `UPDATE wallets` fails with insufficient balance: the ent
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/ringo.gif)

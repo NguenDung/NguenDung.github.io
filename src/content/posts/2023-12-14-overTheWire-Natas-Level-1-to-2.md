@@ -107,4 +107,4 @@ Open directory listings (`Index of /uploads`, `/backups`, `/logs`) paired with s
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/leviathan/sui.gif)

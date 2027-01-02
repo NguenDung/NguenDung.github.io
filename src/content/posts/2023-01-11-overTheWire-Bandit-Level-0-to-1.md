@@ -109,4 +109,4 @@ ZjLjTmM6FvvyRnrb2rfNWOZOTa6ip5If
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/automation/sui.gif)

@@ -252,5 +252,5 @@ Modern C and Linux eliminate this bug class at the VFS boundary:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/ringo.gif)
 

@@ -17,7 +17,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! In blue-team CTFs and live incident response, you rarely get a cozy SIEM dashboard out of the box—you get compressed `access.log` archives and noisy JSONL audit trails. Knowing how to slice raw telemetry with standard UNIX filters turns huge log dumps into crisp timelines in seconds.
 
-![Suisei](/assets/images/advice/linux.gif)
+![Suisei](/assets/images/maze/suipad.gif)
 
 ## Evidence Layout & Pre-Flight Hygiene
 
@@ -114,4 +114,4 @@ LC_ALL=C awk 'NR==FNR {ips[$1]=1; next} ($1 in ips) && $9==200 {print $1, $4, $7
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/re/sui.gif)

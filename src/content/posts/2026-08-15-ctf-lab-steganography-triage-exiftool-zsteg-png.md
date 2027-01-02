@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi! **SuiiKawaii** here! ☄️✨ Steganography challenges get a bad reputation when players skip straight to brute-forcing `steghide` with `rockyou.txt` on every image they see. In reality, 90% of CTF stego and polyglot artifacts yield quickly when you inspect media files **layer by layer**—starting at container metadata, moving through chunk structure, and only then checking bit planes or audio spectrograms.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
 
 ---
 
@@ -112,4 +112,4 @@ From a blue-team perspective, stego and polyglot files pose a real risk in user-
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

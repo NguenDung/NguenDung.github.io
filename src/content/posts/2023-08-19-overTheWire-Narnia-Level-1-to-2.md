@@ -218,4 +218,4 @@ cat /etc/narnia_pass/narnia2
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/krypton/sui.gif)

@@ -137,4 +137,4 @@ The real fix is removing the shell interpreter from the loop:
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/binary/sui.gif)

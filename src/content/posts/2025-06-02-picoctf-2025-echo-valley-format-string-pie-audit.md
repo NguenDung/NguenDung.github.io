@@ -131,4 +131,4 @@ gcc -O2 -Wall -Wextra -Werror=format-security -Wformat=2 \
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wah.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

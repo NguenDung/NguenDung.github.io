@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello everyone — **SuiiKawaii** back in the blue-team booth! 💙 Today we're examining **HTB — Sauna** (`EGOTISTICAL-BANK.LOCAL`), a textbook Active Directory chain where two seemingly minor hygiene oversights—unauthenticated Kerberos user enumeration combined with cleartext `Winlogon` AutoLogon registry keys—escalate straight to domain replication compromise.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -137,4 +137,4 @@ MACHINE\Software\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Param
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

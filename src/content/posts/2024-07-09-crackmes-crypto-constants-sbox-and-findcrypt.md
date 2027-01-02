@@ -16,7 +16,7 @@ readingTime: 5
 
 Konmachi — **SuiiKawaii** here! 👋✨ When you open a stripped crackme with hundreds of anonymous subroutines, guessing which function parses input and which one decrypts the flag can waste hours. Fortunately, standard cryptographic algorithms rely on rigid mathematical constants—S-boxes, round keys, and initialization vectors—that stand out like beacons inside `.rodata` and immediate operands.
 
-![Suisei Intro](/assets/images/advice/book.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -125,4 +125,4 @@ nm -D ./app_release | grep -E "EVP_AEAD|EVP_CipherInit_ex|crypto_aead_"
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/utumno/sui.gif)

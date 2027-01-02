@@ -13,7 +13,7 @@ readingTime: 4
 
 Konmachi — **SuiiKawaii** here! ☄️☁️ Cloud misconfigurations rarely happen because engineers intend to expose an S3 bucket or mint a wildcard IAM role; they happen because Terraform modules, variable defaults, and manual console hotfixes drift out of view. Let's build an end-to-end IaC security workflow covering **remote state protection, plan-time OPA/Checkov gates, and scheduled drift detection**.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -162,4 +162,4 @@ Routing exit code `2` from a daily read-only cron/GitHub Actions job to an alert
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/re/sui.gif)

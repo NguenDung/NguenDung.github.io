@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're breaking down **CORS Misconfigurations**, focusing on why dynamic `Origin` reflection and the infamous `Origin: null` exception silently dismantle the browser's Same-Origin Policy (SOP) on authenticated JSON APIs.
 
-![Suisei Intro](/assets/images/picoctf/suisei-9.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-5.gif)
 
 ---
 

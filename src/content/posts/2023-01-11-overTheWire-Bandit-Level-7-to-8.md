@@ -137,4 +137,4 @@ dfwvzFQi4mU0wfNbFOe9RoWskMLg7eEc
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wink.gif)

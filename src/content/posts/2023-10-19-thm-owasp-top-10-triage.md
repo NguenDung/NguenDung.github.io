@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo, **SuiiKawaii** dessu!! ✨ TryHackMe's **OWASP Top 10** room is a great sandbox for seeing how seemingly small web implementation shortcuts turn into high-impact bugs. Instead of just memorizing vulnerability names, these field notes focus on how to triage each root cause in HTTP traffic and code, and what clean engineering fixes actually eliminate the flaw.
 
-![Suisei Book](/assets/images/advice/book.gif)
+![Suisei Book](/assets/images/picoctf/suisei-6.gif)
 
 ## Lab Scope & How to Triage Web Findings
 
@@ -117,4 +117,4 @@ Never place untrusted strings inside dangerous sinks such as `innerHTML`, `eval(
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/re/sui.gif)

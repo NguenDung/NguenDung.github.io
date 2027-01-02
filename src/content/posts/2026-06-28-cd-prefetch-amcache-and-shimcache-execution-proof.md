@@ -16,7 +16,7 @@ readingTime: 4
 
 Yahallo — **SuiiKawaii** here! 👋✨ Attackers love deleting their dropped binaries and clearing `Security.evtx` before logging off, hoping defenders can't prove what ran. Fortunately, Windows maintains multiple independent execution and compatibility caches that survive file deletion. In this walkthrough of **CyberDefenders — Windows Execution Artifacts: Prefetch, Amcache & Shimcache**, we'll triangulate these three artifacts—and avoid the classic timestamp trap that trips up even experienced analysts.
 
-![Suisei Intro](/assets/images/picoctf/suisei-6.gif)
+![Suisei Intro](/assets/images/aboutme/suisei.gif)
 
 ---
 
@@ -102,4 +102,4 @@ Correlating the `LowerCaseLongPath` from `Amcache.hve` with a matching `.pf` run
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/wink.gif)

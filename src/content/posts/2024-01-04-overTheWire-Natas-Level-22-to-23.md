@@ -155,4 +155,4 @@ Whenever validation logic mixes string helpers with loose comparison operators (
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/suisei/chibi.gif)

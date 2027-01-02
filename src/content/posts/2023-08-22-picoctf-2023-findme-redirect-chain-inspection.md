@@ -16,7 +16,7 @@ readingTime: 4
 
 Hello again — **SuiiKawaii** here! 👋✨ Today we're walking through **picoCTF 2023 — findme: Tracing HTTP 302 Redirects & Query Tokens**. Web browsers try to be helpful by automatically following redirects in milliseconds, which makes it super easy to miss sensitive tokens tucked into intermediate `Location` headers!
 
-![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
+![Suisei Intro](/assets/images/homelab/Suiw.gif)
 
 ---
 
@@ -123,4 +123,4 @@ Running that loop captures both chunks in order and prints the full `picoCTF{...
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/automation/sui.gif)

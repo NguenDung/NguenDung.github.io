@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi!! **SuiiKawaii** here! 👋✨ `fd` is the classic very first challenge on **pwnable.kr**, and for good reason: before you ever touch stack overflows or ROP chains, you have to understand how Linux processes actually talk to files, pipes, and terminals through **POSIX file descriptors**. Let's inspect the binary, trace the underlying `read()` syscall, and see how a single integer argument bridges user input into privileged execution.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-1.gif)
 
 ---
 
@@ -122,4 +122,4 @@ Even in a beginner puzzle, `fd.c` illustrates three dangerous C patterns that fr
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

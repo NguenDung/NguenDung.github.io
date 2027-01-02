@@ -223,4 +223,4 @@ Marking a non-SUID binary `--x` (`0711` / `0111`) does **not** protect hardcoded
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wah.gif)

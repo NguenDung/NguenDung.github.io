@@ -16,7 +16,7 @@ readingTime: 4
 
 Konmachi~ **SuiiKawaii** here! 💙☄️ Internal network segments often stay alive on legacy convenience protocols long after the perimeter is locked down. In TryHackMe's **Network Services** room, three classics—**SMB**, **Telnet**, and **FTP**—demonstrate how anonymous file shares and unencrypted administrative channels expose credentials and configuration files within minutes. Here is how to audit them cleanly and replace them with modern encrypted defaults.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/markdown/suii.gif)
 
 ---
 
@@ -115,4 +115,4 @@ Confirm that only `22/tcp` (OpenSSH/SFTP) and `445/tcp` (signed/encrypted SMBv3)
 
 Retire those cleartext ports and keep your segments quiet — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)

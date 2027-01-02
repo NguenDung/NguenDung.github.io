@@ -249,5 +249,5 @@ cat /etc/narnia_pass/narnia7
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/protections/sui.gif)
 

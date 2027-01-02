@@ -150,4 +150,4 @@ bool verify_login_token(const char *b64_input, size_t input_len) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/cinema.gif)
+![Otsumachi](/assets/images/suisei/chibi.gif)

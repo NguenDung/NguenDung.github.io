@@ -172,4 +172,4 @@ In production, EAR can be far worse than an HTML info leak: if an admin-only `PO
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/krypton/sui.gif)

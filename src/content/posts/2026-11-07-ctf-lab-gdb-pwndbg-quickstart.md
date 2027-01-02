@@ -15,7 +15,7 @@ readingTime: 4
 
 Halloo **SuiiKawaii** dessu!! Raw `gdb` prints minimal context by default, forcing you to type `info registers` and `x/10i $rip` after every single step. Adding **pwndbg** gives you a live tactical dashboard—registers, disassembly, dereferenced stack pointers, and call trace—plus heap and PIE helpers that cut binary triage time dramatically.
 
-![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
+![Suisei Intro](/assets/images/manpage/suipad.gif)
 
 ---
 
@@ -121,4 +121,4 @@ From a defensive perspective, debugging crashes cleanly is the fastest way to ca
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Suihi](/assets/images/advice/suihi.gif)
+![Suihi](/assets/images/advice/cinema.gif)

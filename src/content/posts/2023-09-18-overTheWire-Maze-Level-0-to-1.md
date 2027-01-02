@@ -158,5 +158,5 @@ Relative `DT_NEEDED` entries, empty `RPATH`/`RUNPATH` tokens (like `RPATH=.:/usr
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/images/utumno/sui.gif)
 

@@ -16,7 +16,7 @@ readingTime: 5
 
 Konbanwa, **SuiiKawaii** here! 💙✨ Today we are looking at **pwnable.kr — memcpy: SSE movdqa 16-Byte Alignment & ABI Contracts**. Unlike classic stack-overflow challenges, `memcpy` has no buffer overflow to smash—instead, it crashes with `SIGSEGV` inside an optimized SSE copy routine whenever heap allocation sizes violate a 16-byte hardware alignment assumption.
 
-![Suisei Intro](/assets/images/picoctf/suisei-3.gif)
+![Suisei Intro](/assets/images/bandit/suipad.gif)
 
 ---
 
@@ -152,4 +152,4 @@ size_t unaligned_prefix_bytes(const void *ptr, size_t alignment) {
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/wink.gif)
+![Otsumachi](/assets/images/re/sui.gif)

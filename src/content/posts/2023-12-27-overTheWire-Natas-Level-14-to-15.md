@@ -167,4 +167,4 @@ Hiding SQL error messages and omitting query columns from the HTTP response does
 
 Until next time — **Otsumachi!!** 💖☄️✨
 
-![Cinema](/assets/images/advice/cinema.gif)
+![Cinema](/assets/wah.gif)

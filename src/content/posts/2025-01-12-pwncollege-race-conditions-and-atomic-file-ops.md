@@ -15,7 +15,7 @@ readingTime: 5
 
 Halloo — **SuiiKawaii** here! 💙✨ Today we're digging into **pwn.college — Concurrency Bugs, TOCTOU Races & Atomic File Operations**, looking closely at why pathname-based checks break down under preemption and how descriptor-relative Linux syscalls close the race window completely.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/natas/suipad.gif)
 
 ---
 
@@ -153,4 +153,4 @@ Before signing off on any privileged file-handling code:
 
 Thanks for reading — **Otsumachi!!** 💙☄️✨
 
-![Suisei Bye](/assets/images/advice/suihi.gif)
+![Suisei Bye](/assets/wah.gif)

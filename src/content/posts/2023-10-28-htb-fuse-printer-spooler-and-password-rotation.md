@@ -16,7 +16,7 @@ readingTime: 4
 
 Konbanwa, **SuiiKawaii** here! ✨ **HTB — Fuse** is a classic Active Directory print-server assessment that connects two seemingly routine operational habits—publishing verbose printer queue logs and rotating predictable seasonal passwords—to one of Windows' highest-risk user rights: **`SeLoadDriverPrivilege`**. Here is how those trust gaps look during an audit and how to lock them down cleanly.
 
-![Suisei Linux](/assets/images/advice/linux.gif)
+![Suisei Linux](/assets/images/picoctf/suisei-2.gif)
 
 ## Engagement Context: Print Infrastructure & AD Hygiene
 
@@ -112,4 +112,4 @@ level: high
 
 Until next time — **Otsumachi!! 💙☄️✨**
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/binary/sui.gif)

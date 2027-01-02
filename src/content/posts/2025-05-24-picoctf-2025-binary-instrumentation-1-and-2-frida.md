@@ -16,7 +16,7 @@ readingTime: 4
 
 Halloo, **SuiiKawaii** here! 👋✨ Sometimes a binary won't give up its secrets to `strings` or a static disassembler—it sleeps for minutes, decodes strings lazily in heap memory, or resolves functions dynamically at runtime. In **picoCTF 2025 — Binary Instrumentation 1 & 2**, we turn to **Frida** to observe API calls, bypass timer stalls, and capture decoded buffers directly from a live process inside an isolated lab.
 
-![Suisei Intro](/assets/images/picoctf/suisei-4.gif)
+![Suisei Intro](/assets/images/picoctf/suisei-7.gif)
 
 ---
 
@@ -149,4 +149,4 @@ pkill -f bininst || true
 
 Until next time — **Otsumachi!!** 💙☄️✨
 
-![Otsumachi](/assets/images/advice/suihi.gif)
+![Otsumachi](/assets/images/linux/suimaid.gif)
